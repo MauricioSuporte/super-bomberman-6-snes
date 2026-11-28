@@ -58,6 +58,12 @@ CHAR_SEGS = 200           # segment slots reserved for the character selection m
 CHAR_PHRASE = (368139, 4, 348)      # WAV samples a phrase, phrases, chunks a phrase
 CHAR_BARS = 4                       # bars a phrase
 CHAR_REUSE_TOL = 4.0
+# The title music (assets/title/title_music.wav, 44.3 s): 6 phrases of 4 bars, 325661 samples each (the file
+# is 3 samples longer), at 308 chunks a phrase (+0.1 %, ~2 cents). Phrases 1-4 alike (-6..-11 dB), 5 apart,
+# 6 like 5 (-5 dB): at 4 x 7 % of it is shared (2026-11-28; 8 x would share 13 %).
+TITLE_PHRASE = (325661, 6, 308)
+TITLE_BARS = 4
+TITLE_REUSE_TOL = CHAR_REUSE_TOL
 # where the character selection music goes once everything else is placed: the audio banks' tails, then
 # leftovers of data regions (not the bank-bound tables); last, the leftovers of the third sprite mapping bank
 # and of two code banks (char8's 35 KB of tiles left the others short: 2026-11-27)
@@ -141,22 +147,6 @@ def load_pcm(path):
     rate, x = read_wav(path)
     y = resampled(x, rate, RATE)
     return to_pcm(y[:len(y) // CHUNK_SAMPLES * CHUNK_SAMPLES])
-
-
-def encoded_stream(wav, cache_dir):
-    """BRR bytes for the recording, cached by content hash (encoding takes ~1 min)."""
-    with open(wav, "rb") as fh:
-        h = hashlib.sha1(fh.read())
-    h.update(repr((RATE, PEAK, CHUNK_SAMPLES, open(brr.__file__, "rb").read())).encode())
-    cache = os.path.join(cache_dir, f"title_music_{h.hexdigest()[:16]}.brr")
-    if os.path.isfile(cache):
-        with open(cache, "rb") as fh:
-            return fh.read()
-    data = brr.encode(load_pcm(wav))
-    os.makedirs(cache_dir, exist_ok=True)
-    with open(cache, "wb") as fh:
-        fh.write(data)
-    return data
 
 
 def loop_pcm(wav, rate):
@@ -508,21 +498,26 @@ def apply(rb, wav, sound_dir, cache_dir, game_sfx, first_bank=0xE5, drop_frames=
     samples = menu_samples(sound_dir, cache_dir)
     l_samples, l_new, l_orig, sample_bytes = menu_sfx_lists(rb.d, samples)
     safe = song_table(rb.d)
-    stream = encoded_stream(wav, cache_dir)
-    n = len(stream) // CHUNK
-    pos = chunk_positions(first_bank, n)
+    # the title music: its chunks that repeat an earlier bar shared (reuse_chunks, as the character selection's)
+    title_pcm = to_pcm(phrase_pcm(wav, RATE, TITLE_PHRASE))
+    stream, title_play = reuse_chunks(title_pcm, encoded_pcm(title_pcm, cache_dir, "title_music"),
+                                      TITLE_PHRASE[2] // TITLE_BARS, TITLE_REUSE_TOL, cache_dir, "title_music")
+    n = len(title_play)
+    stored = len(stream) // CHUNK
+    pos = chunk_positions(first_bank, stored)
 
     # Stream data: one region per bank, filled up to the last whole chunk.
-    banks = sorted({b for b, _ in pos[:n]})
-    title_segs = []
+    banks = sorted({b for b, _ in pos[:stored]})
+    stored_segs = []
     for b in banks:
         rb.add_region(f"audio_{b:02X}", b << 16, (b + 1) << 16,
                       "streamed BRR audio (title music)")
-        idx = [i for i in range(n) if pos[i][0] == b]
+        idx = [i for i in range(stored) if pos[i][0] == b]
         data = stream[idx[0] * CHUNK:(idx[-1] + 1) * CHUNK]
-        addr = rb.alloc(f"audio_{b:02X}", data, f"title music BRR chunks {idx[0]}-{idx[-1]}")
+        addr = rb.alloc(f"audio_{b:02X}", data, f"title music BRR chunks {idx[0]}-{idx[-1]} (stored once)")
         assert addr == b << 16 | pos[idx[0]][1]
-        title_segs.append((b, pos[idx[0]][1], pos[idx[-1]][1] + CHUNK))
+        stored_segs.append((b, pos[idx[0]][1], pos[idx[-1]][1] + CHUNK))
+    title_segs = playlist_segments(stored_segs, title_play)
     # the banks after the title's, up to LAST_AUDIO_BANK: the menus' music
     spare = [b for b in range(banks[-1] + 1, LAST_AUDIO_BANK + 1)]
     for b in spare:
