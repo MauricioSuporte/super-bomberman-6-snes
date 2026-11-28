@@ -65,6 +65,13 @@ CHAR_REUSE_TOL = 4.0
 TITLE_PHRASE = (325661, 6, 308)
 TITLE_BARS = 4
 TITLE_REUSE_TOL = 8.0
+# The save file music (assets/sound/save_menu_music.wav, 40.0 s): 6 phrases of 294000 samples (exactly the
+# file), A A B B' A A (A's -16..-22 dB apart, the last one -36..-40 dB from an earlier one), at 278 chunks a
+# phrase (+0.08 %, ~1.4 cents); shared by half phrases (139 chunks: 278 has no 4 whole bars). At 4 x 61 % of it
+# is shared, 263 -> 103 KB (2026-11-28; 8 x: 62 %).
+SAVE_PHRASE = (294000, 6, 278)
+SAVE_PARTS = 2
+SAVE_REUSE_TOL = CHAR_REUSE_TOL
 # where the character selection music goes once everything else is placed: the audio banks' tails, then
 # leftovers of data regions (not the bank-bound tables); last, the leftovers of the third sprite mapping bank
 # and of two code banks (char8's 35 KB of tiles left the others short: 2026-11-27)
@@ -539,7 +546,9 @@ def apply(rb, wav, sound_dir, cache_dir, game_sfx, first_bank=0xE5, drop_frames=
 
     save_vol, save_mvol, save_segs, save_seconds, save_gain = VOL, MVOL, [], 0.0, 1.0
     if save_wav:
-        save, save_vol, save_mvol, save_seconds, save_gain = menu_track(save_wav, "save_music")
+        save, save_vol, save_mvol, save_seconds, save_gain = menu_track(save_wav, "save_music", SAVE_PHRASE)
+        save_store, save_play = reuse_chunks(menu_track.pcm, save, SAVE_PHRASE[2] // SAVE_PARTS, SAVE_REUSE_TOL,
+                                             cache_dir, "save_music")
     char_vol, char_mvol, char_segs, char_seconds, char_gain = VOL, MVOL, [], 0.0, 1.0
     if char_wav:
         char, char_vol, char_mvol, char_seconds, char_gain = menu_track(char_wav, "char_music", CHAR_PHRASE)
@@ -578,7 +587,8 @@ def apply(rb, wav, sound_dir, cache_dir, game_sfx, first_bank=0xE5, drop_frames=
     pan_segs = [(pan_addr >> 16, 0, len(pan) - CHUNK), (pan_addr >> 16, len(pan) - CHUNK, len(pan))]
     audio = [f"audio_{b:02X}" for b in [banks[-1]] + spare]
     if save_wav:
-        save_segs = place_chunks(rb, audio + list(save_regions), save, "save file menu music")
+        save_stored = place_chunks(rb, audio + list(save_regions), save_store, "save file menu music (stored once)")
+        save_segs = playlist_segments(save_stored, save_play)
     # track 3 = the character selection music: CHAR_SEGS slots, a copy of the save music's run until
     # place_char writes its own segments at the end of the build
     segs_bin, seg_starts = segment_table([(pan_segs, 1), (title_segs, 0), (save_segs or title_segs, 0),

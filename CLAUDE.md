@@ -226,7 +226,8 @@ exec callback at `$C0:0AF9` (end of the pad reader).
   (`title_music.reuse_chunks`, `CHAR_REUSE_TOL` x the chunk's BRR noise, decoded from the S-DSP's real
   history; `phrase_pcm` cuts the WAV to whole phrases, so that a bar is a whole number of chunks; the playlist goes
   into the segment table). Character selection: 220 -> 164 KB, no audible change; title (`TITLE_PHRASE`,
-  8 x): 292 -> 253 KB. Next the save file music: measure the WAV's phrase period first, make A/B WAVs, the owner listens.
+  8 x): 292 -> 253 KB; save file (`SAVE_PHRASE`): 263 -> 103 KB. New streamed music: measure the WAV's phrase
+  period first, make A/B WAVs, the owner listens.
 * The title intro's sounds (pan, drops) are one pre-mixed stream in bank
   `$FC`; `PAN_LEAD_FRAMES` is the measured wait from its start to the pan.
   Mesen `spc.cycle` runs at 2.048 MHz.
