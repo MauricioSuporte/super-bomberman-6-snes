@@ -77,6 +77,9 @@ palettes `$1B`, `$1C`, `$41`, the Password fade palettes (set 13 `$BB-$C3`, ids 
 `$14`, `$19`) and the menu SFX. Freed
 2026-11-18 (owner's call): SB5's title song and characters, and the character sheets 1-20, which
 boss rivals would also show (they will be replaced).
+Yellow Louie kick (2026-11-28, `sb1_stages.kick_blocks`): 1-4 / 1-5's kicked soft block uses set 4 archives /
+palettes `$F1` / `$F2`; SB5's set 4 archives `$26` / `$29` and palettes `$24` / `$27` stay, the kick table's
+entries of stages `$0F`, `$15`, `$16` still name them and stage scripts' `27 n` / `2A n` loads were not traced.
 SB6 HUD (2026-11-23, `features/hud.py`): SB5's HUD tiles for the Normal Game (set 3 archive `$4A`) are no
 longer loaded by the HUD task, but `$C5:1144` (routine `$C5:1133`) loads `$4A` too, and the head art is cut
 from it at build time; SB5's HUD arrangement, score / clock / lives printers (`$C4:2491`, `$C5:06CD`,

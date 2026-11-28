@@ -2579,6 +2579,165 @@ def _eval_yellow(res, logs):
                f"bomb {[hex(c) for c in last]}, map 3: {m1[cell(3, ROW)]:02X} 8: {m1[cell(8, ROW)]:02X}" if m1 else "")
 
 
+# ---- Yellow Louie's soft block kick on every World 1 field stage (SB5's task $C4:57B8: object type 3, one 16 x 16
+# OBJ piece at the object's x - 10, y - 8, its picture / palette from the table at $C2:1C1C + 3 * ($102F - $0D)),
+# with 4 seats on Louies (P3 on the Yellow one): the block slides from cell 3 to the wall (cell 13) of a row walled
+# in above / below (no enemy walks in; the ones on rows <= ROW + 1 moved out first) and, every frame of the slide
+# dumped, looks like the stage's own soft block (the BG picture of the cells holding $30), and is one again at the end.
+YK_DUMPS = (50, 58, 66, 74, 82, 90, 98)
+YK_END = 170
+
+
+def yellow_kick_fx(stage):
+    return Fixture(f"s{stage:02X}_4p_la", stage=stage, ready=200, mounts=(RED, GREEN, YELLOW, BLACK))
+
+
+def yellow_kick_scenarios():
+    st = [[1, "burn", 20]] + _row(k=40)
+    st += [[40, "cell", cell(x, y), 0x80] for x in range(1, 14) for y in (ROW - 1, ROW + 1)]
+    st += [[40, "evict", ROW + 1], [41, "place", 2, 2, ROW], [42, "poke", 0x1632 + 2, 1],
+           [42, "cell", cell(3, ROW), 0x30], [46, "pad", 2, "y", 2]]
+    st += [[k, "read", "row", 0x1052 + 16 * ROW, 16] for k in range(44, YK_END + 1)]
+    st += [[k, "dump", f"d{k}"] for k in YK_DUMPS + (YK_END,)]
+    return _at([Scenario("l_yellow_kick", YK_END + 2, steps=st)])
+
+
+def _bg_cell(d, layer, tx, ty):
+    """16 x 16 colors (RGB555, -1 = see-through) of the BG layer's 2 x 2 map words at tile (tx, ty)."""
+    import numpy as np
+    out = np.full((16, 16), -1, np.int32)
+    for j in range(2):
+        for i in range(2):
+            w = d.map_word(layer, tx + i, ty + j)
+            idx = d.tile(layer, w & 0x3FF)
+            if w & 0x4000:
+                idx = idx[:, ::-1]
+            if w & 0x8000:
+                idx = idx[::-1]
+            out[8 * j:8 * j + 8, 8 * i:8 * i + 8] = np.where(idx == 0, -1, d.cg[((w >> 10) & 7) * 16 + idx])
+    return out
+
+
+def _soft_ref(d):
+    """(layer, picture, cells agreeing, soft cells): the stage's soft block on the BG layer / offset where every cell
+    holding $30 (rows away from the test's) shows one picture that the free cells do not."""
+    from collections import Counter
+    skip = range(ROW - 1, ROW + 2)
+    soft = [c for c in range(256) if d.wram[0x1052 + c] == 0x30 and c >> 4 not in skip]
+    free = [c for c in range(256) if d.wram[0x1052 + c] == 0 and c >> 4 not in skip]
+    best = None
+    for layer in (0, 1):
+        for oy in range(-2, 3):
+            for ox in range(-2, 3):
+                pics = [_bg_cell(d, layer, 2 * (c & 15) + ox, 2 * (c >> 4) + oy).tobytes() for c in soft]
+                if not pics:
+                    continue
+                k, n = Counter(pics).most_common(1)[0]
+                fr = sum(_bg_cell(d, layer, 2 * (c & 15) + ox, 2 * (c >> 4) + oy).tobytes() == k for c in free)
+                score = n / len(soft) - fr / max(1, len(free))
+                if best is None or score > best[0]:
+                    best = (score, layer, ox, oy, k, n)
+    if not best:
+        return None
+    import numpy as np
+    _, layer, ox, oy, k, n = best
+    return layer, (ox, oy), np.frombuffer(k, np.int32).reshape(16, 16), n, len(soft)
+
+
+def _obj_piece(d, p):
+    """16 x 16 colors (-1 = see-through) of OAM piece p (poses.pieces: entry, x, y, w, tile, attr)."""
+    import numpy as np
+    from .dump import planar
+    _, _, _, w, t, at = p
+    tn = t | (at & 1) << 8
+    img = np.zeros((w, w), np.int32)
+    for ty in range(w // 8):
+        for tx in range(w // 8):
+            a = 0xC000 + 32 * ((tn + tx + 16 * ty) & 0x1FF)
+            img[ty * 8:ty * 8 + 8, tx * 8:tx * 8 + 8] = planar(d.vram[a:a + 32])
+    if at & 0x40:
+        img = img[:, ::-1]
+    if at & 0x80:
+        img = img[::-1]
+    return np.where(img == 0, -1, d.cg[128 + ((at >> 1) & 7) * 16 + img])
+
+
+def _kicked_piece(d):
+    """The sliding block's OAM piece: an object of type 3 on the test row, its 16 x 16 piece at x - 10 (+-4: the
+    OAM is built a frame behind), y - 8."""
+    from . import poses as P
+    sx, sy = d.w(0x1D3B), d.w(0x1D3D)
+    yrow = (16 * ROW - sy) & 0xFFFF
+    for o in range(0x60):
+        w = d.wram
+        if w[0x04FF + o] != 3 or w[0x05BF + o] | w[0x05C0 + o] << 8 != yrow:
+            continue
+        x = w[0x055F + o] | w[0x0560 + o] << 8
+        if not (16 * 3 - sx) & 0xFFFF <= x <= (16 * 13 - sx) & 0xFFFF:
+            continue
+        ps = [p for p in P.pieces(d.oam) if p[3] == 16 and p[2] == yrow - 8 and abs(p[1] - (x - 10)) <= 4]
+        return o, ps[0] if ps else None
+    return None, None
+
+
+def yellow_kick_eval(stage):
+    def ev(logs, boot, tag):
+        import numpy as np
+        from .dump import Dump
+        from .engine import OUT
+        res = Result()
+        name = STAGES.get(stage, f"{stage:02X}")
+        l = _back(logs).get("l_yellow_kick")
+        if not l:
+            res.ok(f"{name} Yellow Louie kick: scenario ran", False)
+            return res
+        rows = l.values.get("row", [])
+        moved = any(v[3] == 0x90 for k, v in rows)
+        last = rows[-1][1] if rows else b""
+        end_ok = bool(last) and last[13] == 0x30 and not any(last[3:13]) and 0x90 not in last
+        res.ok(f"{name} Yellow Louie kick: the soft block slides from cell 3 to the wall (cell 13), no cell left $90",
+               moved and end_ok, f"kicked {moved}, row at the end {last.hex() if last else '-'}")
+        dump = lambda k: Dump(os.path.join(OUT, f"{tag}.log_l_yellow_kick_d{k}.dump"))
+        dumps = {k: dump(k) for k in YK_DUMPS + (YK_END,)}
+        refs = {k: _soft_ref(d) for k, d in dumps.items()}
+        weak = [k for k, r in refs.items() if not r or r[3] < 0.8 * r[4]]
+        if weak:
+            res.ok(f"{name} Yellow Louie kick: the stage's soft block picture found on the BG", False,
+                   " ".join(f"{k}: {refs[k][3]}/{refs[k][4]} cells" if refs[k] else f"{k}: none" for k in weak))
+            return res
+        pics = []                              # (the stage's animation frames of its soft block: stage_anim.asm)
+        for r in refs.values():
+            if not any(np.array_equal(r[2], q) for q in pics):
+                pics.append(r[2])
+        bad, seen = [], 0
+        for k in YK_DUMPS:
+            d = dumps[k]
+            o, p = _kicked_piece(d)
+            if o is None or d.wram[0x049F + o] == 0:
+                continue                      # (stopped already)
+            seen += 1
+            if p is None:
+                bad.append(f"{k}: no piece")
+                continue
+            got = _obj_piece(d, p)
+            opaque = got >= 0
+            wrong = min(int((opaque & (got != q)).sum()) for q in pics)
+            if wrong > 4 or opaque.sum() < 0.5 * min((q >= 0).sum() for q in pics):
+                bad.append(f"{k}: tile {p[4] | (p[5] & 1) << 8:03X} pal {(p[5] >> 1) & 7}: {wrong} px differ, "
+                           f"{int(opaque.sum())} drawn")
+        res.ok(f"{name} Yellow Louie kick: the sliding block is drawn as the stage's soft block (every dumped frame)",
+               seen >= 3 and not bad, f"{seen} frames sliding; " + "; ".join(bad[:3]))
+        de, (layer, (ox, oy), pic, _, _) = dumps[YK_END], refs[YK_END]
+        endpic = _bg_cell(de, layer, 2 * 13 + ox, 2 * ROW + oy)
+        o, p = _kicked_piece(de)
+        gone = o is None or de.wram[0x049F + o] == 0 and p is None
+        res.ok(f"{name} Yellow Louie kick: at its stop the block is the stage's soft block on the BG, its sprite gone",
+               np.array_equal(endpic, pic) and gone,
+               f"BG {'=' if np.array_equal(endpic, pic) else '!='} soft block, sprite {'gone' if gone else 'left'}")
+        return res
+    return ev
+
+
 def _eval_b(res, logs):
     l = logs.get("l_pink_jump")
     if l:

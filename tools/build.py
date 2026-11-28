@@ -151,6 +151,9 @@ def main():
     stages = sb1_stages.apply(rb)                # World 1's SB1 / SB6 stage pictures (1-6's palette id: pal_lookup)
     en_defs["W1PAL"] = f"${stages['sb1_5-1']['ext']['pal']:06X}"
     anim_start = stages.pop("anim")              # 1-7's electric fence (asm/stage_anim.asm, started by world1's op)
+    kicks = stages.pop("kicks")
+    print("Yellow Louie kick: the kicked soft block drawn as the stage's own in "
+          + ", ".join(f"${k['stage']:02X} (set 4 archive / palette ${k['id']:02X})" for k in kicks))
     print("SB1 enemies: " + ", ".join(f"{n} = type ${i['type']:02X} ({i['frames']} frames, {i['tiles']} tiles, "
                                       f"{i['colors']} colors)" for n, i in en_info.items()))
     if own_palettes:

@@ -52,7 +52,8 @@ Suites (tools/qa/suites.py has the scenarios and the ids they look for):
            ridden), dashes 3 cells (sound), invincible meanwhile (a flame: Louie kept; without the dash: lost), pushes an
            enemy 2 cells and stops on it; Green / Black dashes leave afterimages (every frame shown, 6 / 12 frames
            behind, below OAM 104, gone after); Red stuns and Black pushes a boss rival (1-6) and, in Battle, any
-           other bomber (with its Louie), never a Normal Game teammate
+           other bomber (with its Louie), never a Normal Game teammate; 1-1 to 1-5 with 4 seats on Louies: the Yellow
+           Louie's soft block kick slides to the wall, drawn as the stage's own soft block every frame, one again at its stop
   voice    SB6's stage voices (features/voice_sfx.py: 1-1 to 1-5, 1-6; 1-2 good only): "start" between the stage start jingle and
            the music, a random "good" with the clear jingle: the SFX and its key-on, every block in the ring before it
            plays and none written over an unplayed one, played to its END, no main-loop pass lost, the cornered
@@ -138,6 +139,8 @@ def _jobs():
                      (S.FX_A, S.louie_egg_scenarios(), S.louie_egg_eval(), f"{S.FX_A.name}_louie_egg")]
     out["louies"].append((S.LR_FX, S.louie_rival_scenarios(), S.louie_rival_eval(None), "s67_louie_rival"))
     out["louies"].append((S.LA_FX, S.louie_battle_scenarios(), S.louie_rival_eval(None), "s0D_louie_battle"))
+    out["louies"] += [(S.yellow_kick_fx(st), S.yellow_kick_scenarios(), S.yellow_kick_eval(st), f"s{st:02X}_yellow_kick")
+                      for st in S.PORTAL_NEXT]
     from sb6.features import voice_sfx, crowd
     b_lo = crowd.HIGH_LO - len(S._part_b())
     out["voice"] = []

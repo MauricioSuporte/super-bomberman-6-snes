@@ -2021,7 +2021,10 @@ The full list with sizes is generated in `build/sb6.map`.
   `$16AA + $C1FB[$1632]`, `$C4:5582` finds the player, carry clear), 1 green `$56DB` (dash: `$1782` |= 1,
   task `$C4:5722`, sound `$24`), 2 pink `$566C` (jump: `$1782` |= 2, sound `$23`), 3 yellow `$577D` (the soft
   block ahead `$1052` = `$30` -> task `$C4:57B8`: `$0C5F` cell, `$0C87` direction * 2; at its stop `$C4:5973`
-  tests the next cell for `$30` and goes on), 4 `$55A7` (the bomb ahead thrown, `$C5:2500`, sound `$25`), 5
+  tests the next cell for `$30` and goes on; the sliding block is one 16 x 16 OBJ piece at the object's x - 10,
+  y - 8: object type 3, animation / set 4 palette / set 4 archive from `$80:C21C + 3 * ($102F - $0D)` with `$0AE7` = 4;
+  SB5's archives `$25-$29` are one block each, 4 tiles TL BL TR BR, LZ; palettes `$23-$27` dest 0, 16 colors;
+  1-4 / 1-5 use World 1 ids `$F1` / `$F2` with SB1's soft block, `sb1_stages.kick_blocks`), 4 `$55A7` (the bomb ahead thrown, `$C5:2500`, sound `$25`), 5
   `$55EB` (a bomb under the rider, `$C4:300C`; later ones get longer fuses, `$1752`), 6-9 `$552F` (RTS).
 * Enemy routines: the actor loop `$C4:2223` calls each actor's routine `[$155A/$1572/$158A]` (`JML [$A5]`, X
   actor, Y object). `$C4:22CC` (A low, B high, `$B0` bank, `$8D` actor) keeps the current one on a 32-entry

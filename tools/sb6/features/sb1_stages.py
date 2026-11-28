@@ -387,8 +387,10 @@ def build(rb, name, spec):
                  f"{name}: BG tiles (set 4 archive {gfx:02X}, LZ)")
     ent = bytes(rb.d[off(sentry):off(sentry) + 2]) + struct.pack("<H", len(tiles.data)) + a.to_bytes(3, "little") +         bytes([rb.d[off(sentry) + 7]])
     ext = {}
+    kicks = spec.get("kicks", [])   # (ids $F1+ after this stage's $F0: the kicked soft blocks, kick_blocks())
     if spec.get("ext"):             # an id past SB5's tables: its own entry (asm/world1.asm `arc_entry`)
-        ext["arc"] = rb.alloc("e3_tables", ent, f"{name}: set 4 archive {gfx:02X} entry (World 1 ids)")
+        ext["arc"] = rb.alloc("e3_tables", ent + b"".join(k["arc"] for k in kicks),
+                              f"{name}: set 4 archive {gfx:02X} entry (World 1 ids, then {len(kicks)} kicked blocks')")
     else:
         rb.patch(entry, bytes(rb.d[off(entry):off(entry + 8)]), ent, f"{name}: set 4 archive {gfx} -> SB1 tiles")
     # ---- palette (bank $81) ----
@@ -436,10 +438,15 @@ def build(rb, name, spec):
         put(row, pal)
     data = struct.pack("<HH", dest, cnt) + b"".join(struct.pack("<H", c) for c in colors)
     regs81 = [r for r in ("free_81_stage45", "free_81_stage2", "bank81") if r in rb.regions]
-    if spec.get("ext"):             # pointer word + colors in one bank (pal_lookup in asm/bombers.asm sets it)
-        start = rb.regions["bulk"].cursor
-        ext["pal"] = rb.alloc("bulk", struct.pack("<H", (start + 2) & 0xFFFF) + data,
-                              f"{name}: set 4 palette {pal_id:02X} (pointer word + colors)")
+    if spec.get("ext"):             # pointer words ($F0, the kicked blocks' $F1..) + colors in one bank (pal_lookup
+        start = rb.regions["bulk"].cursor       # in asm/bombers.asm sets it)
+        blobs = [data] + [k["pal"] for k in kicks]
+        a, ptrs = start + 2 * len(blobs), []
+        for b in blobs:
+            ptrs.append(a & 0xFFFF)
+            a += len(b)
+        ext["pal"] = rb.alloc("bulk", struct.pack(f"<{len(ptrs)}H", *ptrs) + b"".join(blobs),
+                              f"{name}: set 4 palette {pal_id:02X} (pointer words + colors; then the kicked blocks')")
         if ext["pal"] != start:
             raise BuildError(f"{name}: palette moved")
     else:
@@ -529,11 +536,54 @@ OLD_DATA = [
 D0_ROOM = ["free_d0_themes45", "free_d0_coll45", "free_d0_maps2", "free_d0_maps1", "d0"]    # bank $D0 room for new theme tables
 
 
+# The Yellow Louie's soft block kick (SB5's task $C4:57B8, asm/louie_abilities.asm) draws the sliding block as one
+# 16 x 16 OBJ piece: animation / set 4 palette / set 4 archive from the table at $80:C21C + 3 * (stage - $0D)
+# ($0AE7 = 4). SB5's ids there are its zones' blocks (archive: 4 tiles in column pairs TL BL TR BR, LZ; palette:
+# dest 0, 16 colors); a stage drawn here with SB1's soft block gets its own pair of World 1 ids (arc_entry /
+# pal_lookup, after the arena's $F0): stage -> id. SB5's ids stay (stages $0F / $15 / $16 still name them).
+KICK_TABLE = 0x80C21C
+KICK = {"sb1_4-4": 0xF1, "sb1_6-4": 0xF2}
+
+
+def kick_blocks(rb):
+    """[{id, stage, arc (8-byte entry), pal (dest, count, 16 colors)}] in id order; the table entries patched."""
+    out = []
+    for name, kid in sorted(KICK.items(), key=lambda x: x[1]):
+        stage = STAGES[name]["stage"]
+        _, soft = _cells(name)
+        cols = sorted(set(soft.reshape(-1).tolist()))
+        if len(cols) > 15:
+            raise BuildError(f"{name}: the soft block has {len(cols)} colors, a kicked block 15 at most")
+        lut = {c: i + 1 for i, c in enumerate(cols)}
+        idx = np.vectorize(lut.get)(soft)
+        raw = b"".join(encode_4bpp(idx[y:y + 8, x:x + 8]) for x, y in ((0, 0), (0, 8), (8, 0), (8, 8)))
+        packed = lz.compress(raw)
+        regs = [r for r in ("free_cd_stage2", "free_cd_stage45", "free_c9_sheets", "free_c8_sheets", "obj_f9",
+                            "obj_f8", "bulk") if r in rb.regions]
+        a = rb.alloc(regs, packed, f"{name}: the kicked soft block (set 4 archive {kid:02X}, LZ)")
+        at = KICK_TABLE + 3 * (stage - 0x0D)
+        old = bytes(rb.d[off(at):off(at) + 3])
+        arc_tab = 0xE30000 + _w(rb, 0xC01C96 + 2 * 4)
+        ent = bytearray(rb.d[off(arc_tab + 8 * (old[2] - 1)):off(arc_tab + 8 * (old[2] - 1)) + 8])
+        if ent[2:4] != b"\x80\x00" or ent[7] != 5:
+            raise BuildError(f"{name}: SB5's kicked block archive {old[2]:02X} is not one 16 x 16 OBJ picture")
+        ent[4:7] = a.to_bytes(3, "little")
+        pal = struct.pack("<HH", 0, 16) + struct.pack("<16H", 0, *(cols + [0] * (15 - len(cols))))
+        rb.patch(at + 1, old[1:], bytes([kid, kid]), f"{name}: kicked soft block -> set 4 palette / archive {kid:02X}")
+        out.append(dict(id=kid, stage=stage, arc=bytes(ent), pal=pal))
+    ext = [n for n, s in STAGES.items() if s.get("ext")]
+    if [k["id"] for k in out] != list(range(0xF1, 0xF1 + len(out))) or len(ext) != 1:
+        raise BuildError("kicked blocks: ids $F1.. right after the one World 1 stage with ids $F0")
+    STAGES[ext[0]]["kicks"] = out
+    return out
+
+
 def apply(rb):
     # stages built from SB5's own archive / palette first (those are freed next), then the ones in new tables
     out = {name: build(rb, name, spec) for name, spec in STAGES.items() if not spec.get("new_theme")}
     for name, start, size, crc, purpose in OLD_DATA:
         rb.free_old(name, start, size, crc, purpose)
+    out["kicks"] = kick_blocks(rb)
     out.update({name: build(rb, name, spec) for name, spec in STAGES.items() if spec.get("new_theme")})
     out["anim"] = _anim_code(rb, [(spec, a) for name, spec in STAGES.items() for a in out[name]["anim"]])
     return out
