@@ -1,4 +1,4 @@
 # Sequencias do char1 diferentes das do bomber_anims.txt (mesmo formato).
 #   animacao : quadros por pose : sequencia
 
-20 : 8 : 1 3 2 3                      # vitoria
+20 : 8 : 1 2 3 4                      # vitoria (4 poses; na selecao de personagens: uma vez, para na 4)
