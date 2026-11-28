@@ -60,10 +60,11 @@ CHAR_BARS = 4                       # bars a phrase
 CHAR_REUSE_TOL = 4.0
 # The title music (assets/title/title_music.wav, 44.3 s): 6 phrases of 4 bars, 325661 samples each (the file
 # is 3 samples longer), at 308 chunks a phrase (+0.1 %, ~2 cents). Phrases 1-4 alike (-6..-11 dB), 5 apart,
-# 6 like 5 (-5 dB): at 4 x 7 % of it is shared (2026-11-28; 8 x would share 13 %).
+# 6 like 5 (-5 dB): at 8 x (the owner's choice after listening, 2026-11-28) 13 % of it is shared, the stream
+# 29.7 dB from the unshared one (at 4 x: 7 %, 33.2 dB).
 TITLE_PHRASE = (325661, 6, 308)
 TITLE_BARS = 4
-TITLE_REUSE_TOL = CHAR_REUSE_TOL
+TITLE_REUSE_TOL = 8.0
 # where the character selection music goes once everything else is placed: the audio banks' tails, then
 # leftovers of data regions (not the bank-bound tables); last, the leftovers of the third sprite mapping bank
 # and of two code banks (char8's 35 KB of tiles left the others short: 2026-11-27)
