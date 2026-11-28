@@ -15,7 +15,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from sb6.rombuild import RomBuild, BuildError  # noqa: E402
-from sb6.features import bomberman_sprites, bombers, bombs, boot_logo, coop, eggs, explosions, game_sfx, hud, items, louie_abilities, louies, menu_bg, options, pause, picker, portal, magnet, sb1_enemies, sb1_music, sb1_stages, stage_items, title, title_music, voice_sfx, world1, world_map  # noqa: E402
+from sb6.features import bomberman_sprites, bombers, bombs, boot_logo, coop, eggs, explosions, game_sfx, hud, items, louie_abilities, louies, menu_bg, options, start_shield, pause, picker, portal, magnet, sb1_enemies, sb1_music, sb1_stages, stage_items, title, title_music, voice_sfx, world1, world_map  # noqa: E402
 from sb6.objsheets import ObjSheets  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -222,6 +222,8 @@ def main():
     la = louie_abilities.apply(rb)   # after world1 / sb1_enemies: chains their main-loop JSLs
     print("louie abilities: Red stuns enemies, Yellow kicks bomb trains, Black Louie hatches and dashes, "
           f"Green / Black afterimages; code ${la['la_red'] & 0xFFFFFF:06X}-${la['end_c4']:06X}")
+    sh = start_shield.apply(rb)
+    print(f"start shield: {sh['frames']} frames (a bomb's fuse)")
     world1.text(rb, base_rom, args.out)
     print("world 1: STAGE w-s in the stage intro, WORLD instead of ZONE on the world map label (preview build/world_text_preview.png)")
     for ch in info["chars"] if info else []:

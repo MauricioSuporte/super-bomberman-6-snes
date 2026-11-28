@@ -17,7 +17,8 @@ Suites (tools/qa/suites.py has the scenarios and the ids they look for):
   spawn    every stage: the 4 seats start in their corners, safe (bomb + hide with any soft blocks, no enemy
            within 6 cells, shut in by soft blocks), nobody dies standing still; and with P3/P4 out of the stage at
            its start (they join with Start): their spawn cells in their corners and as safe, Start brings them there;
-           a one-player game the same for P2-P4 (Bomberman, P2 black / P3 red / P4 blue, the HUD's choices too)
+           a one-player game the same for P2-P4 (Bomberman, P2 black / P3 red / P4 blue, the HUD's choices too);
+           the start shield lasts a bomb's fuse, after joining with Start too
   music    each World 1 stage's music plays (Hudson driver), the title / save menu music, fps without input
   boss16   1-6: intro (players held, rival walks in), white -> black -> Golden, crowd / death sounds, items,
            the kick drop, victory, 1-7 next
@@ -42,7 +43,8 @@ Suites (tools/qa/suites.py has the scenarios and the ids they look for):
            marker sheet (SB5 loaded it with the stage's last sprite width: 1-3 showed stage tiles)
   portal   World 1's exit portal (1-1 to 1-5): none while the middle cell holds a soft block, then SB1's portal
            there once every enemy is dead: appears (off / blank 3 frames x5, off 30), blinks on 3 / off 3, SB5's
-           portal sound once, the cell becomes a portal, a player on it leads to the next stage
+           portal sound once, the cell becomes a portal, a player on it leads to the next stage; 1-1's clock still
+           running at the portal: 1-2's enemies animate
   items    1-1 to 1-5 hide their items (features/stage_items.py); the magnet bomb (item $0F): pulled toward a frozen
            enemy 4 cells away in each direction (not through a soft block), the item gives ability $20 and its picture
   louies   every Louie's Y (features/louie_abilities.py): Red stuns an enemy ahead 180 frames (its routine ours, then
@@ -131,6 +133,9 @@ def _jobs():
                    for st in S.PAUSE_STAGES]
     out["portal"] = [(S.portal_fx(st), S.portal_scenarios(st), S.portal_eval(st), f"s{st:02X}_portal")
                      for st in S.PORTAL_NEXT]
+    out["portal"].append((S.portal_fx(0x0D), S.clock_carry_scenarios(), S.clock_carry_eval, "s0D_clock_carry"))
+    out["spawn"].append((S.SHIELD_FX, S.shield_scenarios(), S.shield_eval, "s0D_shield"))
+    out["spawn"].append((S.out_fx(0x0D), S.shield_rejoin_scenarios(), S.shield_rejoin_eval, "s0D_shield_rejoin"))
     out["items"] = [(S.stage_fx(st), S.items_scenarios(), S.items_eval(st), f"s{st:02X}_4p_items")
                     for st in S.PORTAL_NEXT]
     out["items"].append((S.FX_A, S.magnet_scenarios(), S.magnet_eval(S.FX_A), f"{S.FX_A.name}_magnet"))

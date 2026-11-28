@@ -53,4 +53,8 @@ def apply(rb):
     a = syms["si_spread"]
     rb.patch(0xC53FEF, bytes.fromhex("AD 1A 1D"), bytes([0x4C, a & 0xFF, a >> 8 & 0xFF]),
              "stage items: World 1's own lists")
+    a = syms["si_clock"]
+    rb.patch(0xC50404, bytes.fromhex("9C 23 0E 9C 20 0E 9C 21 0E"),
+             bytes([0x20, a & 0xFF, a >> 8 & 0xFF]) + bytes.fromhex("EA EA EA EA EA EA"),
+             "clock task start: a stop watch left from the stage before lets its enemies' scripts run (si_clock)")
     return {f"${s:02X}": [NAMES.get(i, f"${i:02X}") for i in items] for s, items in ITEMS.items()}

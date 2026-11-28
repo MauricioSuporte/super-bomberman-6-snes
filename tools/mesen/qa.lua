@@ -102,9 +102,11 @@ local function gs_w(addr, v) if rec_on() and v ~= 0 then W(string.format("G %d %
 for _, a in ipairs({0x018C, 0x80018C, 0x7E018C}) do emu.addMemoryCallback(gs_w, emu.callbackType.write, a, a) end
 emu.addMemoryCallback(function() runs = runs + 1 end, emu.callbackType.exec, 0xC00B4A, 0xC00B4A)
 
--- no seat 0-3 dies while `invincible` ($C4:2D2B takes the "still invincible" path, as tools/mesen/coop4_check.lua)
+-- no seat 0-3 dies while `invincible` ($C4:2D2B takes the "still invincible" path, as tools/mesen/coop4_check.lua),
+-- nor while a fixture boots (its seats all in the stage at `ready`: SB6's start shield ends at a bomb's fuse,
+-- features/start_shield.py; the spawn suite and coop4_check.py judge the starts)
 emu.addMemoryCallback(function()
-  if not invincible then return end
+  if not invincible and phase ~= "boot" then return end
   local s = emu.getState()
   if (s["cpu.x"] & 0xFF) < 4 then s["cpu.pc"] = 0x2D3E emu.setState(s) end   -- X = actor: seats 0-3 only (not rivals)
 end, emu.callbackType.exec, 0xC42D2B, 0xC42D2B)

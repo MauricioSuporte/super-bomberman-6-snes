@@ -2048,6 +2048,14 @@ The full list with sizes is generated in `build/sb6.map`.
   104-127), and lowers `$57`.
 * Black Louie's dash: `$170A` (vest timer) >= 2 and `$15A2` bit 2 (no flame test) while it lasts, so the rider
   blinks as with the vest. `$15A2` bit 2 is also SB5's start shield: the QA test clears it first.
+* Start shield (`$C4:2B0E`, not in Battle): `$15A2` bit 2 for `$170A` + 256 * `$1722` frames, counted down by
+  `$C4:2E05` from the first frame the seats move; SB5's `$0168` (360) is a bomb's fuse in SB6 (`$0EF6` = `$96`,
+  `features/start_shield.py`); `$C4:2B22` (`$1BA3` bit 2) gives `$5A`. Joining with Start: SB5's rejoin shield
+  `$C4:28CF` (after the spawn, `asm/coop_e4.asm`) wrote `$0168` again; also the fuse now.
+* Stop watch (clock item): `$0E20` / `$0E21` (word, `$03C0`); enemies on SB5's frozen routine `$C3:4C13` get
+  `$0800,obj` = 0 (script stopped) and 1 back on the frame `$0E20` = 1. The clock task's start `$C5:0404` zeroes
+  both: `si_clock` (`asm/stage_items.asm`) first sets `$0800` = 1 on every enemy object when a watch came from the
+  stage before (1-2's enemies kept one picture).
 * Black Louie (character 6, object type `$0F`, sheets `$21`/`$22`): 34 animations, mappings 1-99 all used; `$1F-$22`
   (`$1E` + the facing base `$1692`, as the Red Louie's punch at `$C4:5538`) are a shoulder charge, 6 poses
   (`$21` rows 4/6/4/8), used only by SB5's boss. SB6's dash plays them (`la_black` -> `louie_anim`, `$C4:547F`) and

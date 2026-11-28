@@ -1761,6 +1761,105 @@ def portal_scenarios(stage):
     return [Scenario("portal", PORTAL_TO + 900, steps=st)]
 
 
+# A stop watch (1-1's clock item: $0E20/$0E21 = $03C0) still running when the seats take 1-1's portal: 1-2's
+# enemies must keep their animation (asm/stage_items.asm si_clock; before, SB5's frozen routine stopped their
+# scripts in their first frames and the clock task's zeroing never gave them back: one picture until death).
+CARRY_FROM, CARRY_TO = PORTAL_TO + 900, PORTAL_TO + 1700
+
+
+def clock_carry_scenarios():
+    sc = portal_scenarios(0x0D)[0]
+    sc.name, sc.len = "clock_carry", CARRY_TO + 2
+    sc.steps += [[PORTAL_TO - 5, "poke", 0x0E20, 0xC0], [PORTAL_TO - 5, "poke", 0x0E21, 0x03],
+                 [CARRY_FROM, "read", "stage", 0x1031, 1], [CARRY_FROM, "read", "objs", 0x17FA, 24],
+                 [CARRY_FROM, "read", "kinds", 0x16C2, 24], [CARRY_FROM, "read", "mounts", 0x0128, 1]]
+    sc.steps += [[k, "read", "map", 0x049F, 0x60] for k in range(CARRY_FROM, CARRY_TO, 2)]
+    return [sc]
+
+
+def clock_carry_eval(logs, boot, tag):
+    res = Result()
+    l = logs.get("clock_carry")
+    if not l:
+        res.ok("1-1 -> 1-2 with the clock running: scenario ran", False, "no log")
+        return res
+    objs, kinds, mo = l.value("objs"), l.value("kinds"), l.value("mounts")[0]
+    res.ok("1-1 -> 1-2 with the clock running: in 1-2", l.value("stage") == b"\x11", l.value("stage").hex())
+    maps = [v for k, v in l.values.get("map", [])]
+    out = []
+    for a in range(5, mo):
+        o = objs[a]
+        if o == 0xFF or not kinds[a]:
+            continue
+        seq = [m[o] for m in maps]
+        out.append((a, sum(1 for i in range(1, len(seq)) if seq[i] != seq[i - 1])))
+    res.ok("1-1 -> 1-2 with the clock running: every 1-2 enemy animates (>= 20 mapping changes in 800 frames)",
+           len(out) >= 4 and all(n >= 20 for a, n in out), " ".join(f"{a}:{n}" for a, n in out))
+    return res
+
+
+# The start shield ($15A2 bit 2, $170A / $1722 counted from the first frame the seats move; features/start_shield.py)
+# lasts a bomb's fuse ($0E40 of P1's first bomb): no seat can stand in its first bomb's blast.
+SHIELD_FX = Fixture("s0D_4p_r5", stage=0x0D, ready=5)
+SHIELD_LEN, SHIELD_BOMB = 700, 300
+
+
+def shield_scenarios():
+    st = [[k, "read", "st", 0x15A2, 4] for k in range(SHIELD_LEN)] + [[k, "read", "t", 0x170A, 4] for k in range(SHIELD_LEN)]
+    st += [[SHIELD_BOMB, "pad", 0, "a", 2], [SHIELD_BOMB + 6, "read", "fuse", 0x0EF6, 1]]
+    st += [[k, "read", "bomb", 0x0E40, 1] for k in range(SHIELD_BOMB, SHIELD_BOMB + 6)]
+    return [Scenario("shield", SHIELD_LEN, steps=st, invincible=False)]
+
+
+def shield_eval(logs, boot, tag):
+    res = Result()
+    l = logs.get("shield")
+    if not l:
+        res.ok("start shield: scenario ran", False, "no log")
+        return res
+    fuse = l.value("fuse")[0]                       # ($0EF6: the fuse every bomb gets; P1's bomb must have it)
+    bomb = [v[0] for k, v in l.values.get("bomb", []) if v[0]]
+    st, t = dict(l.values.get("st", [])), dict(l.values.get("t", []))
+    lens = []
+    for s in range(4):
+        on = [k for k in sorted(st) if st[k][s] & 4]
+        moving = [k for k in on if k - 1 in t and t[k][s] == (t[k - 1][s] - 1) & 0xFF]   # counted down from here
+        lens.append(on[-1] - moving[0] + 1 if on and moving and on[-1] < SHIELD_LEN - 1 else None)
+    res.ok("start shield: every seat's lasts a bomb's fuse ($0EF6, P1's first bomb $0E40)",
+           fuse > 0 and bomb and bomb[0] >= fuse - 1 and all(n is not None and abs(n - fuse) <= 1 for n in lens),
+           f"fuse {fuse} (P1's bomb {bomb[:1]}), shields {lens}")
+    return res
+
+
+# A seat joining with Start (out_fx: P3 / P4 out of 1-1; asm/coop_e4.asm calls SB5's rejoin shield $C4:28CF, which
+# gave $0168 = 360 frames): its shield lasts a bomb's fuse too.
+REJOIN_AT, REJOIN_LEN = 270, 700
+
+
+def shield_rejoin_scenarios():
+    st = [[REJOIN_AT - 5, "poke", 0x1D23, 3], [REJOIN_AT, "pad", 2, "start", 3]]
+    st += [[k, "read", "st", 0x15A2, 4] for k in range(REJOIN_AT - 10, REJOIN_LEN)]
+    st += [[k, "read", "t", 0x170A, 4] for k in range(REJOIN_AT - 10, REJOIN_LEN)]
+    return [Scenario("shield_rejoin", REJOIN_LEN, steps=st, invincible=False)]
+
+
+def shield_rejoin_eval(logs, boot, tag):
+    res = Result()
+    l = logs.get("shield_rejoin")
+    if not l:
+        res.ok("rejoin shield: scenario ran", False, "no log")
+        return res
+    from sb6.features import start_shield
+    fuse = start_shield.FUSE                 # ($0EF6 is set at a bomb's drop: shield_eval checks it against this)
+    st, t = dict(l.values.get("st", [])), dict(l.values.get("t", []))
+    on = [k for k in sorted(st) if st[k][2] & 4 and not st[k][2] & 0x80]
+    moving = [k for k in on if k - 1 in t and t[k][2] == (t[k - 1][2] - 1) & 0xFF]
+    n = on[-1] - moving[0] + 1 if on and moving and on[-1] < REJOIN_LEN - 1 else None
+    res.ok("rejoin shield: P3 joining 1-1 with Start is shielded a bomb's fuse (start_shield.FUSE)",
+           fuse > 0 and n is not None and abs(n - fuse) <= 1, f"fuse {fuse}, shield {n}")
+    return res
+
+
 def _runs(seq):
     out = []
     for v in seq:
@@ -2584,8 +2683,10 @@ def _eval_yellow(res, logs):
 # with 4 seats on Louies (P3 on the Yellow one): the block slides from cell 3 to the wall (cell 13) of a row walled
 # in above / below (no enemy walks in; the ones on rows <= ROW + 1 moved out first) and, every frame of the slide
 # dumped, looks like the stage's own soft block (the BG picture of the cells holding $30), and is one again at the end.
-YK_DUMPS = (50, 58, 66, 74, 82, 90, 98)
-YK_END = 170
+YK0 = 80                     # (the seats move from scenario frame ~50, later with some ROMs: placed before that, P3's
+YK_DUMPS = tuple(YK0 + d for d in (10, 18, 26, 34, 42, 50, 58))      # cell followed late and Y found no block ahead)
+YK_END = YK0 + 130
+YK_REF = tuple(range(2, YK0, 6))       # dumps before the kick: the stage's soft block over its whole animation
 
 
 def yellow_kick_fx(stage):
@@ -2593,12 +2694,12 @@ def yellow_kick_fx(stage):
 
 
 def yellow_kick_scenarios():
-    st = [[1, "burn", 20]] + _row(k=40)
-    st += [[40, "cell", cell(x, y), 0x80] for x in range(1, 14) for y in (ROW - 1, ROW + 1)]
-    st += [[40, "evict", ROW + 1], [41, "place", 2, 2, ROW], [42, "poke", 0x1632 + 2, 1],
-           [42, "cell", cell(3, ROW), 0x30], [46, "pad", 2, "y", 2]]
-    st += [[k, "read", "row", 0x1052 + 16 * ROW, 16] for k in range(44, YK_END + 1)]
-    st += [[k, "dump", f"d{k}"] for k in YK_DUMPS + (YK_END,)]
+    st = [[1, "burn", 20]] + _row(k=YK0)
+    st += [[YK0, "cell", cell(x, y), 0x80] for x in range(1, 14) for y in (ROW - 1, ROW + 1)]
+    st += [[YK0, "evict", ROW + 1], [YK0 + 1, "place", 2, 2, ROW], [YK0 + 2, "poke", 0x1632 + 2, 1],
+           [YK0 + 2, "cell", cell(3, ROW), 0x30], [YK0 + 6, "pad", 2, "y", 2]]
+    st += [[k, "read", "row", 0x1052 + 16 * ROW, 16] for k in range(YK0 + 4, YK_END + 1)]
+    st += [[k, "dump", f"d{k}"] for k in YK_REF + YK_DUMPS + (YK_END,)]
     return _at([Scenario("l_yellow_kick", YK_END + 2, steps=st)])
 
 
@@ -2698,7 +2799,7 @@ def yellow_kick_eval(stage):
         res.ok(f"{name} Yellow Louie kick: the soft block slides from cell 3 to the wall (cell 13), no cell left $90",
                moved and end_ok, f"kicked {moved}, row at the end {last.hex() if last else '-'}")
         dump = lambda k: Dump(os.path.join(OUT, f"{tag}.log_l_yellow_kick_d{k}.dump"))
-        dumps = {k: dump(k) for k in YK_DUMPS + (YK_END,)}
+        dumps = {k: dump(k) for k in YK_REF + YK_DUMPS + (YK_END,)}
         refs = {k: _soft_ref(d) for k, d in dumps.items()}
         weak = [k for k, r in refs.items() if not r or r[3] < 0.8 * r[4]]
         if weak:
@@ -2864,7 +2965,7 @@ def voice_end_scenarios(stage, ring):
     if stage == 0x68:
         sc, n, w = b17_scenarios()[0], 2800, 2600
     else:
-        sc, n, w = b16_scenarios()[0], 3300, 2560   # (the Golden's death moves with the ROM: ~2640-2950)
+        sc, n, w = b16_scenarios()[0], 3300, 2150   # (the Golden's death moves with the ROM: ~2300-2950)
     st = [s for s in sc.steps if s[0] < n and s[1] in ("burn_clown", "burn", "pad")]
     st += _voice_steps(w, ring) + [[n - 5, "dsplog"]]
     st += [[k, "read", "vs", VOICE_WRAM, 18] for k in range(w, n, 4)]
