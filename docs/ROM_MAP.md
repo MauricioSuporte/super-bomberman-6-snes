@@ -309,7 +309,10 @@ script accumulator (`61` = add).
 * Normal Game menu (mode 3, file lists and the picker): `1001` then `041C`
   (sets) and no music in SB5; the stage then sends `1001`, `0004`. Hack:
   `041C` in mode 3 picks a stream track: 3 (the character selection's
-  music, Unity's Character Menu Music.wav) when the picker comes first
+  music, Unity's Character Menu Music.wav; its segments replay stored chunks: a chunk
+  that, decoded from the S-DSP's real history, sounds within 4 x its BRR noise like the
+  same place of an earlier bar plays that chunk's BRR, `title_music.reuse_chunks`: 25 %
+  of 1392 chunks, 156 segments, the stream 31.6 dB from the unshared one) when the picker comes first
   (`$0197` != 0), else 2 (save files, Unity's Save File Menu Music.wav).
   The picker's ops call `music_track` (F0: 3, F1 confirmed: 2). Coming from
   another menu's stream (title, picker, save files: modes 2-4) the track

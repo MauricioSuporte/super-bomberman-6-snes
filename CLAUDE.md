@@ -222,6 +222,11 @@ exec callback at `$C0:0AF9` (end of the pad reader).
   jump address, then raw entries `[length, ARAM, ROM long]` that `sb1m_song` sends (`sb1_music.song_list`,
   checked by `sent`; World 1: 225 -> 82 KB, no audible change). New songs go through it and reuse SB1's
   samples byte for byte so they dedupe.
+* Streamed music shares the chunks that sound like the same place of an earlier bar
+  (`title_music.reuse_chunks`, `CHAR_REUSE_TOL` x the chunk's BRR noise, decoded from the S-DSP's real
+  history; `phrase_pcm` cuts the WAV to whole phrases, so that a bar is a whole number of chunks; the playlist goes
+  into the segment table). Character selection: 220 -> 164 KB, no audible change. Do the same for the save
+  file music, then the title's: measure the WAV's phrase period first, make A/B WAVs, the owner listens.
 * The title intro's sounds (pan, drops) are one pre-mixed stream in bank
   `$FC`; `PAN_LEAD_FRAMES` is the measured wait from its start to the pan.
   Mesen `spc.cycle` runs at 2.048 MHz.

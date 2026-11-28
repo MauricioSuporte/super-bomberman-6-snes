@@ -49,7 +49,15 @@ SAVE_RATE = RATE
 SAVE_SET, SAVE_MODE = 0x1C, 3  # sound API group 4 id $1C, sent when mode 3 (Normal menu) starts
 PICKREQ = 0x0197          # WRAM: 1 = the Normal Game menu opens the character selection first (features/picker.py)
 LAST_AUDIO_BANK = 0xEB    # banks first_bank..$EB are streamed audio (the title, then the menus' music)
-CHAR_SEGS = 40            # segment slots reserved for the character selection music (placed at the build's end)
+CHAR_SEGS = 200           # segment slots reserved for the character selection music (placed at the build's end)
+# The character selection recording (Unity's Character Menu Music.wav) plays one 4-bar phrase 4 times, each
+# 368139 samples at 44.1 kHz (the file is 108 samples longer), with small differences. Cut to exactly 4
+# phrases and stretched to 348 chunks a phrase (87 a bar: +0.05 %, ~1 cent), a chunk plays the BRR of the
+# same place in an earlier bar when that, decoded from the real history, stays within CHAR_REUSE_TOL x the
+# chunk's own BRR noise (reuse_chunks): ~25 % of it is stored once (2026-11-28; at 2 x: 9 %).
+CHAR_PHRASE = (368139, 4, 348)      # WAV samples a phrase, phrases, chunks a phrase
+CHAR_BARS = 4                       # bars a phrase
+CHAR_REUSE_TOL = 4.0
 # where the character selection music goes once everything else is placed: the audio banks' tails, then
 # leftovers of data regions (not the bank-bound tables); last, the leftovers of the third sprite mapping bank
 # and of two code banks (char8's 35 KB of tiles left the others short: 2026-11-27)
@@ -159,6 +167,72 @@ def loop_pcm(wav, rate):
     r, x = read_wav(wav)
     n = max(1, round(len(x) * rate / r / CHUNK_SAMPLES)) * CHUNK_SAMPLES
     return resample(x, n)
+
+
+def phrase_pcm(wav, rate, phrase):
+    """A recording that repeats a phrase: cut to `count` phrases of `period` WAV samples, stretched (FFT
+    resampling: the loop point stays seamless) to `chunks` chunks a phrase; float samples."""
+    from scipy.signal import resample
+    period, count, chunks = phrase
+    r, x = read_wav(wav)
+    if len(x) < period * count or abs(period * count * rate / r / CHUNK_SAMPLES / (count * chunks) - 1) > 0.002:
+        raise RuntimeError(f"{wav}: not {count} phrases of {period} samples ({chunks} chunks each)")
+    return resample(x[:period * count], count * chunks * CHUNK_SAMPLES)
+
+
+def reuse_chunks(pcm, data, bar, tol, cache_dir, name):
+    """Stream chunks that sound like the same place `bar`, 2 x bar ... chunks earlier share its BRR.
+    pcm / data = the recording and its BRR (brr.encode). Each chunk in order: the earlier ones' stored BRR is
+    decoded from the history the S-DSP really has there; the closest is played if its squared error is at
+    most tol x the chunk's own BRR error, else the chunk is stored (its own bytes while the history is the
+    one it was encoded from, else encoded again from the real history: the stream always decodes as
+    planned). -> (stored chunks' bytes, playlist = stored index per chunk)."""
+    h = hashlib.sha1(np.asarray(pcm, dtype=np.int64).tobytes() + data)
+    h.update(repr((bar, tol, CHUNK_SAMPLES)).encode() + open(brr.__file__, "rb").read())
+    cache = os.path.join(cache_dir, f"{name}_reuse_{h.hexdigest()[:16]}.npz")
+    if os.path.isfile(cache):
+        z = np.load(cache)
+        return z["store"].tobytes(), [int(i) for i in z["play"]]
+    n = len(data) // CHUNK
+    pcm = np.asarray(pcm, dtype=np.int64)
+    ref = brr.decode(data)
+    own = [float(((ref[j * CHUNK_SAMPLES:(j + 1) * CHUNK_SAMPLES] - pcm[j * CHUNK_SAMPLES:(j + 1) * CHUNK_SAMPLES])
+                  ** 2).sum()) for j in range(n)]
+    store, play, p1, p2, as_encoded = [], [], 0, 0, True
+    for j in range(n):
+        want = pcm[j * CHUNK_SAMPLES:(j + 1) * CHUNK_SAMPLES]
+        best = None
+        for i in range(j - bar, -1, -bar):
+            out, q1, q2 = brr.decode_state(store[play[i]], p1, p2)
+            e = float(((out - want) ** 2).sum())
+            if best is None or e < best[0]:
+                best = (e, play[i], q1, q2)
+        # (a floor for near-silent chunks: an error of 1/32 LSB of the 16-bit range a sample)
+        if best and best[0] <= tol * own[j] + 1e3 * CHUNK_SAMPLES:
+            play.append(best[1])
+            p1, p2, as_encoded = best[2], best[3], False
+            continue
+        chunk = data[j * CHUNK:(j + 1) * CHUNK] if as_encoded else brr.encode(want, False, p1, p2)
+        _, p1, p2 = brr.decode_state(chunk, p1, p2)
+        store.append(chunk)
+        play.append(len(store) - 1)
+    # (the loop: chunk 0 is stored as encoded, its first block with filter 0, so any history before it is fine)
+    os.makedirs(cache_dir, exist_ok=True)
+    np.savez(cache, store=np.frombuffer(b"".join(store), dtype=np.uint8), play=np.array(play, dtype=np.int32))
+    return b"".join(store), play
+
+
+def playlist_segments(segs, play):
+    """Stored chunks placed in `segs` [(bank, lo, hi)] -> the segments that play them in `play` order."""
+    where = [(b, o) for b, lo, hi in segs for o in range(lo, hi, CHUNK)]
+    out = []
+    for k in play:
+        b, o = where[k]
+        if out and out[-1][0] == b and out[-1][2] == o:
+            out[-1][2] = o + CHUNK
+        else:
+            out.append([b, o, o + CHUNK])
+    return [tuple(s) for s in out]
 
 
 def rms(pcm):
@@ -458,8 +532,9 @@ def apply(rb, wav, sound_dir, cache_dir, game_sfx, first_bank=0xE5, drop_frames=
     # the S-DSP volumes (the samples are normalized to the same peak).
     title_rms = rms(load_pcm(wav))
 
-    def menu_track(path, name):
-        pcm = to_pcm(loop_pcm(path, SAVE_RATE))
+    def menu_track(path, name, phrase=None):
+        pcm = to_pcm(phrase_pcm(path, SAVE_RATE, phrase) if phrase else loop_pcm(path, SAVE_RATE))
+        menu_track.pcm = pcm
         gain = title_rms / rms(pcm)
         level = VOL * MVOL * gain
         mvol = min(0x7F, max(MVOL, round(level / VOL)))
@@ -471,7 +546,9 @@ def apply(rb, wav, sound_dir, cache_dir, game_sfx, first_bank=0xE5, drop_frames=
         save, save_vol, save_mvol, save_seconds, save_gain = menu_track(save_wav, "save_music")
     char_vol, char_mvol, char_segs, char_seconds, char_gain = VOL, MVOL, [], 0.0, 1.0
     if char_wav:
-        char, char_vol, char_mvol, char_seconds, char_gain = menu_track(char_wav, "char_music")
+        char, char_vol, char_mvol, char_seconds, char_gain = menu_track(char_wav, "char_music", CHAR_PHRASE)
+        char_store, char_play = reuse_chunks(menu_track.pcm, char, CHAR_PHRASE[2] // CHAR_BARS, CHAR_REUSE_TOL,
+                                             cache_dir, "char_music")
 
     # Driver image uploaded to ARAM $7000: driver pages + first chunks. The
     # driver is sized first (asar pass with a large area), then the ring
@@ -578,7 +655,10 @@ def apply(rb, wav, sound_dir, cache_dir, game_sfx, first_bank=0xE5, drop_frames=
         """Called at the end of the build: the character selection music in what is left."""
         if not char_wav:
             return []
-        segs = place_chunks(rb, audio + list(save_regions) + CHAR_REGIONS, char, "character selection music")
+        stored = place_chunks(rb, audio + list(save_regions) + CHAR_REGIONS, char_store,
+                              "character selection music (stored once)")
+        segs = playlist_segments(stored, char_play)
+        place_char.info = dict(stored=len(char_store) // CHUNK, chunks=len(char_play), places=len(stored))
         if len(segs) > CHAR_SEGS:
             raise RuntimeError(f"character selection music: {len(segs)} segments, {CHAR_SEGS} reserved")
         tab, _ = segment_table([(segs, 0)])

@@ -241,9 +241,10 @@ def main():
 
     # last: the character selection music takes what the other features left (title_music.CHAR_REGIONS)
     char_segs = music["place_char"]()
-    print(f"character selection music: {music['char_seconds']:.1f} s at 12 kHz in {len(char_segs)} segments ("
-          + ", ".join(f"${b:02X}:{lo:04X}-{hi:04X}" for b, lo, hi in char_segs)
-          + f"); RMS gain x{music['char_gain']:.2f} -> VOL ${music['char_vol'][0]:02X}, MVOL ${music['char_vol'][1]:02X}")
+    ci = getattr(music["place_char"], "info", {})
+    print(f"character selection music: {music['char_seconds']:.1f} s at 12 kHz, {ci.get('chunks')} chunks played "
+          f"from {ci.get('stored')} stored ({ci.get('stored', 0) * 162 // 1024} KB) in {ci.get('places')} places, "
+          f"{len(char_segs)} segments; RMS gain x{music['char_gain']:.2f} -> VOL ${music['char_vol'][0]:02X}, MVOL ${music['char_vol'][1]:02X}")
 
     # SB6's stage voices (start / good): their clips in what is left after the character selection music
     vo = voice_sfx.late(rb, os.path.join(ROOT, "assets", "sound"), gsfx["part_b"])

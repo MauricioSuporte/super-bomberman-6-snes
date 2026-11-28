@@ -34,13 +34,13 @@ def _finish(s):
     return ((s + 32768) & 0xFFFF) - 32768  # int16 wrap
 
 
-def encode(samples, first_filter0=True):
-    """int16-range samples (len multiple of 16) -> BRR bytes (no loop/end flags)."""
+def encode(samples, first_filter0=True, p1=0, p2=0):
+    """int16-range samples (len multiple of 16) -> BRR bytes (no loop/end flags). p1/p2: the decoder's last
+    two outputs before them (a stream encoded piece by piece)."""
     x = np.asarray(samples, dtype=np.int64)
     if len(x) % 16:
         raise ValueError("sample count must be a multiple of 16")
     out = bytearray()
-    p1 = p2 = 0
     # Candidates: every (filter, shift) pair, evaluated in parallel.
     filts = np.repeat(np.arange(4), len(SHIFTS))
     shifts = np.tile(SHIFTS, 4)
@@ -86,9 +86,13 @@ def encode(samples, first_filter0=True):
     return bytes(out)
 
 
-def decode(data):
+def decode(data, p1=0, p2=0):
+    return decode_state(data, p1, p2)[0]
+
+
+def decode_state(data, p1=0, p2=0):
+    """-> (samples, p1, p2 after them): the S-DSP's output from the history p1/p2."""
     out = []
-    p1 = p2 = 0
     for b in range(0, len(data), 9):
         hdr = data[b]
         shift, filt = hdr >> 4, hdr >> 2 & 3
@@ -97,8 +101,15 @@ def decode(data):
             nib = byte >> 4 if j % 2 == 0 else byte & 0xF
             nib = nib - 16 if nib >= 8 else nib
             s = (nib << shift) >> 1 if shift <= 12 else (-2048 if nib < 0 else 0)
-            s += int(_predict(filt, np.int64(p1), np.int64(p2)))
-            v = int(_finish(np.int64(s)))
+            p2h = p2 >> 1           # _predict / _finish on Python ints (same arithmetic, much faster)
+            if filt == 1:
+                s += (p1 >> 1) + ((-p1) >> 5)
+            elif filt == 2:
+                s += p1 - p2h + (p2h >> 4) + ((p1 * -3) >> 6)
+            elif filt == 3:
+                s += p1 - p2h + ((p1 * -13) >> 7) + ((p2h * 3) >> 4)
+            s = max(-32768, min(32767, s)) * 2
+            v = ((s + 32768) & 0xFFFF) - 32768
             p2, p1 = p1, v
             out.append(v)
-    return np.array(out, dtype=np.int64)
+    return np.array(out, dtype=np.int64), p1, p2

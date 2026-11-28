@@ -16,7 +16,7 @@ build if any byte is not `$FF` in the base ROM. Allocations are listed in
 | `$E4:0000-$E4:FFFF` | 64 KB | `bulk`: hack code (65816), scripts, arrangements, title tiles. |
 | `$E5:0000-$E9:918B` | 292 KB | streamed BRR (title music at 12 kHz), 404 chunks of 162 bytes per bank (`audio_E5`..`audio_E9`). |
 | `$E9:918C-$EB:FFA7`, `$FD:0000-$FE:B1D1` | ~270 KB | save file menu music (Normal Game file lists), streamed BRR at 12 kHz (`audio_E9`..`audio_EB`, `music_fd`, `music_fe`); then the three upload lists (stream driver + prefill: title, save, character selection). |
-| `$FE:CD2F-$FF:FFA8` and the leftovers of `title_fc`, `stream_ee`, `sb1_f4`, `free_c9_sheets`, `obj_f9`, `wmap_f5`, `free_c7_sheets`, `obj_f8`, `stream_ef` | ~225 KB | character selection music (Normal Game picker, Unity's Character Menu Music.wav), streamed BRR at 12 kHz in 11 segments. Placed last in the build (`title_music.CHAR_REGIONS`, `place_char`): it takes what every other feature left in those regions, so a feature that needs room there gets it first and the music moves (the build prints the segments; at most `CHAR_SEGS` = 40). |
+| the leftovers of `music_fe`, `music_ff`, `title_fc`, `stream_ee`, `sb1_f4` and the other `title_music.CHAR_REGIONS` | ~164 KB | character selection music (Normal Game picker, Unity's Character Menu Music.wav), streamed BRR at 12 kHz: 1392 chunks played from 1039 stored (chunks that sound like the same place of an earlier bar share its BRR: `title_music.reuse_chunks`, `CHAR_REUSE_TOL`; 2026-11-28, was 220 KB), 156 segments. Placed last in the build (`place_char`): it takes what every other feature left in those regions, so a feature that needs room there gets it first and the music moves (the build prints the counts; at most `CHAR_SEGS` = 200 segments). |
 | `$EC:0000-$EF:FFFF` | 256 KB | `stream_ec`..`stream_ef`: bomber poses streamed one by one (DMA sources, `asm/bombers.asm`). `stream_ef` currently holds Super Bomberman 2's sound RAM image for the ZONE2 world map music (57 KB, `world_map.sound`), `stream_ed` the Hudson upload list of World 1's 1-1 music (SB1's song, 27.7 KB: sequence + samples, `sb1_music.py`). |
 | `$F0:0000-$F2:FFFF` | 192 KB | `obj_f0`..`obj_f2`: OBJ sheets (raw 4bpp, 1 KB strips aligned to `$400`: bomber, Louie sheets recolored for palette entries 1-7) and the relocated OBJ sheet table (`tools/sb6/objsheets.py`). |
 | `$F3:8000-$F3:FFFF` | 32 KB | `objmap`: sprite mappings and bomber animation scripts, addressed as bank `$B3` (the OAM builder needs WRAM in the data bank). |
@@ -105,6 +105,9 @@ first, but then the voices / music no longer fit: a new character (char9) or fea
 (`sb1_music.song_list`, ROM_MAP "Shared blocks"): 225 KB -> 82 KB. ~177 KB stays free in all regions after the
 character selection music (now 9 segments), the largest `objmap3` (30 KB, sprite mappings), `stream_ed` (22 KB),
 `obj_f7` (16 KB), `e3_tables`, `stream_ef`, `obj_f1`, `bulk` (7 KB each).
+Same day: the character selection music shares the chunks that repeat an earlier bar (`title_music.reuse_chunks`):
+220 -> 164 KB. Its recording's 4 phrases differ above ~200 Hz (-13 dB between them), so exact repeats are few; a
+note-for-note conversion (basic-pitch transcription on SB1 samples) was tried and rejected by the owner.
 
 ## WRAM
 
