@@ -218,6 +218,10 @@ exec callback at `$C0:0AF9` (end of the pad reader).
   SB5's jingles kept as commands 2-4; Hudson still counts set `$2C` as loaded, so the
   next stage's ZONE1 sequence is sent again by `sb1m_song` (`SB1M_FLAG`). Hudson instruments need release GAIN bit 7 set, and a
   track must reset channel state left by the previous song (`FE 04`, `FE 01`).
+  A block several songs upload with the same bytes (samples) is stored once: a list = own blocks, end word,
+  jump address, then raw entries `[length, ARAM, ROM long]` that `sb1m_song` sends (`sb1_music.song_list`,
+  checked by `sent`; World 1: 225 -> 82 KB, no audible change). New songs go through it and reuse SB1's
+  samples byte for byte so they dedupe.
 * The title intro's sounds (pan, drops) are one pre-mixed stream in bank
   `$FC`; `PAN_LEAD_FRAMES` is the measured wait from its start to the pan.
   Mesen `spc.cycle` runs at 2.048 MHz.

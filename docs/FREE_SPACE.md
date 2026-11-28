@@ -101,6 +101,11 @@ blocks (any character) and identical first-pose strips are stored once (`bombers
 first, but then the voices / music no longer fit: a new character (char9) or feature needs room made first
 (e.g. the character selection music at a lower rate: ~6.75 KB per second at 12 kHz).
 
+2026-11-28: the 7 World 1 song lists store the blocks they share (SB1's samples, SB5's jingles' samples) once
+(`sb1_music.song_list`, ROM_MAP "Shared blocks"): 225 KB -> 82 KB. ~177 KB stays free in all regions after the
+character selection music (now 9 segments), the largest `objmap3` (30 KB, sprite mappings), `stream_ed` (22 KB),
+`obj_f7` (16 KB), `e3_tables`, `stream_ef`, `obj_f1`, `bulk` (7 KB each).
+
 ## WRAM
 
 | Address | Owner |

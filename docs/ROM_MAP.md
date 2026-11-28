@@ -1547,7 +1547,13 @@ script accumulator (`61` = add).
   would send the set again over the list): `sb1m_song` marks `SB1M_FLAG`
   and, on the next upload of song 5 for a stage without SB1 music, sends set
   `$2C` first (else that stage ran SB1's tracks over SB5's samples: random
-  SPC code, a black screen after 1-2's door). SB1's sample directory is
+  SPC code, a black screen after 1-2's door). Shared blocks (2026-11-28): a block of 64+ bytes that
+  several songs upload with the same bytes (SB1's samples, SB5's jingles' samples) is stored once
+  (`sb1_music.song_list`, label "block shared by ..."); a song's list = its own blocks, end word, jump
+  address, then `[length, ARAM address, ROM address (long)]` ... `0000`, which `sb1m_song` sends one by
+  one in Hudson's raw mode (`$03D1` = 1: `$4C` bytes from `[$48]` to ARAM `$03CF`, as `$C0:0EF9` sends a
+  song's samples; `$4F-$51` = the entry pointer). The build decodes every list (`sent`) and fails unless
+  it sends exactly the song's blocks; the 7 lists went from 225 KB to 82 KB. SB1's sample directory is
   DSP DIR `$2300` (World 3: `$2400`). World 4's song (SB1 song `$0B`) has
   fast runs of 30 ms notes: `tools/sb1_song.py --grid 8` puts the key-ons
   that would land on their voice's previous one on an 8-step grid. SB1's per-world sound RAM images

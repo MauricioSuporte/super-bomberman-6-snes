@@ -311,6 +311,45 @@ sb1m_song:
     %c0call($C00F13)        ; open the upload session (keeps $48-$4A)
     stz $03D1
     %c0call($C00F62)        ; send the list at [$48]
+    ; the blocks it shares with other songs (stored once, sb1_music.song_list):
+    ; after its end word and jump address, [length, ARAM address, ROM address
+    ; (long)] ..., then a zero length; each sent with Hudson's raw mode
+    ; ($03D1 = 1: $4C bytes from [$48] to ARAM $03CF), as $C0:0EF9 sends samples
+    rep #$20
+    lda $48
+    clc
+    adc #$0002
+    sta $4F
+    sep #$20
+    lda $4A
+    sta $51
+.shared:
+    rep #$20
+    lda [$4F]
+    beq .shared_end
+    sta $4C
+    ldy #$02
+    lda [$4F],y
+    sta $03CF
+    ldy #$04
+    lda [$4F],y
+    sta $48
+    sep #$20
+    ldy #$06
+    lda [$4F],y
+    sta $4A
+    lda #$01
+    sta $03D1
+    %c0call($C00F62)
+    stz $03D1
+    rep #$20
+    lda $4F
+    clc
+    adc #$0007
+    sta $4F
+    bra .shared
+.shared_end:
+    sep #$20
     lda #$00
     sta.l !sfxok
     sta.l !sfxnew

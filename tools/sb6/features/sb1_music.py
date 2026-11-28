@@ -793,7 +793,49 @@ def build(image, path, rom, sb1_dir, unit_choices=(24, 16, 12), cheer_dir=None, 
                 cents=worst, channels=sorted(keys), subs=len(subs), units=units, jingles=(jlo, jhi), jingle_dirs=jdirs,
                 jingle_samples=jbytes, aram_left=space.free(), head=head, aliased=aliased,
                 dropped=channels_of.dropped, portal=portal_info, voice=voice_info)
-    return tm._list(blocks, bytes([0x00, 0x08])), info
+    spans = sorted((a, a + len(d)) for a, d in blocks)
+    if any(p[1] > q[0] for p, q in zip(spans, spans[1:])):
+        raise BuildError(f"SB1 music {os.path.basename(path)}: upload blocks overlap in ARAM (their order matters)")
+    return blocks, info
+
+
+# Blocks of this size or more that several songs upload with the same bytes (SB1's samples, SB5's jingles'
+# samples) are stored once in ROM: a song's list names them after its own blocks (raw_entries) and sb1m_song
+# sends each with Hudson's raw mode ($03D1 = 1), as Hudson sends a song's samples.
+SHARE_MIN = 64
+
+
+def raw_entries(entries):
+    """[(ARAM address, length, ROM address)] -> the part after the list's end word and jump address:
+    [length, ARAM address, ROM address (long)] ..., then a zero length."""
+    return b"".join(struct.pack("<HH", n, a) + rom_a.to_bytes(3, "little") for a, n, rom_a in entries) + b"\x00\x00"
+
+
+def sent(lst, rom):
+    """What sb1m_song uploads from a song_list (the shared blocks read from the ROM): [(ARAM address, data)]."""
+    out, p = [], 0
+    while True:
+        n, a = struct.unpack_from("<HH", lst, p)
+        if n == 0:
+            break
+        out.append((a, bytes(lst[p + 4:p + 4 + n])))
+        p += 4 + n
+    p += 4                              # end word, jump address
+    while True:
+        n = struct.unpack_from("<H", lst, p)[0]
+        if n == 0:
+            return out
+        a = struct.unpack_from("<H", lst, p + 2)[0]
+        o = off(int.from_bytes(lst[p + 4:p + 7], "little"))
+        out.append((a, bytes(rom[o:o + n])))
+        p += 7
+
+
+def song_list(blocks, shared, pool):
+    """A song's upload list: its own blocks, end word, jump address, then the shared ones (raw_entries)."""
+    own = [(a, d) for a, d in blocks if d not in shared]
+    raw = [(a, len(d), pool.get(d, 0)) for a, d in blocks if d in shared]
+    return tm._list(own, bytes([0x00, 0x08])) + raw_entries(raw)
 
 
 # SB5's ZONE1 stage music (music id 6 = set $2C + song 5): every World 1 stage with it now uploads its SB1
@@ -843,28 +885,56 @@ def apply(rb, sound_dir, b_lo, portal_table=None, voice_table=None, corner_table
     portal_songs = {name for stage, name, _ in STAGES if stage in portal_sfx.STAGES}
     from . import voice_sfx
     voice_songs = {name for stage, name, _ in STAGES if stage in voice_sfx.STAGES}
-    vinfo = {}
+    vinfo, built = {}, {}
     for stage, name, sb1_dir in STAGES:
-        if name not in lists:       # one list per song, shared by its stages
+        if name not in built:       # one list per song, shared by its stages
             image = open(os.path.join(sound_dir, f"sb1_stage_{IMAGES.get(name, name)}.bin"), "rb").read()
-            lst, info = build(image, os.path.join(sound_dir, f"sb1_{name}_song.txt"), rb.d, sb1_dir,
-                              SONG_UNITS.get(name, (24, 16, 12)),
-                              sound_dir if name in crowd.SONGS else None, None if name in NO_PART_B else b_lo,
-                              portal=name in portal_songs, voice_dir=sound_dir if name in voice_songs else None,
-                              voice_steps=voice_sfx.START_STEPS.get(stage, 0), slow=SLOW_RATE.get(name, ()),
-                              good_ring=GOOD_RING.get(name))
+            blocks, info = build(image, os.path.join(sound_dir, f"sb1_{name}_song.txt"), rb.d, sb1_dir,
+                                 SONG_UNITS.get(name, (24, 16, 12)),
+                                 sound_dir if name in crowd.SONGS else None, None if name in NO_PART_B else b_lo,
+                                 portal=name in portal_songs, voice_dir=sound_dir if name in voice_songs else None,
+                                 voice_steps=voice_sfx.START_STEPS.get(stage, 0), slow=SLOW_RATE.get(name, ()),
+                                 good_ring=GOOD_RING.get(name))
             pinfo[name] = info["portal"]
             vinfo[name] = info["voice"]
-            if name in LATE:        # a region freed later in the build (late_alloc puts it there)
-                a = LATE[name][1]
-                _late.append((name, lst, stage))
-            else:
-                a = rb.alloc([LIST_REGION.get(name, "obj_f8"), "obj_f8", "obj_f7"], lst,
-                             f"SB1 music {name} (stage ${stage:02X}...): Hudson upload list (sequence, samples)")
-            if (a & 0xFFFF) + len(lst) > 0x10000:
-                raise BuildError("SB1 music: an upload list crosses a bank")
-            lists[name] = a
-            infos.append(dict(info, stage=stage, name=name, list=len(lst)))
+            built[name] = (stage, blocks, info)
+    # blocks uploaded with the same bytes by several songs: stored once (song_list)
+    users = {}
+    for name, (_, blocks, _) in built.items():
+        for _, d in blocks:
+            if len(d) >= SHARE_MIN:
+                users.setdefault(d, set()).add(name)
+    shared = {d for d, names in users.items() if len(names) > 1}
+    # the lists first (their size does not depend on where the shared blocks go), then the shared blocks in
+    # the same regions, then the lists' final bytes
+    regions = list(dict.fromkeys([LIST_REGION.get(n, "obj_f8") for n in built] + ["obj_f8", "obj_f7"]))
+    for name, (stage, blocks, info) in built.items():
+        lst = song_list(blocks, shared, {})
+        if name in LATE:        # a region freed later in the build (late_alloc puts it there)
+            a = LATE[name][1]
+        else:
+            a = rb.alloc([LIST_REGION.get(name, "obj_f8"), "obj_f8", "obj_f7"], lst,
+                         f"SB1 music {name} (stage ${stage:02X}...): Hudson upload list (sequence, own samples)")
+        if (a & 0xFFFF) + len(lst) > 0x10000:
+            raise BuildError("SB1 music: an upload list crosses a bank")
+        lists[name] = a
+        own = sum(len(d) for _, d in blocks if d not in shared)
+        infos.append(dict(info, stage=stage, name=name, list=len(lst), own=own,
+                          shared=sum(len(d) for _, d in blocks if d in shared)))
+    pool = {}
+    for d in sorted(shared, key=lambda d: (-len(d), d)):     # a fixed order (the build is reproducible)
+        names = sorted(users[d])
+        pool[d] = rb.alloc(regions, d, f"SB1 music: block shared by {' '.join(names)} ({len(d)} B, sent raw)")
+    for name, (stage, blocks, _) in built.items():
+        lst = song_list(blocks, shared, pool)
+        if sorted(sent(lst, rb.d)) != sorted(blocks):
+            raise BuildError(f"SB1 music {name}: the list with shared blocks does not send what the song needs")
+        if name in LATE:
+            _late.append((name, lst, stage))
+        else:
+            o = off(lists[name])
+            rb.d[o:o + len(lst)] = lst
+    for stage, name, _ in STAGES:
         table += bytes([stage]) + lists[name].to_bytes(3, "little")
     for stage, (load, play) in MUSIC_SCRIPTS.items():
         rb.patch(load, bytes.fromhex("FF A0 0F"), bytes.fromhex("FF A0 06"),
