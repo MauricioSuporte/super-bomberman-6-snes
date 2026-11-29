@@ -8,7 +8,7 @@
 --   mark:name; shot:name; oam:name = log OAM)
 --   ready = the NORMAL MODE menu / a file list takes input (its task kept its pc 12 frames); item:N = down until
 --   the menu's cursor is on item N (0 New Game, 1 Continue, 2 Erase File); stage = A every 50 frames until a
---   stage runs
+--   stage runs; battle = A / Start every 60 frames (pad 2 = pad 1) until a battle (mode $74 on) starts
 -- log: "R f mode 1037 1036 0300 010A 0100 v0 pk 1032 1034 1038 v7" (v0 / v7 = voice 0's / 7's envelope > 0: the
 --   SFX / the stream's music; pk = $7F:FC00;
 --   menu cursor: item, Y, X), "T f 0:pppp" (the menus' task pc in bank $C7), "O f name
@@ -38,6 +38,11 @@ end, emu.callbackType.exec, 0xC00CED, 0xC00CED)
 local BTN = {a = 1, b = 1, start = 1, up = 1, down = 1, left = 1, right = 1, select = 1, x = 1, y = 1}
 local last, lastt, t0pc, t0n, tries = "", "", -1, 0, 0
 local function stage_mode(m) return m >= 0x0D and m < 0x74 end
+local mirror = false              -- pad 2 does what pad 1 does (a battle needs two players)
+emu.addMemoryCallback(function()
+  if not mirror then return end
+  for _, a in ipairs({0x2C, 0x31, 0x36, 0x3B}) do emu.write(a + 1, r(a), emu.memType.snesWorkRam) end
+end, emu.callbackType.exec, 0xC00AF9, 0xC00AF9)
 local TRACE = os.getenv("TRACE")
 emu.addEventCallback(function()
   f = f + 1
@@ -100,6 +105,10 @@ emu.addEventCallback(function()
   elseif t == "stage" then                -- A until a stage runs (any file, any question on the way)
     if stage_mode(mode) then adv = true
     else btn, hold, idle = "a", 4, 50 L(string.format("P %d a", f)) end
+  elseif t == "battle" then
+    mirror = true
+    if mode >= 0x74 and mode < 0xA9 then adv = true
+    else tries = tries + 1 btn, hold, idle = tries % 2 == 1 and "a" or "start", 4, 60 L(string.format("P %d %s", f, btn)) end
   elseif t:sub(1, 1) == "w" and tonumber(t:sub(2)) then
     waitn = waitn or tonumber(t:sub(2))
     waitn = waitn - 1

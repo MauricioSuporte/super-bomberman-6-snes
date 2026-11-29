@@ -299,6 +299,15 @@ script accumulator (`61` = add).
   note n (12 * octave + note) with tuning `04 0C 00 CE` plays at
   ~1011 * 2^((n-24)/12).
 * Script music load `$C0:1171` uploads its song unconditionally.
+* Battle Mode menus (mode 4, record `$C6:8080`): `1001`, `041C`, then SB5's song 18 (`FF A0 13` at
+  `$C6:813C`) and `0013` (`$C6:81A0`); their SFX are group 2 ids 1-4
+  (2 = refused, `$C6:9FBD`: plays the back sound while streaming, `SFX_ALIAS`). Starting a battle sends `0024`
+  (`$C6:A2E4`: song 18's command 2, a 4 s fanfare; the script sleeps 300 frames), the battle (modes `$74`+)
+  then `1001`, `0420`. Hack: track 3 (Unity's Battle Mode Menu.wav) from `041C` in mode 4 on, switched in place from /
+  to the title like the save files; `0024` switches to track 4 (the fanfare: Unity's Battle Mode Start.wav records
+  that same one), the battle's `1001` releases. After a battle (no stream) the set is loaded and the track starts
+  like the save music's. The song upload is skipped (`45 01`): the menu takes input ~87 frames sooner. Song 18 is
+  freed. Every track is started with the same driver upload (the title's volumes), tracks 2-4 then switched to.
 * Title flow: `0401` (sets), `$C0:1171` song 1, `0002` = play title music.
   SB5's Options (gone): `0204` → `1001` → `0401` → song 1 → `0002`. The song 1 load is
   script `FF A0 02` (op `$A0` = `$C0:1171`, music id 2 = set `$28` + song 1;

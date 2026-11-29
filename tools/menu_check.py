@@ -5,9 +5,12 @@ back, then a file -> the stage.
 
     python tools/menu_check.py          (also run by tools/qa_check.py, suite "menus")
 
+A second run opens the Battle Mode menus (SB6's Battle music, track 3), leaves them with B, opens them again and
+starts a battle (the fanfare, track 4; then Hudson's driver).
+
 Checks: every accept / back sound plays to its end (the menu's stream driver keeps playing it while the next
 screen loads: the music switches tracks in place), the music of each screen (stream track: 1 title, 2 character
-selection and save files, without a pause between them; Hudson's driver in the stage), the character selection's
+selection and save files, without a pause between them, 3 / 4 Battle; Hudson's driver in the stage), the character selection's
 last confirmation shows its animation, the screen stays lit from it to the save files and back, the NORMAL MODE menu answers quickly (A on an item -> its file list taking input,
 B -> the menu) and its hand cursor shows its own sprite in the menu and every list. Prints one "ok" / "FAIL" line per check; exit code 1 when one fails.
 Env: MESEN, SB6_ROM.
@@ -47,6 +50,12 @@ for i in range(3):
     PLAN += [f"item:{i}", "w20", f"mark:open{i}", "a", "ready", f"oam:list{i}", "w10", f"mark:back{i}", "b", "ready",
              f"oam:back{i}"]
 PLAN += ["item:0", "w20", "a", "ready", "w10", "mark:file", "stage", "w240", "mark:end"]
+
+# Battle Mode: 1300 frames idle in its menus (the music loops after 1074), B, then a battle
+BPLAN = ["title", "down", "w20", "mark:battle_open", "start", "w100", "lit", "mark:battle_idle", "w1300",
+         "mark:battle_back", "b", "title", "down", "w20", "start", "w100", "lit", "mark:battle_go", "battle", "w200",
+         "mark:battle_on"]
+BATTLE_FANFARE = 230    # frames the battle's start fanfare plays at least (3.9 s)
 
 
 def parse(path):
@@ -124,16 +133,20 @@ class Timeline:
         return out
 
 
-def main():
+def mesen(plan):
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     if os.path.exists(OUT):
         os.remove(OUT)
-    env = dict(os.environ, SB6_OUT=OUT, PLAN=",".join(PLAN))
+    env = dict(os.environ, SB6_OUT=OUT, PLAN=",".join(plan))
     try:
         subprocess.run([MESEN, "--testrunner", ROM, LUA], env=env, stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL, timeout=600)
     except subprocess.TimeoutExpired:
         pass
+
+
+def main():
+    mesen(PLAN)
     bad = 0
 
     def check(label, ok, detail=""):
@@ -278,6 +291,44 @@ def main():
     check("... a song request releases the stream (Hudson's driver), then the stage starts",
           st is not None and song is not None and rel is not None and song <= rel <= st and tl.at(st)["active"] == 0,
           f"song at +{song - p if song else '-'}, released at +{rel - p if rel else '-'}, stage at +{st - p if st else '-'}")
+
+    # 6. Battle Mode
+    mesen(BPLAN)
+    if not os.path.exists(OUT):
+        check("Mesen ran the Battle menus", False, f"no {OUT}")
+        return 1
+    rows, presses, marks, pcs, sounds, end = parse(OUT)
+    check("Battle: the plan ran to its end", bool(end) and end.endswith("done"), end or "no end line")
+    if not rows or not end or not end.endswith("done"):
+        return 1
+    tl = Timeline(rows)
+    p = press_after("battle_open")
+    n = sound_len(p)
+    check("Battle: the title's accept sound plays to the end", n >= SFX_MIN, f"{n} frames")
+    music("title -> Battle menu", p, marks["battle_idle"], 3)
+    rs = tl.during(marks["battle_idle"], marks["battle_back"])
+    off = [r for r in rs if r["active"] != 1 or r["track"] != 3 or r["v7"] != 1 or r["mode"] != 4]
+    check("Battle menu: its music goes on past its loop (no underrun)", not off,
+          f"{len(off)} changes without it in {marks['battle_back'] - marks['battle_idle']} frames")
+    p = press_after("battle_back")
+    n = sound_len(p)
+    check("Battle menu: B -> its sound plays to the end", n >= SFX_MIN, f"{n} frames")
+    t = tl.first(p, lambda r: r["mode"] == 2 and r["menu"] == 0 and r["bright"] == 0x0F and r["track"] == 1
+                 and r["v7"] == 1)
+    check("... back to the title and its music, the stream going on", t is not None and
+          not [r for r in tl.during(p, t) if r["active"] != 1], f"{t - p if t else '-'} frames")
+    go = marks["battle_go"]
+    req = next((f for f, s in sounds if f > go and s == 0x0024), None)
+    st = tl.first(go, lambda r: 0x74 <= r["mode"] < 0xA9)
+    on = [f for f, r in rows if req and req <= f < (st or 0) and r["track"] == 4 and r["v7"] == 1]
+    silent = tl.first(on[0], lambda r: r["v7"] == 0, st) if on else None
+    check(f"battle start: the fanfare (track 4) plays at least {BATTLE_FANFARE} frames before the battle",
+          bool(on) and (silent or st) - on[0] >= BATTLE_FANFARE,
+          f"request +{req - go if req else '-'}, on +{on[0] - req if on else '-'}, battle at +{st - req if st and req else '-'}")
+    end_at = tl.at(marks["battle_on"])
+    song = [s for f, s in sounds if st and f >= st and s >> 8 == 0]
+    check("... the battle plays its own song (Hudson's driver back)", end_at["active"] == 0 and bool(song),
+          f"active {end_at['active']}, songs {[hex(s) for s in song]}")
     return 1 if bad else 0
 
 

@@ -114,7 +114,9 @@ def main():
                               os.path.join(ROOT, "assets", "sound"), os.path.join(args.out, "cache"), gsfx["syms"],
                               drop_frames=title.drop_frames(os.path.join(ROOT, "assets", "title")),
                               save_wav=os.path.join(ROOT, "assets", "sound", "save_menu_music.wav"),
-                              save_regions=["music_fd", "music_fe", "music_ff", "title_fc"], sb1=maps)
+                              save_regions=["music_fd", "music_fe", "music_ff", "title_fc"], sb1=maps,
+                              battle_wav=os.path.join(ROOT, "assets", "sound", "battle_menu_music.wav"),
+                              start_wav=os.path.join(ROOT, "assets", "sound", "battle_start.wav"))
     title_music.free_old(rb)         # SB5's title song: no longer uploaded (set $28, song 1, its own samples)
     print(f"title music: {music['seconds']:.1f} s, {music['bytes']} bytes BRR in banks "
           f"{', '.join(f'${b:02X}' for b in music['banks'])}; driver {music['driver']} B, ring {music['ring']} chunks, "
@@ -123,6 +125,10 @@ def main():
     print(f"save menu music: {music['save_seconds']:.1f} s at 12 kHz in "
           f"{', '.join(f'${b:02X}:{lo:04X}-{hi:04X}' for b, lo, hi in music['save_segs'])}; "
           f"RMS gain x{music['save_gain']:.2f} -> VOL ${music['save_vol'][0]:02X}, MVOL ${music['save_vol'][1]:02X}")
+    bt = music["battle"]
+    print(f"Battle Mode menu music: {bt['seconds']:.1f} s, {bt['stored']} of {bt['played']} bytes stored in "
+          f"{', '.join(f'${b:02X}:{lo:04X}-{hi:04X}' for b, lo, hi in bt['chunks'])}, VOL ${bt['vol'][0]:02X}, "
+          f"MVOL ${bt['vol'][1]:02X}; start fanfare {bt['start_seconds']:.1f} s, {bt['start']} bytes")
 
     sprite_bomber.CACHE = os.path.join(args.out, "cache")
     bomber = bomberman_sprites.apply(rb, os.path.join(ROOT, "assets", "bomberman"))

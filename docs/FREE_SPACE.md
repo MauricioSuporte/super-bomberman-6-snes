@@ -15,7 +15,8 @@ build if any byte is not `$FF` in the base ROM. Allocations are listed in
 | `$C0:FED0-$C0:FFAF` | 224 B | `c0_hi`: `$FF` padding before the header; code reached by the IRQ entry (`JMP ($006D)` runs in bank `$80`, so above `$8000`): the SB6 HUD's line-23 -> line-31 IRQ stub (46 B). |
 | `$E4:0000-$E4:FFFF` | 64 KB | `bulk`: hack code (65816), scripts, arrangements, title tiles. |
 | `$E5:0000-$E8:F629` | 253 KB | streamed BRR (title music at 12 kHz), 404 chunks of 162 bytes per bank (`audio_E5`..`audio_E9`): 1601 chunks stored for the 1848 played (`title_music.reuse_chunks`, `TITLE_PHRASE`, 8 x the BRR noise; 2026-11-28, was 292 KB). |
-| `$E8:F62A-$EA:9413`, then `$EA:9414-$EA:A651` | 103 KB, 5 KB | save file menu music (Normal Game character selection and file lists), streamed BRR at 12 kHz: 653 chunks stored for the 1668 played (A A B B' A A: `title_music.reuse_chunks`, `SAVE_PHRASE`, by half phrases; 2026-11-28, was 263 KB); then the two upload lists (stream driver + prefill: title, save). The rest of `audio_EA`, `audio_EB`, `music_fd` and `music_fe` are free. |
+| `$E8:F62A-$EA:9413` | 103 KB | save file menu music (Normal Game character selection and file lists), streamed BRR at 12 kHz: 653 chunks stored for the 1668 played (A A B B' A A: `title_music.reuse_chunks`, `SAVE_PHRASE`, by half phrases; 2026-11-28, was 263 KB). |
+| `$EA:9414-$EB:FFA7`, then the rest in `music_fd` | 73 KB, 25 KB | Battle Mode menu music (Unity's Battle Mode Menu.wav, streamed BRR at 12 kHz): 460 chunks stored for the 744 played (`BATTLE_PHRASE`, 12 bars, one of the file's two equal halves; `BATTLE_REUSE_TOL` 8 x; 2026-11-29), then the fanfare of a battle's start (161 chunks), then the one upload list (stream driver + prefill; the save music's own is gone, track switches carry the volumes). The rest of `music_fd` and `music_fe` are free. |
 | `$EC:0000-$EF:FFFF` | 256 KB | `stream_ec`..`stream_ef`: bomber poses streamed one by one (DMA sources, `asm/bombers.asm`). `stream_ef` currently holds the parts of Super Bomberman 2's sound RAM image the ZONE2 world map music plays (32 KB of 57 KB, `world_map.sound` `DRIVERS` keep), `stream_ed` the Hudson upload list of World 1's 1-1 music (SB1's song, 27.7 KB: sequence + samples, `sb1_music.py`). |
 | `$F0:0000-$F2:FFFF` | 192 KB | `obj_f0`..`obj_f2`: OBJ sheets (raw 4bpp, 1 KB strips aligned to `$400`: bomber, Louie sheets recolored for palette entries 1-7) and the relocated OBJ sheet table (`tools/sb6/objsheets.py`). |
 | `$F3:8000-$F3:FFFF` | 32 KB | `objmap`: sprite mappings and bomber animation scripts, addressed as bank `$B3` (the OAM builder needs WRAM in the data bank). |
@@ -53,6 +54,7 @@ build if any byte is not `$FF` in the base ROM. Allocations are listed in
 | `$CA:D400-$CA:DDBD` | 2494 B | `free_ca_bombs`: was SB5's bomb sprites (set 0 archive `$23`, LZ), freed by `bombs.free_old` (2026-11-23). Named only by its archive entry (`$E3:BF74`) and the stock OBJ sheet table's copy (`$85:E345`, freed; the relocated copy of `ObjSheets` is pointed at SB6's too). Holds SB6's bomb sprites (2454 B, LZ) at the same address. |
 | `$C1:90B8-$C1:90C5` | 14 B | `free_81_fire`: was SB5's fire colors (set 6 palette 2: `[$2B, 5, 5 colors]`, named only by set 6 id 2, loaded by every stage's set-up `$C5:13DC`), replaced by SB6's 6 colors in `bank81` (`explosions.fire_palette`). Unused (bank `$81`). |
 | `$D8:FB02-$D8:FFEB` | 1258 B | `free_d8`: was SB5's title song sequence (sound set `$28`), freed by `title_music.free_old`, which also turns the title's `FF A0 02` music loads into skips. Unused. |
+| `$D9:941F-$D9:999B`, `$DA:CBCE-$DA:CC49`, `$DE:5DE0-$DE:7267`, `$DE:7EBF-$DE:8A61` | 9764 B | `free_d9_battle`, `free_da_battle`, `free_de_battle1`, `free_de_battle2`: were SB5's Battle menu music (id `$13`: set `$39`'s sequence, song 18's upload list, samples 100 and 102; its other samples are shared), freed by `title_music.free_old`. |
 | `$DA:C512-$DA:C585` | 116 B | `free_da`: was song 1's upload list (sample directory / tuning). Unused. |
 | `$DB:43FA-$DB:539E`, `$DB:66EC-$DB:84A0` | 11610 B | `free_db_a`, `free_db_b`: were samples 4, 5, 9 and `$0A`, used by song 1 only (its other samples are shared). Unused. |
 
@@ -87,8 +89,8 @@ World 1's 1-6 (2026-11-19): SB5's arena maps `$8E`, `$90`, `$92` (stages `$67`/`
 `tools/mesen/loads.lua` also logs OBJ sheet pages (`sheet`), sound set and song uploads.
 
 2026-11-29: the character selection plays the save file music over the save file background; its own music
-(164 KB), its green palettes and the ROM space for both are free: ~789 KB stays free in all regions, three of them
-whole banks (`audio_EB`, `music_fd`, `music_fe`; then `stream_ee` 60 KB, `music_ff` 56 KB).
+(164 KB), its green palettes and the ROM space for both are free: ~789 KB stayed free in all regions (~701 KB after
+the Battle menus' music, 2026-11-29; one whole bank left, `music_fe`; then `stream_ee` 60 KB, `music_ff` 56 KB).
 
 Budget note: streamed audio costs ~6.75 KB per second (12 kHz mono; 16 kHz
 ~9 KB/s). The title, save file and character selection music (~118 s; the last removed 2026-11-29) took

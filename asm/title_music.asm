@@ -34,9 +34,12 @@
 ;
 ; Tracks: 0 = the title intro's sounds (the last chunk is silence and
 ; repeats until the music replaces it), 1 = the title music, 2 = the save
-; file music of the Normal Game (its character selection plays it too). The
-; menu's sample set request (group 4, id SAVE_SET) in mode SAVE_MODE ($1031)
-; starts track 2. While a
+; file music of the Normal Game (its character selection plays it too), 3 =
+; the Battle Mode menus' music, 4 = the fanfare of a battle's start (its last
+; chunk is silence and repeats). The menu's sample set request (group 4, id
+; SAVE_SET) starts track 2 in mode SAVE_MODE ($1031), track 3 in mode
+; BATTLE_MODE (SB5's music request there, group 0 id BATTLE_MUSIC, too);
+; group 0 id BATTLE_START while track 3 streams = track 4. While a
 ; menu streams (modes 2-4), the next menu's track follows in place (switch:
 ; driver command 31 empties the ring, the driver and its SFX go on, no
 ; upload): the menus' stop request ($10 $01) and their own sets (01 title,
@@ -46,12 +49,12 @@
 ; (SEGS file: bank, first chunk offset, end offset; a 0 bank ends the run,
 ; its word is the segment to loop to), so a track can use bank tails.
 ;
-; Defines: CODE (address), L_STREAM / L_SAVE (upload lists: driver at the
-; track's rate + prefill, JMP entry over the loader's RET; then the entry
-; address), ENTRY (ARAM entry), L_SAMPLES / L_NEW / L_ORIG (upload lists:
+; Defines: CODE (address), L_STREAM (upload list: driver + prefill, JMP entry
+; over the loader's RET; then the entry address), ENTRY (ARAM entry), L_SAMPLES / L_NEW / L_ORIG (upload lists:
 ; SFX samples, SB6 and SB5 SFX definitions), SFX_SAFE, NSONGS, SONG_TABLE,
-; RTL_C0, SEGS (file), SEG_PRE / SEG_TITLE / SEG_SAVE (offsets of
-; each track's first segment), SAVE_SET, SAVE_MODE,
+; RTL_C0, SEGS (file), SEG_PRE / SEG_TITLE / SEG_SAVE / SEG_BATTLE /
+; SEG_START (offsets of each track's first segment), SAVE_SET, SAVE_MODE,
+; BATTLE_MODE, BATTLE_MUSIC, BATTLE_START,
 ; SFX_SLOTS (file).
 
 asar 1.90
@@ -67,9 +70,9 @@ org !CODE
 !sfxtog = $000107       ; bit 6 toggles so repeated SFX commands differ
 !sfxok  = $000108       ; 1 = the SB6 menu SFX samples are in ARAM
 !sfxnew = $000109       ; 1 = Hudson's SFX 1/3/4 are the SB6 definitions
-!track  = $00010A       ; track streaming (0 intro, 1 title, 2 save menu)
+!track  = $00010A       ; track streaming (0 intro, 1 title, 2 save menu, 3 Battle menus, 4 battle start)
 !seg    = $00010B       ; word: offset in segs of the segment being sent
-!pend   = $00010D       ; track (2) to start on the next main-loop pass, 0 = none
+!pend   = $00010D       ; track (2 / 3) to start on the next main-loop pass, 0 = none
 !sfxend = $00019A       ; NMI frame count when the driver's last SFX ends
 !sfxon  = $00019B       ; 1 = that SFX may still play (release waits for it)
 !NMI_FRAMES = $000068   ; incremented by the NMI handler ($C0:F431)
@@ -149,15 +152,34 @@ endif
     bne .other
     lda $05,s               ; id
     cmp #$02
+    beq .title
+    cmp #!BATTLE_MUSIC
+    beq .battle
+    cmp #!BATTLE_START      ; a battle starts: its fanfare follows the menus' music
     bne .other
+    lda.l !active
+    beq .other
+    lda.l !track
+    cmp #$03
+    bne .other
+    lda #$04
+    jsr switch
+    brl .swallow
+.battle:
+    lda #$03
+    bra .play
+.title:
+    lda #$01
+.play:
+    pha
     lda #$00
     sta.l !pend
     lda.l !active
     beq +
-    lda #$01                ; the title's pan sound (the intro ended or was
-    jsr switch              ; skipped) or a menu's music: the title music
-    brl .swallow            ; follows it, the driver (and its SFX) going on
-+   lda #$01
+    pla                     ; the title's pan sound (the intro ended or was
+    jsr switch              ; skipped) or a menu's music: this one follows
+    brl .swallow            ; it, the driver (and its SFX) going on
++   pla
     jsr start_stream
     brl .swallow
 .other:
@@ -185,7 +207,11 @@ endif
 +   cmp #!SAVE_SET
     bne .hudson
     lda.l !MODE
-    cmp #!SAVE_MODE
+    cmp #!BATTLE_MODE
+    bne +
+    lda #$03
+    bra .switch
++   cmp #!SAVE_MODE
     bne .hudson
     lda.l $7E631A
     bne .hudson
@@ -205,7 +231,12 @@ endif
     cmp #!SAVE_SET
     bne +
     lda.l !MODE
-    cmp #!SAVE_MODE
+    cmp #!BATTLE_MODE       ; the Battle menus without a stream (after a battle):
+    bne ++                  ; their music once the set is in
+    lda #$03
+    sta.l !pend
+    bra +
+++  cmp #!SAVE_MODE
     bne +
     lda.l $7E631A           ; back to the world map (zone done, pause menu): the menu
     bne +                   ; goes straight to the map, no save music
@@ -475,9 +506,10 @@ pre_start:
     rtl
 
 ; A = track. Hudson's loader (port 1 = $10) <- the SFX samples (when they
-; are not in ARAM), the SB6 SFX definitions, the driver at the track's rate +
-; prefill and a JMP entry over the loader's final RET at $1041, so the end of
-; the upload runs the driver.
+; are not in ARAM), the SB6 SFX definitions, the driver (with the title's
+; volumes) + prefill and a JMP entry over the loader's final RET at $1041, so
+; the end of the upload runs the driver. A later track is then switched to
+; (command 31 carries its volumes).
 start_stream:
     php
     sep #$30
@@ -491,22 +523,18 @@ start_stream:
 +   %sendlist(!L_NEW)
     lda #$01
     sta.l !sfxnew
-    lda $01,s
-    cmp #$02
-    beq .save
     %sendlist(!L_STREAM)
-    bra .sent
-.save:
-    %sendlist(!L_SAVE)
-.sent:
     %c0call($C00F35)        ; end of upload: the loader "returns" into the driver
     lda $4B                 ; the session's last kick
     sta.l !kick
     inc a
     and #$7F
     sta.l !seq
-    pla
-    sta.l !track
+    lda $01,s
+    cmp #$02
+    bcc +
+    lda #$01
++   sta.l !track
     rep #$30
     and #$00FF
     asl
@@ -526,7 +554,14 @@ start_stream:
     sta.l !active
     lda #$FF
     sta.l !song             ; the ring overwrites SB5's title song
-    plp
+-   lda.l APUIO3            ; the driver runs: from here on it reads its commands
+    cmp #$5B
+    bne -
+    pla
+    cmp #$02
+    bcc +
+    jsr switch
++   plp
     rts
 
 ; ---- $C0:0E58 (JSR $0F62 : JSR $0F35), M/X 8-bit --------------------------
@@ -1155,7 +1190,7 @@ feed:
 segs:
     incbin "!SEGS"
 seg_start:
-    dw !SEG_PRE, !SEG_TITLE, !SEG_SAVE
+    dw !SEG_PRE, !SEG_TITLE, !SEG_SAVE, !SEG_BATTLE, !SEG_START
 
 assert pc() <= !CODE_END, "title music code overflows its allocation"
 

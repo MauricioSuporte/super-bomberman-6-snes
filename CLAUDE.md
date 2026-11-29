@@ -229,7 +229,8 @@ exec callback at `$C0:0AF9` (end of the pad reader).
   (`title_music.reuse_chunks`, `*_REUSE_TOL` x the chunk's BRR noise, decoded from the S-DSP's real
   history; `phrase_pcm` cuts the WAV to whole phrases, so that a bar is a whole number of chunks; the playlist goes
   into the segment table). Title (`TITLE_PHRASE`,
-  8 x): 292 -> 253 KB; save file (`SAVE_PHRASE`): 263 -> 103 KB. New streamed music: measure the WAV's phrase
+  8 x): 292 -> 253 KB; save file (`SAVE_PHRASE`): 263 -> 103 KB; Battle
+  menus (track 3, `BATTLE_PHRASE`, 8 x; the battle's start fanfare = track 4): 120 -> 75 KB. New streamed music: measure the WAV's phrase
   period first, make A/B WAVs, the owner listens.
 * The title intro's sounds (pan, drops) are one pre-mixed stream in bank
   `$FC`; `PAN_LEAD_FRAMES` is the measured wait from its start to the pan.

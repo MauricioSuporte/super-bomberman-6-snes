@@ -46,6 +46,10 @@ PALETTE_SFX = 0x1E        # group-2 id of the picker's color change sound
 # title, in the banks after it.
 SAVE_RATE = RATE
 SAVE_SET, SAVE_MODE = 0x1C, 3  # sound API group 4 id $1C, sent when mode 3 (Normal menu) starts
+# Battle Mode menus (mode 4, the same set request): Unity's Battle Mode Menu.wav instead of SB5's music id $13
+# (song 18); SB5's fanfare of a battle's start (id $24 = song 18's command 2) is Unity's Battle Mode Start.wav, a
+# recording of that fanfare.
+BATTLE_MODE, BATTLE_MUSIC, BATTLE_START = 4, 0x13, 0x24
 LAST_AUDIO_BANK = 0xEB    # banks first_bank..$EB are streamed audio (the title, then the menus' music)
 # Recordings that repeat a phrase (phrase_pcm): (WAV samples a phrase, phrases, chunks a phrase). A chunk plays
 # the BRR of the same place in an earlier part when that, decoded from the real history, stays within the
@@ -64,6 +68,14 @@ TITLE_REUSE_TOL = 8.0
 SAVE_PHRASE = (294000, 6, 278)
 SAVE_PARTS = 2
 SAVE_REUSE_TOL = 4.0
+# The Battle menus' music (assets/sound/battle_menu_music.wav, 35.6 s): the same 12 bars twice (784000 samples;
+# only the file's first 10 ms differ, so the second time is taken: it loops into itself), at 744 chunks (62 a bar,
+# +0.4 %, 8 cents, so that whole bars can be shared). At 8 x (as the title) 38 % of it is shared, 120 -> 75 KB
+# (2026-11-29; 4 x: 21 %, 95 KB).
+BATTLE_PHRASE = (784000, 1, 744)
+BATTLE_SKIP = 784000
+BATTLE_BARS = 12
+BATTLE_REUSE_TOL = 8.0
 CHUNK = 162               # bytes: 18 BRR blocks
 CHUNK_SAMPLES = 18 * 16
 ARAM_BASE = 0x7000        # driver page; ring right after it
@@ -93,6 +105,7 @@ MENU_SFX = [
     (PALETTE_SFX, "menu_palette.wav", 0.13, (2, 4)),
 ]
 STREAM_ONLY = {PALETTE_SFX}
+SFX_ALIAS = {2: 3}         # while streaming: SB5's refusal (the Battle menus) plays the back sound, as the picker does
 SFX_PITCH = {(2, 7): 0x05E9, (2, 4): 0x04FA, (1, 12): 0x03F3}
 SFX_SRCN = 0x39           # directory entries $39-$3B ($FDE4, tuning $FEE4): no set or song uses them
 # directory entry of each menu SFX sample: $39-$3B, then $3E ($3C/$3D are game_sfx.py's)
@@ -152,13 +165,15 @@ def loop_pcm(wav, rate):
     return resample(x, n)
 
 
-def phrase_pcm(wav, rate, phrase):
+def phrase_pcm(wav, rate, phrase, skip=0, slack=0.002):
     """A recording that repeats a phrase: cut to `count` phrases of `period` WAV samples, stretched (FFT
-    resampling: the loop point stays seamless) to `chunks` chunks a phrase; float samples."""
+    resampling: the loop point stays seamless) to `chunks` chunks a phrase (its length within `slack`); float
+    samples. The first `skip` WAV samples are left out."""
     from scipy.signal import resample
     period, count, chunks = phrase
     r, x = read_wav(wav)
-    if len(x) < period * count or abs(period * count * rate / r / CHUNK_SAMPLES / (count * chunks) - 1) > 0.002:
+    x = x[skip:]
+    if len(x) < period * count or abs(period * count * rate / r / CHUNK_SAMPLES / (count * chunks) - 1) > slack:
         raise RuntimeError(f"{wav}: not {count} phrases of {period} samples ({chunks} chunks each)")
     return resample(x[:period * count], count * chunks * CHUNK_SAMPLES)
 
@@ -260,6 +275,16 @@ def intro_stream(pan_wav, drop_wav, drop_frames, cache_dir):
     out = np.zeros(total, dtype=np.int64)
     out[lead:lead + len(pcm)] = pcm
     return encoded_pcm(out, cache_dir, "title_intro")
+
+
+def fanfare_pcm(wav, rate):
+    """A one-shot recording: its silent end dropped, the last 20 ms faded, padded to whole chunks; float samples."""
+    r, x = read_wav(wav)
+    loud = np.flatnonzero(np.abs(x) > 0.003 * np.abs(x).max())
+    y = resampled(x[:loud[-1] + 1], r, rate)
+    fade = rate // 50
+    y[-fade:] *= np.linspace(1, 0, fade)
+    return np.concatenate([y, np.zeros(-len(y) % CHUNK_SAMPLES)])
 
 
 def menu_samples(sound_dir, cache_dir):
@@ -424,6 +449,8 @@ def sfx_tables(samples, cache_dir):
     slots = bytearray(32)
     for k, sid in enumerate(ids):
         slots[sid] = k + 1
+    for sid, as_id in SFX_ALIAS.items():
+        slots[sid] = slots[as_id]
     os.makedirs(cache_dir, exist_ok=True)
     bin_path = os.path.join(cache_dir, "title_sfx_scripts.bin")
     slot_path = os.path.join(cache_dir, "title_sfx_slots.bin")
@@ -475,13 +502,14 @@ def segment_table(tracks):
 
 
 def apply(rb, wav, sound_dir, cache_dir, game_sfx, first_bank=0xE5, drop_frames=(), save_wav=None,
-          save_regions=(), sb1=None):
+          save_regions=(), sb1=None, battle_wav=None, start_wav=None):
     """sound_dir holds title_pan.wav, title_drop.wav and the menu SFX;
     drop_frames = frames of the intro (from the pan's first) where a wave of
     characters starts to fall; game_sfx = the symbols of asm/game_sfx.asm
     (in-game SFX, called from the hooks here); save_wav = the save file menu
     music, streamed at SAVE_RATE in save_regions (after the title's own
-    banks), as loud (RMS) as the title music."""
+    banks), as loud (RMS) as the title music; battle_wav / start_wav = the
+    Battle Mode menus' music and the fanfare of a battle's start, as loud."""
     # Hudson's loader (uploaded at boot) must hold the RET the driver hooks.
     o = off(HUDSON_LOADER)
     if rb.d[o + 3:o + 9] != bytes.fromhex("8F AA F4 8F BB F5") or rb.d[o + 0x51:o + 0x54] != bytes.fromhex("6F CD 01"):
@@ -520,8 +548,8 @@ def apply(rb, wav, sound_dir, cache_dir, game_sfx, first_bank=0xE5, drop_frames=
     # the S-DSP volumes (the samples are normalized to the same peak).
     title_rms = rms(load_pcm(wav))
 
-    def menu_track(path, name, phrase=None):
-        pcm = to_pcm(phrase_pcm(path, SAVE_RATE, phrase) if phrase else loop_pcm(path, SAVE_RATE))
+    def menu_track(samples, name):
+        pcm = to_pcm(samples)
         menu_track.pcm = pcm
         gain = title_rms / rms(pcm)
         level = VOL * MVOL * gain
@@ -531,9 +559,15 @@ def apply(rb, wav, sound_dir, cache_dir, game_sfx, first_bank=0xE5, drop_frames=
 
     save_vol, save_mvol, save_segs, save_seconds, save_gain = VOL, MVOL, [], 0.0, 1.0
     if save_wav:
-        save, save_vol, save_mvol, save_seconds, save_gain = menu_track(save_wav, "save_music", SAVE_PHRASE)
+        save, save_vol, save_mvol, save_seconds, save_gain = menu_track(
+            phrase_pcm(save_wav, SAVE_RATE, SAVE_PHRASE), "save_music")
         save_store, save_play = reuse_chunks(menu_track.pcm, save, SAVE_PHRASE[2] // SAVE_PARTS, SAVE_REUSE_TOL,
                                              cache_dir, "save_music")
+    battle, battle_vol, battle_mvol, battle_seconds, _ = menu_track(
+        phrase_pcm(battle_wav, RATE, BATTLE_PHRASE, BATTLE_SKIP, 0.005), "battle_music")
+    battle_store, battle_play = reuse_chunks(menu_track.pcm, battle, BATTLE_PHRASE[2] // BATTLE_BARS,
+                                             BATTLE_REUSE_TOL, cache_dir, "battle_music")
+    start, start_vol, start_mvol, start_seconds, _ = menu_track(fanfare_pcm(start_wav, RATE), "battle_start")
     # Driver image uploaded to ARAM $7000: driver pages + first chunks. The
     # driver is sized first (asar pass with a large area), then the ring
     # takes every whole chunk up to the end of the title song area.
@@ -549,8 +583,6 @@ def apply(rb, wav, sound_dir, cache_dir, game_sfx, first_bank=0xE5, drop_frames=
     ring_chunks = (RING_LIMIT - ARAM_BASE - driver_size) // CHUNK
     spc_defs.update(DRIVER_SIZE=_h(driver_size, 4), CHUNKS=ring_chunks)
     driver, _ = asar.assemble_blob(ASM_SPC, driver_size, dict(spc_defs, **rate_defs(RATE, VOL, MVOL)))
-    save_driver, _ = asar.assemble_blob(ASM_SPC, driver_size,
-                                        dict(spc_defs, **rate_defs(SAVE_RATE, save_vol, save_mvol)))
     # The prefill is silence: the stream that follows is the music or the intro's pan sound.
     silent = brr.encode(np.zeros(CHUNK_SAMPLES, dtype=np.int64))
     blob = driver + silent * PREFILL
@@ -566,7 +598,12 @@ def apply(rb, wav, sound_dir, cache_dir, game_sfx, first_bank=0xE5, drop_frames=
     if save_wav:
         save_stored = place_chunks(rb, audio + list(save_regions), save_store, "save file menu music (stored once)")
         save_segs = playlist_segments(save_stored, save_play)
-    segs_bin, seg_starts = segment_table([(pan_segs, 1), (title_segs, 0), (save_segs or title_segs, 0)])
+    battle_stored = place_chunks(rb, audio + list(save_regions), battle_store, "Battle Mode menu music (stored once)")
+    battle_segs = playlist_segments(battle_stored, battle_play)
+    # the fanfare ends in the pan sound's silent chunk, repeated
+    start_segs = place_chunks(rb, audio + list(save_regions), start, "Battle Mode start fanfare") + pan_segs[1:]
+    segs_bin, seg_starts = segment_table([(pan_segs, 1), (title_segs, 0), (save_segs or title_segs, 0),
+                                          (battle_segs, 0), (start_segs, len(start_segs) - 1)])
     segs_path = os.path.join(cache_dir, "stream_segs.bin")
     with open(segs_path, "wb") as fh:
         fh.write(segs_bin)
@@ -575,8 +612,6 @@ def apply(rb, wav, sound_dir, cache_dir, game_sfx, first_bank=0xE5, drop_frames=
     l_stream = _list([(ARAM_BASE, blob), jmp_entry], struct.pack("<H", entry))
     blob_addr = rb.alloc(audio + list(save_regions), l_stream, "title music: upload list = SPC stream driver + prefill (ARAM $7000), "
                          "JMP entry over the loader's RET")
-    l_save = _list([(ARAM_BASE, save_driver + silent * PREFILL), jmp_entry], struct.pack("<H", entry))
-    save_addr = rb.alloc(audio + list(save_regions), l_save, "save menu music: upload list = SPC stream driver + prefill")
     samples_addr = rb.alloc("bulk", l_samples, "menu SFX: upload list = 3 BRR samples (ARAM $B900), directory "
                             "and tuning entries $39-$3B")
     new_addr = rb.alloc("bulk", l_new, "menu SFX: upload list = instruments 28-30 and SB6 definitions of SFX 1, 4, 3")
@@ -590,12 +625,16 @@ def apply(rb, wav, sound_dir, cache_dir, game_sfx, first_bank=0xE5, drop_frames=
                     ENTRY=_h(entry, 4), L_STREAM=_h(blob_addr, 6), L_SAMPLES=_h(samples_addr, 6),
                     L_NEW=_h(new_addr, 6), L_ORIG=_h(orig_addr, 6), SFX_SAFE=_h(safe_addr, 6),
                     NSONGS=N_SONGS, SONG_TABLE=_h(SONG_TABLE, 6), RTL_C0=_h(RTL_C0, 6),
-                    L_SAVE=_h(save_addr, 6), SEGS=segs_path.replace("\\", "/"),
+                    SEGS=segs_path.replace("\\", "/"),
                     SEG_PRE=_h(seg_starts[0], 4), SEG_TITLE=_h(seg_starts[1], 4), SEG_SAVE=_h(seg_starts[2], 4),
+                    SEG_BATTLE=_h(seg_starts[3], 4), SEG_START=_h(seg_starts[4], 4),
+                    BATTLE_MODE=_h(BATTLE_MODE, 2), BATTLE_MUSIC=_h(BATTLE_MUSIC, 2),
+                    BATTLE_START=_h(BATTLE_START, 2),
                     SAVE_SET=_h(SAVE_SET if save_wav else 0xFF, 2), SAVE_MODE=_h(SAVE_MODE, 2),
                     SFX_SLOTS=sfx_slots.replace("\\", "/"),
                     SFX_LENS=",".join(str(n) for n in sfx_lens), SFX_MAXLEN=max(sfx_lens),
-                    TRACK_VOLS=",".join(_h(v, 2) for v in (VOL, MVOL, VOL, MVOL, save_vol, save_mvol)),
+                    TRACK_VOLS=",".join(_h(v, 2) for v in (VOL, MVOL, VOL, MVOL, save_vol, save_mvol, battle_vol,
+                                                             battle_mvol, start_vol, start_mvol)),
                     **((sb1 or {}).get("defs") or {"FD": "0"}),
                     **{f"GS_{k.upper()}": _h(game_sfx[f"gs_{k}"], 6) for k in ("sound", "tick", "set", "song")})
     runs, syms = asar.assemble_into(rb.d, ASM_CPU, cpu_defs)
@@ -631,7 +670,11 @@ def apply(rb, wav, sound_dir, cache_dir, game_sfx, first_bank=0xE5, drop_frames=
                 ring=ring_chunks, sfx=sfx_ids, pre_start=syms["pre_start"], pan=len(pan),
                 sfx_bytes=sample_bytes, safe=[i for i in range(N_SONGS) if safe[i] == 1],
                 save_seconds=save_seconds, save_segs=save_segs, save_gain=save_gain,
-                save_vol=(save_vol, save_mvol), map_music=syms.get("map_music", 0))
+                save_vol=(save_vol, save_mvol),
+                battle=dict(seconds=battle_seconds, stored=len(battle_store), played=len(battle),
+                            chunks=battle_stored, vol=(battle_vol, battle_mvol), start=len(start),
+                            start_seconds=start_seconds),
+                map_music=syms.get("map_music", 0))
 
 
 # SB5's title song (music id 2 = set $28, its sequence, + song 1). The title scripts still loaded it with
@@ -640,11 +683,18 @@ def apply(rb, wav, sound_dir, cache_dir, game_sfx, first_bank=0xE5, drop_frames=
 # and $03CE keeps naming the set that really is in ARAM. Samples 4, 5, 9, $0A belong to song 1 alone;
 # its other samples are shared and stay. The table entries (set $28, song record, sample pointers) stay.
 TITLE_SONG_LOADS = (0xC717B8, 0xC6FCFF)   # mode 2 title (also after Options), intro path
+# SB5's Battle menu song (music id $13 = set $39 + song 18; id $24 = its command 2, the fanfare): only the mode 4
+# menu's loader asked for it (the Sound Test, which could, is freed). Samples 100, 102 belong to song 18 alone.
+BATTLE_SONG_LOADS = (0xC6813C,)
 OLD_DATA = [
     ("free_d8", 0xD8FB02, 1258, 0x584888D6, "freed SB5 title song sequence (sound set $28 upload list)"),
     ("free_da", 0xDAC512, 116, 0x5AEE4F85, "freed SB5 title song upload list (song 1: directory / tuning)"),
     ("free_db_a", 0xDB43FA, 4005, 0x7D028EB7, "freed SB5 title song samples 4, 5"),
     ("free_db_b", 0xDB66EC, 7605, 0x1642C593, "freed SB5 title song samples 9, $0A"),
+    ("free_d9_battle", 0xD9941F, 1405, 0x5FE2AC9D, "freed SB5 Battle menu song sequence (sound set $39 upload list)"),
+    ("free_da_battle", 0xDACBCE, 124, 0x837A9F0D, "freed SB5 Battle menu song upload list (song 18)"),
+    ("free_de_battle1", 0xDE5DE0, 5256, 0x7C96AD71, "freed SB5 Battle menu song sample 100"),
+    ("free_de_battle2", 0xDE7EBF, 2979, 0x98728F73, "freed SB5 Battle menu song sample 102"),
 ]
 
 
@@ -653,5 +703,7 @@ def free_old(rb):
     SB5's title song; its data is filled with $FF and declared as free regions."""
     for a in TITLE_SONG_LOADS:
         rb.patch(a, bytes.fromhex("FF A0 02"), bytes.fromhex("45 01"), "title: no SB5 title song upload (stream)")
+    for a in BATTLE_SONG_LOADS:
+        rb.patch(a, bytes.fromhex("FF A0 13"), bytes.fromhex("45 01"), "Battle menus: no SB5 song upload (stream)")
     for name, start, size, crc, purpose in OLD_DATA:
         rb.free_old(name, start, size, crc, purpose)
