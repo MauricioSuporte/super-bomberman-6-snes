@@ -16,13 +16,13 @@ hirom
 
 ; Streamed poses (bomber_stream / stream_nmi). An animation whose poses do not
 ; fit one 1 KB strip together has a block per pose (<= 16 tiles, 8 columns x 2
-; rows, tools/sb6/bomber.py convert). The bomber's 32-tile page is used as two
+; rows of a strip, tools/sb6/bomber.py convert). The bomber's 32-tile page is used as two
 ; halves: a new pose is DMA'd into the half not shown and $073F (tile base of
 ; the object) moves to it. The DMA runs in the NMI right before the stock
 ; strip queue ($C0:F41D), in the same vblank as the OAM built with the new
 ; $073F. !CHARSTREAM: per character [offset16 in bank $E4, mapping count];
-; at that offset, per mapping id: [source24, columns] (0 columns = not
-; streamed). State per seat at $7F:FE00 (docs/FREE_SPACE.md).
+; at that offset, per mapping id: [source16, animation, columns | bank - $EC
+; << 4] (0 columns = not streamed, bit 0: stream_one). State per seat at $7F:FE00 (docs/FREE_SPACE.md).
 !SB      = $7FFE00
 ; Pending DMAs are kept per half (slot = 2 * seat + half): while walking the
 ; stock code reloads the page every frame, so the half still shown may need
@@ -322,12 +322,14 @@ stream_one:
     STA.l !SVT
     AND #$E000
     CMP #$6000                      ; OBJ pages only
-    BNE .skip
+    BEQ +
+    JMP .skip
++
     LDA.l !SENT,X
     TAX
     SEP #$20
     LDA.l $E40003,X
-    AND #$0F                        ; columns
+    AND #$0E                        ; columns
     BEQ .skip
     CMP #$09
     BCS .skip
@@ -351,7 +353,7 @@ stream_one:
     LSR A
     LSR A
     CLC
-    ADC #$EC                        ; source bank $EC-$EF
+    ADC #$EC                        ; source bank $EC-$FB
     STA $4304
     LDA #$80
     STA $2115
@@ -361,8 +363,15 @@ stream_one:
     STA $4301
     LDA #$01
     STA $420B
-    REP #$20                        ; row 1: 16 tiles further, the source goes on
-    LDA.l !SVT
+    LDA.l $E40003,X
+    LSR A                           ; row 1: 16 tiles further in VRAM; the source goes on (bit 0), or
+    REP #$20                        ; is 16 tiles further too (columns of a strip)
+    BCS +
+    LDA.l $E40000,X
+    CLC
+    ADC #$0200
+    STA $4302
++   LDA.l !SVT
     CLC
     ADC #$0100
     STA $2116

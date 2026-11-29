@@ -66,39 +66,47 @@ def _carry_top(br, cells):
 
 def _table(rb, blobs, label):
     """Word table + its data in one bank, addressed through the $80-$BF mirror
-    (the engine makes the table's bank the data bank and still reads WRAM)."""
-    size = 2 * len(blobs) + sum(len(b) for b in blobs)
+    (the engine makes the table's bank the data bank and still reads WRAM).
+    The same data (mappings, scripts) of another table in the bank is used again."""
+    kept = rb.__dict__.setdefault("objmap_blobs", {})        # region -> {data: address in the bank}
+    best = None
     for name in OBJMAP:
-        reg = rb.regions[name]
-        if reg.free() < size:
-            continue
-        start = reg.cursor
-        data, pos = bytearray(), (start & 0xFFFF) + 2 * len(blobs)
-        for b in blobs:
-            data += bytes([pos & 0xFF, pos >> 8 & 0xFF])
-            pos += len(b)
-        if rb.alloc(name, bytes(data) + b"".join(blobs), label) != start:
-            raise BuildError(f"{label} moved")
-        return start & 0x3FFFFF | 0x800000
-    raise BuildError(f"no room for {label} ({size} bytes) in {OBJMAP}")
+        have = kept.setdefault(name, {})
+        new = [b for b in dict.fromkeys(blobs) if b not in have]
+        size = 2 * len(blobs) + sum(len(b) for b in new)
+        if rb.regions[name].free() >= size and (best is None or size < best[0]):
+            best = size, name, new
+    if best is None:
+        raise BuildError(f"no room for {label} in {OBJMAP}")
+    _, name, new = best
+    have, start = kept[name], rb.regions[name].cursor
+    pos = (start & 0xFFFF) + 2 * len(blobs)
+    for b in new:
+        have[b] = pos
+        pos += len(b)
+    data = b"".join(have[b].to_bytes(2, "little") for b in blobs)
+    if rb.alloc(name, data + b"".join(new), label) != start:
+        raise BuildError(f"{label} moved")
+    return start & 0x3FFFFF | 0x800000
 
 
 def _insert(rb, base_rom, sheets, br, cells, name, only=None):
     """Tiles, `[sheet, row]` table, mappings and scripts of one character.
     `only`: animations to convert; the others keep the cartridge's tiles and pieces."""
     strips, anim_strip, mappings, streamed = bomber.convert(br, cells, only, stream=True)
-    stream = _stream_blocks(rb, streamed, name)
-
     first_sheet = sheets.next_id
     for i in range(0, len(strips), STRIPS_PER_SHEET):
         blob = b"".join(strips[i:i + STRIPS_PER_SHEET])
         sheets.add(blob, f"{name}: tiles, sheet {first_sheet + i // STRIPS_PER_SHEET}")
 
+    stream = _stream_windows(rb, sheets, first_sheet, streamed, name)
     ct = br.char_table(br.char)
     old = bytes(base_rom[off(ct):off(ct) + 2 * bomber.ANIMS])
     new = bytearray(old)
     for a, s in anim_strip.items():
         new[2 * (a - 1):2 * a] = bytes([first_sheet + s // STRIPS_PER_SHEET, 2 * (s % STRIPS_PER_SHEET)])
+    for n, a in enumerate(sorted(streamed)):
+        new[2 * (a - 1):2 * a] = _blank_strip(rb, sheets, n)
     if new != old:
         rb.patch(ct, old, bytes(new), f"{name}: sheet/row of each animation (character {br.char})")
 
@@ -128,26 +136,46 @@ def _insert(rb, base_rom, sheets, br, cells, name, only=None):
                 stream=stream, streamed=sorted(streamed), count=count)
 
 
-def _stream_blocks(rb, streamed, name):
-    """Pose blocks of the streamed animations -> {mapping: (address, columns, animation)}."""
+def _stream_windows(rb, sheets, first_sheet, streamed, name):
+    """Poses of the streamed animations -> {mapping: (address of row 0, columns, animation)}; columns + 1 (they are
+    always even) when row 1 follows row 0, else it is $200 further (columns of a strip of the sheets from
+    first_sheet)."""
     out = {}
     placed = rb.__dict__.setdefault("stream_blocks", {})     # the same block (any character) is stored once
     for a, poses in sorted(streamed.items()):
-        for m, (block, w) in sorted(poses.items()):
+        for m, (at, col, w) in sorted(poses.items()):
             if m in out:    # bomber_stream tells a pose of the current animation by its entry
                 raise BuildError(f"{name}: pose {m:02X} is streamed in animations {out[m][2]:02X} and {a:02X}")
-            if block not in placed:
-                region = next((r for r in STREAM if rb.regions[r].free() >= len(block)), None)
+            if col is not None:
+                e = 8 * (first_sheet + at // STRIPS_PER_SHEET - 1)
+                src = int.from_bytes(sheets.entries[e + 4:e + 7], "little")
+                out[m] = (src + 0x400 * (at % STRIPS_PER_SHEET) + 32 * col, w, a)
+                continue
+            if at not in placed:
+                region = next((r for r in STREAM if rb.regions[r].free() >= len(at)), None)
                 if region is None:
                     raise BuildError(f"{name}: no room for the streamed poses ({STREAM})")
-                placed[block] = rb.alloc(region, block, f"{name}: animation {a:02X}, pose {m:02X} ({w} columns, streamed)")
-            out[m] = (placed[block], w, a)
+                placed[at] = rb.alloc(region, at, f"{name}: animation {a:02X}, pose {m:02X} ({w} columns, streamed)")
+            out[m] = (placed[at], w | 1, a)
     return out
+
+
+def _blank_strip(rb, sheets, n):
+    """[sheet, row] of the strip the n-th streamed animation of a character names: SB5 loads it when the animation
+    starts, and each pose then goes to a half of its page before it is shown. One blank strip, but a sheet id for each
+    animation: c5_dedupe (asm/coop.asm) does not load again the (sheet, row) that a page records."""
+    ids = rb.__dict__.setdefault("blank_strips", [])
+    while len(ids) <= n:
+        if not ids:
+            ids.append(sheets.add(bytes(0x400), "bombers: the strip of the streamed animations (blank)"))
+        else:
+            ids.append(sheets.alias(ids[0]))
+    return bytes([ids[n], 0])
 
 
 def _stream_table(rb, stream, count, name):
     """[source16, animation, columns | (source bank - $EC) << 4] per mapping id 1..count
-    (columns 0 = not streamed), in bank $E4. The animation lets bomber_stream skip the
+    (columns 0 = not streamed, + 1: _stream_windows), in bank $E4. The animation lets bomber_stream skip the
     ids the script interpreter resolves for one call at a loop point (`[`).
     Returns the 3-byte CHARSTREAM entry: offset16 in the bank, count."""
     if not stream:
@@ -155,8 +183,8 @@ def _stream_table(rb, stream, count, name):
     data = bytearray()
     for m in range(1, count + 1):
         src, w, a = stream.get(m, (0, 0, 0))
-        if w and not (0xEC <= src >> 16 <= 0xEF and 1 <= w <= 8):
-            raise BuildError(f"{name}: streamed pose {m:02X} must be in banks $EC-$EF with 1-8 columns")
+        if w and not (0xEC <= src >> 16 <= 0xFB and 2 <= w <= 9):
+            raise BuildError(f"{name}: streamed pose {m:02X} must be in banks $EC-$FB with 2-8 columns")
         data += bytes([src & 0xFF, src >> 8 & 0xFF, a, w | ((src >> 16) - 0xEC) << 4 if w else 0])
     addr = rb.alloc("bulk", bytes(data), f"{name}: streamed poses (source, columns) per mapping")
     if addr >> 16 != 0xE4 or count > 255:
@@ -335,16 +363,18 @@ def _insert_char(rb, base_rom, sheets, brc, cells, edited, c, ref):
     pieces for the animations not in `edited`, new tiles for the others."""
     name = f"char{c}"
     strips, anim_strip, mappings, streamed = bomber.convert(brc, cells, edited, stream=True)
-    own_stream = _stream_blocks(rb, streamed, name)
     first_sheet = sheets.next_id
     for i in range(0, len(strips), STRIPS_PER_SHEET):
         sheets.add(b"".join(strips[i:i + STRIPS_PER_SHEET]), f"{name}: tiles, sheet {first_sheet + i // STRIPS_PER_SHEET}")
 
+    own_stream = _stream_windows(rb, sheets, first_sheet, streamed, name)
     ct = brc.char_table(c)
     old = bytes(base_rom[off(ct):off(ct) + 2 * bomber.ANIMS])
     new = bytearray(ref["info"]["ct"])
     for a, s in anim_strip.items():
         new[2 * (a - 1):2 * a] = bytes([first_sheet + s // STRIPS_PER_SHEET, 2 * (s % STRIPS_PER_SHEET)])
+    for n, a in enumerate(sorted(streamed)):
+        new[2 * (a - 1):2 * a] = _blank_strip(rb, sheets, n)
     at_rest = c in WALK_AT_REST
     if at_rest:
         # standing = the walk of the same facing: its strip (`$C4:4318` sends it when the bomber stops)

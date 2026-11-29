@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from sb6.rombuild import RomBuild, BuildError  # noqa: E402
 from sb6.features import bomberman_sprites, bombers, bombs, boot_logo, coop, eggs, explosions, game_sfx, hud, items, louie_abilities, louies, menu_bg, options, start_shield, pause, picker, portal, magnet, sb1_enemies, sb1_music, sb1_stages, stage_items, title, title_music, voice_sfx, world1, world_map  # noqa: E402
+from sb6 import bomber as sprite_bomber  # noqa: E402
 from sb6.objsheets import ObjSheets  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -124,6 +125,7 @@ def main():
           f"{', '.join(f'${b:02X}:{lo:04X}-{hi:04X}' for b, lo, hi in music['save_segs'])}; "
           f"RMS gain x{music['save_gain']:.2f} -> VOL ${music['save_vol'][0]:02X}, MVOL ${music['save_vol'][1]:02X}")
 
+    sprite_bomber.CACHE = os.path.join(args.out, "cache")
     bomber = bomberman_sprites.apply(rb, os.path.join(ROOT, "assets", "bomberman"))
     print(f"bomberman: {bomber['tiles']} tiles and {bomber['palettes']} palettes changed")
 
@@ -171,7 +173,7 @@ def main():
     sb1_music.late_alloc(rb)                     # 1-7's boss song: first thing in free_c7_sheets
     sb1_enemies.clown_alloc(rb, clown["bg"])  # 1-7's clown pictures (first in free_c8_sheets)
     cham = sb1_enemies.chameleon(rb, info, sheets, en_info)   # 1-3's chameleons walk as the characters
-    print(f"chameleons: {cham['streamed']} streamed poses reused, {cham['cut']} cut from strips "
+    print(f"chameleons: {cham['streamed']} streamed poses reused, {cham['strip']} read from strips, {cham['cut']} cut from strips "
           f"({cham['blocks']} blocks, up to {cham['widest']} columns), {cham['scripts']} walk scripts")
 
     # SB6's explosions (flame tiles, fire colors in every stage palette) and items (icons,

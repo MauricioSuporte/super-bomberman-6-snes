@@ -103,7 +103,8 @@ neighbour. Object type of char n in game = `$10 + n` (`$16C2` = n).
 * Fix in place: an animation over 32 tiles is **streamed pose by pose**
   (`convert(..., stream=True)` -> `_stream_anim`): each pose is a block of
   <= 16 tiles (8 columns x 2 rows, max 32x32 px), stored in regions
-  `stream_ec..stream_ef` (banks `$EC-$EF`, ~256 B per pose). The page
+  `stream_ec..stream_ef` (banks `$EC-$EF`, ~256 B per pose) or in columns
+  left free in the character's strips (`_Strips`). The page
   becomes a double buffer (halves at `$073F` + 0 / + 8);
   `bomber_stream` (hooked from `bomber_map` at `$C0:12A4`) queues the new
   pose into the hidden half, `stream_nmi` (JSL at `$C0:F41D`, before

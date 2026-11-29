@@ -15,7 +15,10 @@ The pose sheet shows every pose (mapping) of every animation assembled in a
 64x64 cell. `convert()` cuts edited cells back into 16x16/8x8 pieces, reuses
 equal (or mirrored) pieces, and packs animations into 1 KB strips.
 """
+import hashlib
 import os
+import pickle
+import random
 import struct
 
 import numpy as np
@@ -801,6 +804,194 @@ def _fit_anim(cells, exhaustive, extra=None):
     return [cands[i][n] for i, n in enumerate(pick)], keys
 
 
+def _choose(cands):
+    """One candidate per pose: few new tiles first, then pieces other poses can reuse, then fewer sprites.
+    Returns (pieces per pose, set of keys)."""
+    sets = [[{k for _, _, _, k, _ in p} for p in cl] for cl in cands]
+    pick = [None] * len(cands)
+    pop = {}   # in how many poses a piece could be used
+    for cl in sets:
+        for k in set().union(*cl):
+            pop[k] = pop.get(k, 0) + 1
+    for _ in range(3):
+        for i in range(len(cands)):
+            others = set()
+            for j, pj in enumerate(pick):
+                if j != i and pj is not None:
+                    others |= sets[j][pj]
+            pick[i] = min(range(len(cands[i])),
+                          key=lambda n: (_cost(sets[i][n] - others),
+                                         -_cost(k for k in sets[i][n] - others if pop[k] > 1),
+                                         len(cands[i][n])))
+    return [cands[i][n] for i, n in enumerate(pick)], set().union(*(sets[i][n] for i, n in enumerate(pick)))
+
+
+def _crop(cell):
+    """(bytes of the drawn box, x, y) of a cell, None if empty."""
+    ys, xs = np.nonzero(cell)
+    if not len(xs):
+        return None
+    x, y = int(xs.min()), int(ys.min())
+    d = cell[y:ys.max() + 1, x:xs.max() + 1]
+    return (d.shape, d.tobytes()), x, y
+
+
+CACHE = None             # folder keeping the pieces _tight found (tools/build.py), None = searched every time
+
+
+def _tight(cells, pieces, known):
+    """Pieces of an animation's poses with fewer tiles and not more sprites a pose than `pieces`: every 16-px grid,
+    and the pieces of a streamed pose with the same pixels (`known`: crop -> (pieces, x, y))."""
+    crops = [_crop(c) for c in cells]
+    tag = hashlib.sha1(repr((3, [c.tobytes() for c in cells], pieces,
+                             [known.get(c[0]) for c in crops if c])).encode()).hexdigest()
+    path = os.path.join(CACHE, f"pieces_{tag}.pkl") if CACHE else None
+    if path and os.path.exists(path):
+        with open(path, "rb") as fh:
+            return pickle.load(fh)
+    cands = []
+    for cell, old, crop in zip(cells, pieces, crops):
+        cl = [old]
+        if crop:
+            for t in (2, 3):
+                for gx in range(16):
+                    for gy in range(16):
+                        p = _decompose(cell, gx, gy, t)
+                        if len(p) <= len(old):
+                            cl.append(p)
+            if crop[0] in known and len(known[crop[0]][0]) <= len(old):
+                kp, kx, ky = known[crop[0]]
+                cl.insert(0, [(x - kx + crop[1], y - ky + crop[2], s, k, f) for x, y, s, k, f in kp])
+        cands.append(cl)
+    if len(cells) == 1 and crops[0] and len(known.get(crops[0][0], [[0] * 99])[0]) <= len(pieces[0]):
+        best = [cands[0][0]], {k for _, _, _, k, _ in cands[0][0]}      # its tiles are stored anyway
+    else:
+        best = _choose(cands)
+        if _cost(best[1]) >= _cost({k for q in pieces for _, _, _, k, _ in q}):
+            best = pieces, {k for q in pieces for _, _, _, k, _ in q}
+    if path:
+        os.makedirs(CACHE, exist_ok=True)
+        with open(path, "wb") as fh:
+            pickle.dump(best, fh)
+    return best
+
+
+def _pixels(key):
+    n = 16 if len(key) == 256 else 8
+    return np.frombuffer(key, np.uint8).reshape(n, n)
+
+
+def _parts(px):
+    """Tiles of 16 x 2n pixels (8 x 8 canonical keys that are drawn) and its 16 x 16 ones at even columns."""
+    quads, big = set(), set()
+    for x in range(0, px.shape[1], 16):
+        big.add(_canon(px[:, x:x + 16])[0])
+        for y in (0, 8):
+            for qx in (x, x + 8):
+                q = px[y:y + 8, qx:qx + 8]
+                if q.any():
+                    quads.add(_canon(q)[0])
+    return quads, big
+
+
+class _Strips:
+    """Packing of a character's tiles in strips of 8 bins (a bin = 2 columns x 2 rows): the keys of whole animations,
+    then the windows (a streamed pose's block: whole bins side by side) that fit in what is left or whose tiles are
+    mostly there already; any tile of a strip is drawn by any of them."""
+
+    def __init__(self, windows, anims):
+        self.wparts = {w: _parts(w_px(w)) for w in windows}
+        self.quads = {k: _parts(_pixels(k))[0] for ks in anims.values() for k in ks if len(k) == 256}
+        self.windows, self.anims = windows, anims
+
+    def need(self, s):
+        """(bins, tiles, 16 x 16 keys, 8 x 8 keys to add) of a strip's contents."""
+        wq, wb, bins, tiles = set(), set(), 0, 0
+        for w in s["win"]:
+            q, b = self.wparts[w]
+            wq |= q
+            wb |= b
+            n = w_px(w).shape[1] // 16
+            bins += n
+            tiles += 4 * n
+        big = {k for k in s["keys"] if len(k) == 256} - wb
+        for k in big:
+            wq |= self.quads[k]
+        small = {k for k in s["keys"] if len(k) == 64} - wq
+        return bins + len(big) + -(-len(small) // 4), tiles + 4 * len(big) + len(small), big, small
+
+    def pack(self, rnd):
+        """(bytes, strips [dict(win, keys, anims)], windows in none) of one greedy try (rnd: noise in the order)."""
+        strips = []
+        for _, a in sorted(((_cost(ks) * (0.6 + 0.6 * rnd.random()), a) for a, ks in self.anims.items()),
+                           key=lambda t: (t[1] not in TOGETHER, -t[0], t[1])):
+            best = None
+            for s in strips:
+                bins, tiles, _, _ = self.need(dict(win=[], keys=s["keys"] | self.anims[a]))
+                if bins <= 8 and (best is None or (tiles - s["tiles"], -tiles) < best[0]):
+                    best = (tiles - s["tiles"], -tiles), s
+            if best is None:
+                best = None, dict(win=[], keys=set(), anims=[], tiles=0)
+                strips.append(best[1])
+            s = best[1]
+            s["keys"] = s["keys"] | self.anims[a]
+            s["anims"].append(a)
+            s["tiles"] = self.need(s)[1]
+        left = list(self.windows)
+        while True:
+            best = None
+            for i, w in enumerate(left):
+                for s in strips:
+                    bins = self.need(dict(win=s["win"] + [w], keys=s["keys"]))[0]
+                    if bins <= 8:
+                        key = (bins - self.need(s)[0], -w_px(w).shape[1], -bins)
+                        if best is None or key < best[0]:
+                            best = key, i, s
+            if best is None:
+                break
+            best[2]["win"].append(left.pop(best[1]))
+        return 1024 * len(strips) + sum(len(w) // 2 for w in left), strips, left
+
+    def draw(self, s):
+        """(pixels 16 x 128, {window: column})."""
+        px = np.zeros((16, 128), np.uint8)
+        cols, bin_ = {}, 0
+        _, _, big, small = self.need(s)
+        for w in s["win"]:
+            n = w_px(w).shape[1]
+            px[:, 16 * bin_:16 * bin_ + n] = w_px(w)
+            cols[w] = 2 * bin_
+            bin_ += n // 16
+        for k in sorted(big):
+            px[:, 16 * bin_:16 * bin_ + 16] = _pixels(k)
+            bin_ += 1
+        for j, k in enumerate(sorted(small)):
+            x, y = 16 * (bin_ + j // 4) + 8 * (j % 2), 8 * (j % 4 // 2)
+            px[y:y + 8, x:x + 8] = _pixels(k)
+        return px, cols
+
+
+def w_px(w):
+    return np.frombuffer(w, np.uint8).reshape(16, -1)
+
+
+TOGETHER = range(0x05, 0x15)    # stands and rides, 4 facings: in as few strips as possible (turning loads nothing then)
+PACK_TRIES = 60
+
+
+def _slots(px):
+    """Where a strip's tiles are: {canonical key: (tile, flips)} of its 8 x 8 and even-column 16 x 16 pictures."""
+    at = {}
+    for c in range(0, 16, 2):
+        k, f = _canon(px[:, 8 * c:8 * c + 16])
+        at.setdefault(k, (c, f))
+    for r in (0, 1):
+        for c in range(16):
+            k, f = _canon(px[8 * r:8 * r + 8, 8 * c:8 * c + 8])
+            at.setdefault(k, (16 * r + c, f))
+    return at
+
+
 def convert(br, cells, only=None, stream=False):
     """Cells -> (strips [bytes of 1 KB], {animation: strip}, {mapping: pieces}, streamed).
 
@@ -808,15 +999,18 @@ def convert(br, cells, only=None, stream=False):
     mapping, with the strip of their animation in the second dict.
     `only`: set of animations to convert (the others keep the cartridge's tiles).
     stream: an animation whose poses do not fit one strip together is
-    streamed pose by pose (asm/bombers.asm, bomber_stream): each pose gets a
-    block of at most POSE_TILES tiles (`streamed[a][m] = (block, columns)`,
-    block = row 0 then row 1 of `columns` tiles; its pieces count tiles from
-    the block) and its strip only holds the first pose, at columns 0-7.
+    streamed pose by pose (asm/bombers.asm, bomber_stream): each pose is a
+    window of at most POSE_TILES tiles; its pieces count tiles from it.
+    `streamed[a][m] = (strip, column, columns)`: those columns of both rows
+    of a strip of the other animations, where there is room (_Strips), or
+    `(bytes, None, columns)`: a block of its own, row 0 then row 1. The strip
+    SB5 loads when such an animation starts is never shown (`anim_strip` has
+    none: bombers._blank_strip).
     """
-    strips = []      # each: dict(keys=set, anims=[...])
     fitted = {}
     problems = []
     streamed, mappings_s = {}, {}
+    todo = []
     for a, maps in br.poses():
         if only is not None and a not in only:
             continue
@@ -845,48 +1039,51 @@ def convert(br, cells, only=None, stream=False):
             problems.append(f"animacao {a:02X} ({NAMES.get(a, '')}): as {len(maps)} poses precisam de "
                             f"{_cost(keys)} tiles 8x8 diferentes; o limite e {STRIP_TILES}")
             continue
-        fitted[a] = (maps, chosen[0])
-        for s in strips:
-            if _cost(s["keys"] | chosen[1]) <= STRIP_TILES:
-                s["keys"] |= chosen[1]
-                s["anims"].append(a)
-                break
-        else:
-            strips.append(dict(keys=set(chosen[1]), anims=[a]))
+        todo.append((a, maps, chosen[0], how))
     if problems:
         raise ValueError("sprites grandes/variados demais para o motor do SB5:\n  " + "\n  ".join(problems))
 
-    data, anim_strip, mappings = [], {}, {}
+    known = {}
+    for a, poses in sorted(streamed.items()):
+        for m, (_, _, pieces) in sorted(poses.items()):
+            c = _crop(cells[(a, m)])
+            if c:
+                known.setdefault(c[0], (pieces, c[1], c[2]))
+    anims = {}
+    for a, maps, pieces, how in todo:
+        if how == "grid":
+            pieces = _tight([cells[(a, m)] for m in maps], pieces, known)[0]
+        fitted[a] = (maps, pieces)
+        anims[a] = {k for q in pieces for _, _, _, k, _ in q}
+
+    windows = []
+    for a, poses in sorted(streamed.items()):
+        windows += [px for m, (px, _, _) in sorted(poses.items())]
+    windows = list(dict.fromkeys(windows))
+    packer = _Strips(windows, anims)
+    _, strips, left = min((packer.pack(random.Random(n)) for n in range(PACK_TRIES)), key=lambda t: t[0])
+
+    data, anim_strip, mappings, where = [], {}, {}, {}
     for si, s in enumerate(strips):
-        px = np.zeros((16, 128), np.uint8)
-        slot = {}
-        blocks = sorted(k for k in s["keys"] if len(k) == 256)
-        singles = sorted(k for k in s["keys"] if len(k) == 64)
-        for i, k in enumerate(blocks):
-            px[:, 16 * i:16 * i + 16] = np.frombuffer(k, np.uint8).reshape(16, 16)
-            slot[k] = 2 * i
-        for j, k in enumerate(singles):
-            n = len(blocks) * 4 + j
-            col, row = 2 * (n // 4) + (n % 4) % 2, (n % 4) // 2
-            px[row * 8:row * 8 + 8, col * 8:col * 8 + 8] = np.frombuffer(k, np.uint8).reshape(8, 8)
-            slot[k] = row * 16 + col
+        px, cols = packer.draw(s)
         data.append(encode_strip(px))
+        for w, c in cols.items():
+            where[w] = (si, c)
+        at = _slots(px)
         for a in s["anims"]:
             anim_strip[a] = si
             maps, pieces = fitted[a]
             for m, plist in zip(maps, pieces):
-                mappings[m] = [(x - ORG_X, y - br.org_y(a), slot[k], 0x20 | f | (1 if size == 16 else 0))
+                mappings[m] = [(x - ORG_X, y - br.org_y(a), at[k][0], 0x20 | f ^ at[k][1] | (1 if size == 16 else 0))
                                for x, y, size, k, f in plist]
     verify(cells, br, data, anim_strip, mappings)
-    for a, poses in streamed.items():     # the first pose shown, for the start of the animation
-        first = next(m for m, _ in br.anim(a) if m)
-        strip = poses[first][2]
-        if strip in data:                 # (another streamed animation starting on the same pose)
-            anim_strip[a] = data.index(strip)
-        else:
-            anim_strip[a] = len(data)
-            data.append(strip)
-        streamed[a] = {m: (block, w) for m, (block, w, _) in poses.items()}
+    for w in left:
+        px = np.zeros((16, 128), np.uint8)
+        px[:, :w_px(w).shape[1]] = w_px(w)
+        n, strip = 4 * w_px(w).shape[1], encode_strip(px)
+        where[w] = (strip[:n] + strip[512:512 + n], None)
+    for a, poses in streamed.items():
+        streamed[a] = {m: where[px] + (w,) for m, (px, w, _) in poses.items()}
     mappings.update(mappings_s)
     return data, anim_strip, mappings, streamed
 
@@ -895,8 +1092,8 @@ POSE_TILES = 16          # a streamed pose: half of the bomber's 32-tile page (d
 
 
 def _stream_anim(br, a, maps, cells, mappings):
-    """Blocks of the poses of animation a (convert, stream). Returns
-    {mapping: (block, columns, 1 KB strip with the pose at columns 0-7)}."""
+    """Windows of the poses of animation a (convert, stream). Returns
+    {mapping: (16 x 8 * columns pixels, columns, pieces)}."""
     out = {}
     for m in maps:
         pieces, keys = _fit_anim([cells[(a, m)]], True)
@@ -917,11 +1114,10 @@ def _stream_anim(br, a, maps, cells, mappings):
             slot[k] = row * 16 + col
         w = 2 * -(-(4 * len(blocks) + len(singles)) // 4)
         strip = encode_strip(px)
-        block = strip[:32 * w] + strip[512:512 + 32 * w]
         mappings[m] = [(x - ORG_X, y - br.org_y(a), slot[k], 0x20 | f | (1 if size == 16 else 0))
                        for x, y, size, k, f in pieces[0]]
         verify({(a, m): cells[(a, m)]}, _OnePose(br, a, m), [strip], {a: 0}, mappings)
-        out[m] = (block, w, strip)
+        out[m] = (px[:, :8 * w].tobytes(), w, pieces[0])
     return out
 
 

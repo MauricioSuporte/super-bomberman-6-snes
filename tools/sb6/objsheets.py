@@ -16,7 +16,7 @@ SHEET_TABLE = 0x85E22D
 COPIED_SHEETS = 96           # stock ids kept (bombers use 1-20, Louies $15-$22)
 STOCK_TABLE = ("free_c5_sheets", 0xC5E22D, 291 * 8, 0x25FD61ED,
                "freed stock OBJ sheet table ($85:E22D; the loader reads the copy in the OBJ banks)")
-OBJ = ["obj_f0", "obj_f1", "obj_f2", "obj_f6", "obj_f7", "obj_f8", "obj_f9"]
+OBJ = ["obj_f0", "obj_f1", "obj_f2", "obj_f6", "obj_f7", "obj_f8", "obj_f9", "stream_ee", "stream_ed", "stream_ef"]
 
 
 class ObjSheets:
@@ -37,6 +37,14 @@ class ObjSheets:
         self.entries += bytes([0, 0, len(blob) & 0xFF, len(blob) >> 8 & 0xFF,
                                addr & 0xFF, addr >> 8 & 0xFF, addr >> 16, 0x85])
         return sheet
+
+    def alias(self, sheet):
+        """Another id of a sheet already stored."""
+        new = self.next_id
+        if new > 0xFF:
+            raise ValueError("OBJ sheet ids are bytes")
+        self.entries += self.entries[8 * (sheet - 1):8 * sheet]
+        return new
 
     def finish(self):
         if len(self.entries) == 8 * COPIED_SHEETS:

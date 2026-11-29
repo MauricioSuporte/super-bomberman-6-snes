@@ -735,6 +735,7 @@ def stage_enemies(stage):
 # SB1 3-6's chameleons (1-3): asm/chameleon.asm, built once the characters' tables exist.
 CHAM_STAGE = 0x18                # 1-3
 NMI_HOOK = 0xC0F41D              # JSL in the NMI after the OAM DMA (bombers' stream_nmi)
+STRIDE = 0x80                    # column count bit 7: row 1 of the source is $200 further (a strip), not right after row 0
 HALF_COLS = 8                    # a VRAM half: 8 columns x 2 rows of 8x8 tiles
 WALK = range(1, 5)               # walk right, down, left, up = facing 1-4
 CHAM_DATA = ["free_c9_sheets", "free_c7_sheets", "free_c8_sheets"]
@@ -765,8 +766,9 @@ def _decode(tile32):
 
 def chameleon(rb, binfo, sheets, en_info):
     """CTAB (each character's walk in blocks of <= 8 columns), the routine and its hooks (asm/chameleon.asm).
-    Poses streamed for the players already are such blocks; the others are cut out of the animation's 1 KB
-    strip (the columns its pieces use, in order) with their pieces renumbered, and checked pixel by pixel."""
+    Poses streamed for the players already are such blocks (columns of a strip); so are the ones whose tiles are
+    within 8 columns of their animation's strip; the others are cut out of it (the columns the pieces use, in
+    order). Their pieces are renumbered, and checked pixel by pixel."""
     from .. import asar
     t = binfo["tables"]
 
@@ -782,7 +784,7 @@ def chameleon(rb, binfo, sheets, en_info):
     def sheet_src(s):
         return int.from_bytes(sheets.entries[8 * (s - 1) + 4:8 * (s - 1) + 7], "little")
 
-    blocks, maps, stats = {}, {}, dict(streamed=0, cut=0, widest=0)
+    blocks, maps, stats = {}, {}, dict(streamed=0, strip=0, cut=0, widest=0)
 
     def block_addr(data):
         if data not in blocks:
@@ -820,8 +822,9 @@ def chameleon(rb, binfo, sheets, en_info):
                 mp = mt & 0xFF0000 | rw(mt + 2 * (m - 1))
                 e = 0xE40000 | (so + 4 * (m - 1)) if sn and m <= sn else 0
                 if e and rb8(e + 3) & 15:
-                    w = rb8(e + 3) & 15
-                    out.append((fr, mp, rw(e) | (0xEC + (rb8(e + 3) >> 4)) << 16, w))
+                    w = rb8(e + 3) & 14
+                    out.append((fr, mp, rw(e) | (0xEC + (rb8(e + 3) >> 4)) << 16,
+                                w | (0 if rb8(e + 3) & 1 else STRIDE)))
                     stats["streamed"] += 1
                     continue
                 sheet, row = rb8(ct + 2 * (a - 1)), rb8(ct + 2 * (a - 1) + 1)
@@ -839,6 +842,9 @@ def chameleon(rb, binfo, sheets, en_info):
                         raise BuildError(f"chameleons: character {c}, pose {m:02X}: a piece outside its strip")
                     used |= set(range(col, col + n))
                 cols = sorted(used)
+                in_strip = cols[-1] - cols[0] < HALF_COLS          # side by side: read from the strip itself
+                if in_strip:
+                    cols = list(range(cols[0], cols[-1] + 1))
                 w = len(cols)
                 if w > HALF_COLS:
                     raise BuildError(f"chameleons: character {c}, pose {m:02X} uses {w} columns "
@@ -854,6 +860,10 @@ def chameleon(rb, binfo, sheets, en_info):
                 if old_px != new_px:
                     raise BuildError(f"chameleons: character {c}, pose {m:02X} drawn differently once cut")
                 blob = bytes([len(npieces)]) + b"".join(PIECE.pack(*q) for q in npieces)
+                if in_strip:
+                    out.append((fr, map_addr(blob), sheet_src(sheet) + row * 0x200 + 32 * cols[0], w | STRIDE))
+                    stats["strip"] += 1
+                    continue
                 out.append((fr, map_addr(blob), block_addr(data), w))
                 stats["cut"] += 1
                 stats["widest"] = max(stats["widest"], w)

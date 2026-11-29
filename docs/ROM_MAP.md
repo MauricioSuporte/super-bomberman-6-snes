@@ -1872,7 +1872,7 @@ player has P1 (and P2's spawn) in SB5's middle cell (7,9), 5 cells below
   a frame uses the page allocated one NMI before.
 * Hack, streamed poses (`asm/bombers.asm`): an animation whose poses do not
   fit 32 tiles together gets one block per pose (<= 16 tiles, 8 columns x 2
-  rows, region `stream_ec`+). The page is a double buffer: `bomber_stream`
+  rows, region `stream_ec`+ or columns of another strip). The page is a double buffer: `bomber_stream`
   (from `bomber_map`, each mapping resolve) moves `$073F` to the other half
   and queues the pose; `stream_nmi` (replaces `JSL $C56AAF` at `$C0:F41D`,
   right after the OAM DMA of the same vblank) DMAs both rows. Pending DMAs
@@ -1880,6 +1880,26 @@ player has P1 (and P2's spawn) in SB5's middle cell (7,9), 5 cells below
   still shown needs its pose again in the same NMI as the next pose.
   Checked in Mesen frame by frame (OAM + VRAM rebuilt): character 1 walking
   in all four directions, every frame a complete pose.
+* Hack, packing (`sb6/bomber.py` `convert`, `_tight`, `_Strips`): an
+  animation's poses are cut on the 16-pixel grid that needs the fewest tiles
+  without one more sprite than the plain cut (kept in build/cache); whole
+  animations are then packed in strips (stands and rides `$05-$14` first,
+  `TOGETHER`: spread over strips, every turn would load one and 4 seats'
+  loads delay each other), best of `PACK_TRIES` greedy tries,
+  any 8x8 or 16x16 tile of a strip (a quarter of a 16x16 one, flipped too)
+  drawn by any animation there; a pose equal to a streamed one takes its
+  pieces; a streamed pose whose columns fit in a strip's room is stored
+  there (entry column count even: row 1 is `$200` further in the source),
+  else as a block (count + 1: row 1 follows row 0). The strip `[sheet, row]`
+  of a streamed animation was never shown (a page just loaded is taken as
+  "half A shown", so the pose goes to half B and `$073F` there; a strip's
+  row is not 0 as the streamed pieces'): the same blank strip serves all of
+  them, under a sheet id of its own per animation (`bombers._blank_strip`):
+  `c5_dedupe` does not load again the (sheet, row) a page records, so it
+  must not be another animation's (its tiles are under the streamed poses).
+  Mapping and script data equal to another's in the same bank is stored once
+  (`bombers._table`). The chameleons read a walk pose from its strip when
+  its tiles are within 8 columns (CTAB column count bit 7).
 * OBJ sheet table `$85:E22D`, 8 bytes per sheet (1-based): `[0, 0, size16,
   source24, $85]`. White bomber = character 0 = sheets 1/2 (`$C7:4000`
   `$2000` bytes, `$C7:6000` `$1800`, raw 4bpp); characters 1-9 use sheets

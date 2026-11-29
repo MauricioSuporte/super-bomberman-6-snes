@@ -20,7 +20,7 @@
 ; its own script held ($07A0 = $FF). The own tile base and slot come back when it is a frog again.
 ;
 ; CTAB (built by sb1_enemies.chameleon): word per (character 0-9, facing 1-4) -> entries of 8 bytes
-; [frames, mapping24, source24, columns] (columns 0 = nothing to load), ended by [0, loop entry16].
+; [frames, mapping24, source24, columns] (columns 0 = nothing to load, bit 7 = a strip of the players: $200 a row), ended by [0, loop entry16].
 ; State per actor and per half: docs/FREE_SPACE.md ($7F:F800-$7F:FAFF, cleared by World 1's stage
 ; start op, asm/world1.asm). Players: actors 0-4, object $17FA + seat, a bomber while its type
 ; ($04FF + obj) is $10-$19; character of a seat = $16C2 + seat.
@@ -795,8 +795,15 @@ cham_nmi:
     sta $4301
     lda #$01
     sta $420B
-    rep #$20                    ; row 1: 16 tiles further, the source goes on
-    lda.l half_vram,x
+    rep #$20                    ; row 1: 16 tiles further (columns bit 7: in the source too, a strip's columns;
+    lda.l !HW,x                 ; else the source goes on)
+    and #$0080
+    beq +
+    lda.l !HSRC,x
+    clc
+    adc #$0200
+    sta $4302
++   lda.l half_vram,x
     clc
     adc #$0100
     sta $2116
@@ -809,8 +816,9 @@ cham_nmi:
     inx
     inx
     cpx #$0010
-    bcc -
-    lda #$00
+    bcs +
+    jmp -
++   lda #$00
     sta.l !CBUD
 .out
     plb

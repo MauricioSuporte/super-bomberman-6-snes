@@ -118,6 +118,8 @@ Same day: the world map drivers upload only what the map plays (`world_map.sound
 samples read from the World 1 songs' copies), SB2 57 -> 32 KB. ~488 KB stays free in all regions.
 Same day: 1-7's clown (`sb1_enemies.clown_bg`, ROM_MAP "1-7's clown"): 40.1 -> 10.4 KB (+0.8 KB of code, which
 leaves 25 bytes in `free_d6`). ~517 KB stays free in all regions; `free_c8_sheets` has 29 KB in one piece.
+2026-11-28, every character's tiles and tables (ROM_MAP "Object sprites", packing): ~636 KB stays free in all regions
+(+107 KB). char8: 58.1 -> 41.4 KB (tiles 49.2 -> 35.1, mappings 7.6 -> 5.5, scripts 0.7 -> 0.2, stream table 0.7).
 
 ## WRAM
 
