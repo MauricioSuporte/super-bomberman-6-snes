@@ -308,13 +308,9 @@ script accumulator (`61` = add).
   ~88 frames sooner.
 * Normal Game menu (mode 3, file lists and the picker): `1001` then `041C`
   (sets) and no music in SB5; the stage then sends `1001`, `0004`. Hack:
-  `041C` in mode 3 picks a stream track: 3 (the character selection's
-  music, Unity's Character Menu Music.wav; its segments replay stored chunks: a chunk
-  that, decoded from the S-DSP's real history, sounds within 4 x its BRR noise like the
-  same place of an earlier bar plays that chunk's BRR, `title_music.reuse_chunks`: 25 %
-  of 1392 chunks, 156 segments, the stream 31.6 dB from the unshared one) when the picker comes first
-  (`$0197` != 0), else 2 (save files, Unity's Save File Menu Music.wav).
-  The picker's ops call `music_track` (F0: 3, F1 confirmed: 2). Coming from
+  `041C` in mode 3 plays stream track 2 (Unity's Save File Menu Music.wav),
+  the character selection's music too (it had its own, track 3, until
+  2026-11-29: removed for its 164 KB). Coming from
   another menu's stream (title, picker, save files: modes 2-4) the track
   switches in place (`switch`: stream driver command 31 keys the music voice
   off, empties the ring and sets the track's volumes; the CPU feeds the new
@@ -328,11 +324,9 @@ script accumulator (`61` = add).
   of ~27 frames). Any other request releases the stream (SB5's `0004` song
   before the stage, a stage set); `release` first waits for the last SFX it
   sent to end (`$019A` end frame, `sfx_lens` per slot; frames counted on the
-  vblank flag). All three streams (title too) run at 12 kHz since the
-  character selection music was added (2026-11-26).
+  vblank flag). Both streams (title too) run at 12 kHz.
   Tracks are segment runs (`segs` in `asm/title_music.asm`): the save music
-  fills the tails of the title's banks and `$FD-$FE`; track 3 has
-  `CHAR_SEGS` slots written at the end of the build (`place_char`).
+  starts in the tail of the title's last bank.
 * All APU port accesses are in `$C0:0DC0-$C0:1130`.
 
 * Menu SFX (group 2): `1` cursor move, `4` accept, `3` back. SB5 plays
@@ -516,12 +510,16 @@ script accumulator (`61` = add).
   The players confirm (`coop.py`) sets `$0197` = 1; SB5's states 0 and 1
   (`$C7:0BD8`, `$C7:0BE0`) jump (`44`) to ours in `free_c7_options`.
   State 1: with `$0197` set, `s_pick` (op F0: saves `$1032-$104F` and
-  `$1D20-$1D3F`, the character selection music; Battle's picker script for
-  its screen; op F1: restores, the save music, or `$0199` = 1 when left
-  with B), then `menu_gfx` (the menu's graphics and BG2 map again) and the
-  menu (`$C7:0C1D`, which fades in itself); left with B -> state 0. State
+  `$1D20-$1D3F`; Battle's picker script for
+  its screen; op F1: restores, or `$0199` = 1 when left
+  with B), then `menu_gfx` (the menu's graphics again) and, with `$104A` = 1
+  (no fade-in), the menu (`$C7:0C1D`); left with B -> state 0. State
   0: after a picker (`$0198`) -> `$0197` = 2 (the cursors start on the last
-  choices), screen dark at once, state 1 again; else mode 2 at once (SB5
+  choices), state 1 again. Between the picker and the menu the screen stays
+  lit, both ways (2026-11-29): BG2's map and tiles (VRAM below `$08F0`) are
+  the same on both, only BG2 shows (`$030F` = 2) and it is not darkened
+  (`$0314` = 0, CGADSUB's shadow; the windows set `$C2`) while the graphics
+  load (`bg_only`). State 0 without a picker: mode 2 at once (SB5
   slept 30 frames). The title's `s_wait` opens the players menu when
   `$0199` = 1. SB5's accept (`$C7:124C`: every choice of the NORMAL MODE
   menu and its file lists, after SFX 4) slept 64 frames, now 1
@@ -540,9 +538,9 @@ script accumulator (`61` = add).
   comes first. Measured (Mesen, 1 player, frames at 60 Hz;
   `tools/menu_check.py`): players confirm -> picker lit 194 (title accept 28,
   mode 3 load ~65 with its own fade-in of a black screen, SB5's picker setup
-  ~85, fade in 10); last confirm -> save files lit 114 (the confirmation
-  shows 16, fade out ~28, `menu_gfx` ~40, window, fade in 15); B on the save
-  files -> dark at once, picker lit ~89; B on the picker -> dark at once,
+  ~85, fade in 10); last confirm -> the NORMAL MODE menu takes input 72 + the
+  rest of the confirmation's animation (below); B on the save
+  files -> picker choosing ~83 (lit all along, the music goes on); B on the picker -> dark at once,
   title lit ~58 with its players menu. Every accept / back sound plays to
   its end (~43 frames) meanwhile.
 * SB6 screen (the SB6 fan game's SkinSelect): SB5's setup runs with only BG2
@@ -553,14 +551,15 @@ script accumulator (`61` = add).
   (map `$3000`, cols 2-29), portrait tiles at `$1600` (BG tile `$160`+, the
   menu's archive `$93` tail, reloaded by `menu_gfx`), glyph and player
   cursor tiles at OBJ `$6000` (tiles 0-11, 16+); the static colors go to BG
-  palettes 3, 4, 7 and OBJ palette 4. Afterwards `$030F` = `$13`. When all
+  palettes 3, 4, 7 and OBJ palette 4. Afterwards, once the first pose and
+  the colors are in (`!ready`), `$030F` = `$13`. When all
   seats confirm, the outputs `$625F/$6264` are written and the picker
-  fades out after 8 ticks (`!WAITF`, 16 frames: the confirmation's
-  animation and sound; brightness in the INIDISP shadow
-  `$0300`, 2 steps per 30 Hz tick, then `$80`), and the task goes on at
+  hides its picture once every seat's animation `$20` has ended, its last pose
+  shown to its end too (`!stop`; `WIN_FRAMES` = 30 frames for every character; then 2 ticks, `!WAITF`: the poses show 1-3 frames late;
+  the background stays lit), and the task goes on at
   `$C6:8EC4` (no fade there: `00` back to `s_pick`); B on the first seat
   sets `$1040` = `$FF`, `$0300` = `$80` at once and does the same. The
-  picker opens dark and `lightup` brings the screen in (3 steps per tick)
+  picker opens dark from the title and `lightup` brings the screen in (3 steps per tick)
   once it is ready (state 2). The close op hides all 128 OAM entries (the
   builder only hides its own).
 * Grid: one cell per character, in order: a column of
@@ -605,10 +604,9 @@ script accumulator (`61` = add).
   darkens the background by 10 per 5-bit channel (color math), so a color
   that must show as c there is c + 10. Hack
   (`tools/sb6/features/menu_bg.py`): a blue copy of id 14 (its cycle table
-  recolored in place) and a green copy of id 70 with the fan game's
-  SkinSelect colors (Character Select Edited1/2.png: checker pair, heads),
-  plus green copies of the 18 cycle steps; `pal_lookup` returns id 14 in
-  mode 3, id 70 and the cycle steps while `$7F:FF00` = 1.
+  recolored in place); `pal_lookup` returns it for id 14 in mode 3 and for id
+  70 while `$7F:FF00` = 1 (id 70's colors 16-47 are id 14's; the picker was
+  green, with its own palettes, until 2026-11-29).
 * Palette lookup `$C0:01DE` (A = id, set `$0AE7`): `[$A8]` = `$81:` word of
   the set's table (`$C0:0379 + 2*set`) at `2*(id-1)`; every loader goes
   through it (`$C0:01AC`, `$C0:01C8`, the slot allocator `$C0:0295`, which

@@ -6,9 +6,9 @@ back, then a file -> the stage.
     python tools/menu_check.py          (also run by tools/qa_check.py, suite "menus")
 
 Checks: every accept / back sound plays to its end (the menu's stream driver keeps playing it while the next
-screen loads: the music switches tracks in place), the music of each screen (stream track: 1 title, 3 character
-selection, 2 save files; Hudson's driver in the stage), the character selection's last confirmation shows its
-animation before the fade, the NORMAL MODE menu answers quickly (A on an item -> its file list taking input,
+screen loads: the music switches tracks in place), the music of each screen (stream track: 1 title, 2 character
+selection and save files, without a pause between them; Hudson's driver in the stage), the character selection's
+last confirmation shows its animation, the screen stays lit from it to the save files and back, the NORMAL MODE menu answers quickly (A on an item -> its file list taking input,
 B -> the menu) and its hand cursor shows its own sprite in the menu and every list. Prints one "ok" / "FAIL" line per check; exit code 1 when one fails.
 Env: MESEN, SB6_ROM.
 """
@@ -27,8 +27,12 @@ MENU_READY = 50         # A on a NORMAL MODE item -> its list takes input; B on 
                         # hand cursor slides in for 19 of them)
 HAND = (0x02, 0x2E)     # the hand cursor: one 16x16 sprite, tile / attributes (animation $46), at X = [$1038],
 HAND_DY = -17           # Y = [$1034] - 17
-PICK_SHOW = 12          # frames the picker's last confirmation shows before its fade
-PICK_DARK = (35, 70)    # ... and until the screen is dark
+# frames the picker's last confirmation shows before the screen changes (its whole animation $20: picker.WIN_FRAMES for
+# every character): Bomberman's 4 poses, char2's 7
+PICK_SHOW = (("pick_accept", "Bomberman", 30), ("pick_accept2", "char2", 30))
+PICK_SLACK = 12         # ... and at most this much more (loading its first pose, the 30 Hz ticks)
+PICK_MENU = 80          # ... and from there until the NORMAL MODE menu takes input
+BACK_PICK = 110         # B on the NORMAL MODE menu -> the picker choosing
 LIST_X, MENU_X = 0x30, 0x48     # hand cursor X ($1038) in a file list / the menu
 ITEMS = ("New Game", "Continue", "Erase File")
 
@@ -38,7 +42,7 @@ PADS = [("down", 1), ("down", 0), ("up", 1), ("down", 0)]
 PLAN = ["title", "start", "players", "w10"] + [x for i, (b, _) in enumerate(PADS) for x in (b, "w10", f"mark:pads{i}")]
 PLAN += ["w10", "mark:title_accept", "start", "pick", "w20",
         "mark:pick_accept", "a", "ready", "oam:menu", "w10", "mark:menu_back", "b", "pick", "w20",
-        "mark:pick_back", "b", "players", "w20", "start", "pick", "w20", "a", "ready"]
+        "mark:pick_back", "b", "players", "w20", "start", "pick", "w20", "right", "w10", "right", "w20", "mark:pick_accept2", "a", "ready"]
 for i in range(3):
     PLAN += [f"item:{i}", "w20", f"mark:open{i}", "a", "ready", f"oam:list{i}", "w10", f"mark:back{i}", "b", "ready",
              f"oam:back{i}"]
@@ -182,6 +186,14 @@ def main():
               on is not None and on <= until, f"switch at +{sw - p if sw is not None else '-'}, music at "
               f"+{on - p if on is not None else '-'}, lit at +{until - p}")
 
+    def same_music(label, p, until):
+        """One screen to the player: never dark, the save file music on without a pause."""
+        rs = tl.during(p, until)
+        dark = [r for r in rs if r["bright"] != 0x0F]
+        off = [r for r in rs if r["active"] != 1 or r["track"] != 2 or r["v7"] != 1]
+        check(f"{label}: the screen stays lit, the music goes on (track 2)", not dark and not off,
+              f"{len(dark)} changes not lit, {len(off)} without it, in {until - p} frames")
+
     # 0. players menu: only the pads plugged in
     got = [tl.at(marks[f"pads{i}"])["item"] if f"pads{i}" in marks else None for i in range(len(PADS))]
     check("players menu with pads 1-2 plugged in: the cursor stays on 1-2 PLAYER GAME",
@@ -194,30 +206,32 @@ def main():
     lit = tl.first(p, lambda r: r["mode"] == 4 and r["pk"] == 2 and r["bright"] == 0x0F) if p else None
     check("players count -> character selection lit", lit is not None, f"{lit - p if lit else '-'} frames")
     if lit:
-        music("title -> character selection", p, lit, 3)
+        music("title -> character selection", p, lit, 2)
 
     # 2. last confirmation -> save files
-    p = press_after("pick_accept")
-    n = sound_len(p) if p else 0
-    check("character selection's last confirmation: its sound plays to the end", n >= SFX_MIN, f"{n} frames")
-    fade = tl.first(p + 2, lambda r: r["mode"] == 4 and r["bright"] != 0x0F) if p else None
-    dark = tl.first(p + 2, lambda r: r["bright"] & 0x80) if p else None
-    check(f"... its animation shows {PICK_SHOW}+ frames before the fade, dark after {PICK_DARK[0]}-{PICK_DARK[1]}",
-          fade is not None and dark is not None and fade - p >= PICK_SHOW and PICK_DARK[0] <= dark - p <= PICK_DARK[1],
-          f"fade at +{fade - p if fade else '-'}, dark at +{dark - p if dark else '-'}")
-    menu = tl.first(p + 2, lambda r: r["mode"] == 3 and r["bright"] == 0x0F) if p else None
-    check("... then the NORMAL MODE menu lit", menu is not None, f"{menu - p if menu else '-'} frames")
-    if menu:
-        music("character selection -> save files", p, menu, 2)
+    for mark, who, show in PICK_SHOW:
+        p = press_after(mark)
+        n = sound_len(p) if p else 0
+        check(f"character selection's last confirmation ({who}): its sound plays to the end", n >= SFX_MIN,
+              f"{n} frames")
+        leave = tl.first(p + 2, lambda r: r["pk"] == 4) if p else None      # the picture goes
+        menu = ready(p) if p else None
+        check(f"... its whole animation shows ({show} frames), the NORMAL MODE menu takes input within {PICK_MENU} more",
+              leave is not None and menu is not None and tl.at(menu)["mode"] == 3 and tl.at(menu)["x"] == MENU_X
+              and show <= leave - p <= show + PICK_SLACK and menu - leave <= PICK_MENU,
+              f"leaves at +{leave - p if leave else '-'}, menu at +{menu - p if menu else '-'}")
+        if menu:
+            same_music(f"character selection ({who}) -> save files", p, menu)
 
     # 3. B: save files -> character selection -> title
     p = press_after("menu_back")
     n = sound_len(p) if p else 0
     check("B on the NORMAL MODE menu: its sound plays to the end", n >= SFX_MIN, f"{n} frames")
     lit = tl.first(p, lambda r: r["mode"] == 4 and r["pk"] == 2 and r["bright"] == 0x0F) if p else None
-    check("... back to the character selection", lit is not None, f"{lit - p if lit else '-'} frames")
+    check(f"... back to the character selection within {BACK_PICK} frames", lit is not None and lit - p <= BACK_PICK,
+          f"{lit - p if lit else '-'} frames")
     if lit:
-        music("save files -> character selection", p, lit, 3)
+        same_music("save files -> character selection", p, lit)
     p = press_after("pick_back")
     n = sound_len(p) if p else 0
     check("B on the character selection: its sound plays to the end", n >= SFX_MIN, f"{n} frames")

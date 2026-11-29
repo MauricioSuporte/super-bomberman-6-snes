@@ -56,6 +56,10 @@ neighbour. Object type of char n in game = `$10 + n` (`$16C2` = n).
 * Unplayed cells (not in the sequence) are ignored.
 * Palette ids: `$80 + paltab index`; a shared palette uses Bomberman's ids.
   `xlat` maps the stock ids (base + n, n < 6) for Battle and co-op defaults.
+* Rule (owner): in the picker every character's selected animation (20) lasts 0.5 s,
+  whatever its number of poses: `picker.WIN_FRAMES` = 30 frames, scaled by the build from the
+  sequence (the anims file's frames are the stage victory's: never change them for the picker, never
+  add a per-character time). The picker waits for it before the save files (`qa_check.py menus`).
 * Picker (Normal Game CHARACTER SELECT, SB6 layout: tools/sb6/features/picker.py,
   asm/picker.asm): `chpal`/`chcol` per character (first color id, color
   count). The grid has one cell per column of

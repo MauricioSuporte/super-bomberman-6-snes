@@ -63,9 +63,12 @@ LEVELS = (1.0, 0.45, 0.25)
 SHADE = (0, 24, 32)                   # what shows through them (the darkened checker), 8-bit RGB
 WALK, WIN = 0x02, 0x20
 # The player row counts video frames. In a stage a walking bomber's timer
-# drops 2 per frame (8 -> 4 frames per pose, measured in 1-1); standing (the
-# victory at the portal) it drops 1 per frame.
-ROW_DIV = {WALK: 2, WIN: 1}
+# drops 2 per frame (8 -> 4 frames per pose, measured in 1-1). The victory of
+# a confirmed player lasts WIN_FRAMES for every character, whatever its number
+# of poses (its frames in the anims file only give the poses' proportions; in
+# a stage they are the real ones).
+WALK_DIV = 2
+WIN_FRAMES = 30
 # characters whose column of CharacterSelectPortrait.png is not drawn yet:
 # the grid shows their front stand pose (bombers.FRONT) in their own colors
 POSE_PORTRAITS = {7}
@@ -509,13 +512,14 @@ def _flow_scripts(base, s_pick, menu_gfx):
     s1 += _test(PICKB, 1, len(left) + 3) + left
     s1 += _jump(b16 + len(s1), nxt)
     s1 += bytes([0x24]) + menu_gfx.to_bytes(3, "little")   # the menu's graphics (the picker's are in VRAM)
-    s1 += _st(1, PICKED)                             # B on the menu comes back to the picker
+    s1 += _st(1, PICKED) + _st(1, 0x104A)            # B on the menu comes back to the picker; the screen is lit:
+                                                     # the menu opens its window without a fade-in
     menu = len(s1)
     s1 += bytes([0x24]) + NORMAL_MENU.to_bytes(3, "little")
     s1 += _jump(b16 + len(s1), nxt)
     s1[hole:hole + 3] = _jump(b16 + hole, b16 + menu)
     at0 = b16 + len(s1)
-    again = _st(0, PICKED) + _st(2, PICKREQ) + _st(0, 0x1037) + _st(0x80, 0x0300)   # dark at once
+    again = _st(0, PICKED) + _st(2, PICKREQ) + _st(0, 0x1037) + _st(0, 0x0314)   # (lit: the background stays, not darkened)
     s0 = bytearray(_test(PICKED, 1, len(again) + 3) + again)
     s0 += _jump(at0 + len(s0), nxt)
     s0 += bytes.fromhex("0F 02 00")                  # mode 2: the title
@@ -559,7 +563,7 @@ def menu_speed(rb):
              "Normal menu: accept wait 64 -> 1 frame (New Game / Continue / Erase File, file choices)")
 
 
-def apply(rb, base_rom, bomber, title=None, wmap_nmi=0, wmap_op=0, w1_op=0, pause_nmi=0, music_track=0):
+def apply(rb, base_rom, bomber, title=None, wmap_nmi=0, wmap_op=0, w1_op=0, pause_nmi=0):
     """`bomber`: result of features/bombers.py. Returns the asm symbols + `bomber_colors`."""
     own = bool(bomber and bomber.get("paltab"))
     if not own or not bomber.get("pick_anims"):
@@ -689,7 +693,15 @@ def apply(rb, base_rom, bomber, title=None, wmap_nmi=0, wmap_op=0, w1_op=0, paus
                     pose_index[key] = len(poses)
                     poses.append(_pose(cell, f"char{c} animation {a:02X} pose {k + 1}") if cell is not None
                                  else (0, [], b"", b""))
-                seq.append((pose_index[key], max(1, -(-frames // ROW_DIV[a]))))
+                seq.append((pose_index[key], max(1, -(-frames // WALK_DIV)) if a == WALK else frames))
+            if a == WIN:
+                total, ends = sum(f for _, f in seq), [0]
+                for _, f in seq:
+                    ends.append(ends[-1] + f)
+                ends = [(e * WIN_FRAMES + total // 2) // total for e in ends]
+                seq = [(p, e1 - e0) for (p, _), e0, e1 in zip(seq, ends, ends[1:])]
+                if min(f for _, f in seq) < 1:
+                    raise BuildError(f"picker: char{c} animation {a:02X} has too many poses for {WIN_FRAMES} frames")
             seqs[(c, a)] = seq
     if os.environ.get("SB6_PICKER_POSES"):
         _preview_poses(poses, seqs, os.environ["SB6_PICKER_POSES"])
@@ -774,7 +786,6 @@ def apply(rb, base_rom, bomber, title=None, wmap_nmi=0, wmap_op=0, w1_op=0, paus
         "PAUSE_NMI": f"${pause_nmi:06X}",
         "WMAP_OP": f"${wmap_op:06X}",
         "W1_OP": f"${w1_op:06X}",
-        "MUSIC_TRACK": f"${music_track:06X}",
         "CHPAL": ",".join(f"${v:02X}" for v in chpal), "CHCOL": ",".join(str(v) for v in chcol)})
     for c in range(n):
         if chcol[c] > 64:

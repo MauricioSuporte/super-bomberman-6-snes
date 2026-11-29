@@ -53,7 +53,7 @@ def main():
     rb.add_region("title_fc", 0xFC0000, 0xFD0000, "title intro: pan and drop sounds (streamed BRR, one bank); "
                   "menu music after them")
     for bank in range(0xFD, 0x100):
-        rb.add_region(f"music_{bank:02x}", bank << 16, (bank + 1) << 16, "streamed BRR audio (save file / character selection music)")
+        rb.add_region(f"music_{bank:02x}", bank << 16, (bank + 1) << 16, "free banks (the boot logo's tiles in $FF)")
     for bank in (0xFA, 0xFB):
         rb.add_region(f"title_f{bank & 15:x}", bank << 16, (bank + 1) << 16,
                       "animated title: tiles, maps, tables, code (DMA sources)")
@@ -114,8 +114,7 @@ def main():
                               os.path.join(ROOT, "assets", "sound"), os.path.join(args.out, "cache"), gsfx["syms"],
                               drop_frames=title.drop_frames(os.path.join(ROOT, "assets", "title")),
                               save_wav=os.path.join(ROOT, "assets", "sound", "save_menu_music.wav"),
-                              save_regions=["music_fd", "music_fe", "music_ff", "title_fc"], sb1=maps,
-                              char_wav=os.path.join(ROOT, "assets", "sound", "char_select_music.wav"))
+                              save_regions=["music_fd", "music_fe", "music_ff", "title_fc"], sb1=maps)
     title_music.free_old(rb)         # SB5's title song: no longer uploaded (set $28, song 1, its own samples)
     print(f"title music: {music['seconds']:.1f} s, {music['bytes']} bytes BRR in banks "
           f"{', '.join(f'${b:02X}' for b in music['banks'])}; driver {music['driver']} B, ring {music['ring']} chunks, "
@@ -142,7 +141,7 @@ def main():
     sb6_sheet, sb6_pal = os.path.join(bdir, "bomber_sb6.png"), os.path.join(bdir, "BombermanPallete.png")
     own_palettes = os.path.exists(sb6_sheet) and os.path.exists(sb6_pal)
 
-    # Normal menu / picker background in blue (palettes returned by the bombers' palette hook)
+    # Normal menu / character selection background in blue (palettes returned by the bombers' palette hook)
     mbg = menu_bg.apply(rb)
     print(f"menu background: blue checker ${mbg['checker'][0]:04X} / ${mbg['checker'][1]:04X}")
     en_defs, en_info = sb1_enemies.apply(rb)     # World 1's SB1 enemies (their tables go through the bombers' hooks)
@@ -216,7 +215,7 @@ def main():
     print(f"hud: SB6 status HUD in the Normal Game ({hz['bg3_tiles']} BG3 tiles; clock stopped), "
           f"preview build/hud_preview.png")
     pick = picker.apply(rb, base_rom, info, tinfo["syms"], wmap["wmap_nmi"], wmap["wmap_op"], w1["w1_op"],
-                        pz["pause_nmi"], music["music_track"])
+                        pz["pause_nmi"])
     print(f"picker: character + color (L/R) selection in the Normal Game, {pick['bomber_colors']} colors for Bomberman")
 
     coop.apply(rb, louie["louie_tick"], pick)
@@ -248,14 +247,7 @@ def main():
     else:
         print("bomber: no sheet in assets/bombers, SB5 sprites kept (tools/bomber_sheet.py export --edit)")
 
-    # last: the character selection music takes what the other features left (title_music.CHAR_REGIONS)
-    char_segs = music["place_char"]()
-    ci = getattr(music["place_char"], "info", {})
-    print(f"character selection music: {music['char_seconds']:.1f} s at 12 kHz, {ci.get('chunks')} chunks played "
-          f"from {ci.get('stored')} stored ({ci.get('stored', 0) * 162 // 1024} KB) in {ci.get('places')} places, "
-          f"{len(char_segs)} segments; RMS gain x{music['char_gain']:.2f} -> VOL ${music['char_vol'][0]:02X}, MVOL ${music['char_vol'][1]:02X}")
-
-    # SB6's stage voices (start / good): their clips in what is left after the character selection music
+    # SB6's stage voices (start / good): their clips in what is left
     vo = voice_sfx.late(rb, os.path.join(ROOT, "assets", "sound"), gsfx["part_b"])
     print(f"stage voices: start / good1-3 ({', '.join(f'{s:.2f}' for s in vo['seconds'])} s) at {vo['rate']:.0f} Hz, "
           f"{vo['bytes']} bytes of ROM; rings " + ", ".join(f"${r:04X} ({n} blocks{', with B' if sh else ''}{f', start {lw} semitones lower' if lw else ''})"

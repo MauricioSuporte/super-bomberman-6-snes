@@ -361,8 +361,8 @@ def music_eval(stage):
             res.ok("title: music streams ($0100 = 1, SPC PC in the stream driver $70xx-$77xx)", t and t[0] == 1 and 0x70 <= t[1] < 0x78,
                    f"$0100 = {t[0] if t else '?'}, SPC PC page ${t[1] if t else 0:02X}")
             p = boot.get("picker_music")
-            res.ok("character selection (before the save files): its music streams ($010A = 3, $0100 = 1)",
-                   p and p[0] == 3 and p[1] == 1, f"$010A = {p[0] if p else '?'}, $0100 = {p[1] if p else '?'}")
+            res.ok("character selection (before the save files): the save menu music streams ($010A = 2, $0100 = 1)",
+                   p and p[0] == 2 and p[1] == 1, f"$010A = {p[0] if p else '?'}, $0100 = {p[1] if p else '?'}")
             m = boot.get("menu_music")
             res.ok("Normal Game menu after the picker: save menu music ($010A = 2)", m and m[0] == 2,
                    f"$010A = {m[0] if m else '?'}")
@@ -3018,7 +3018,9 @@ def corner_scenarios(b_lo):
     """P1 walled in with a bomb ~500 frames into the stage (after "start": B back)."""
     st = arenas([0])
     cx, cy = QUAD[0]
-    st += [[3, "cell", c, 0x30] for c in (cell(cx + 1, cy), cell(cx - 1, cy), cell(cx, cy + 1), cell(cx, cy - 1))]
+    # (the walls again right before the bomb: 1-6's rival may have burned one)
+    st += [[k, "cell", c, 0x30] for k in (3, 205, 219)
+           for c in (cell(cx + 1, cy), cell(cx - 1, cy), cell(cx, cy + 1), cell(cx, cy - 1))]
     st += [[208, "dsplog"], [208, "spcwatch", b_lo, 0xDCFF, 3], [206, "read", "bok", VOICE_BOK, 1],
            [220, "pad", 0, "a", 3], [315, "dsplog"]]
     return [Scenario("v_corner", 320, steps=st)]

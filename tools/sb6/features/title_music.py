@@ -40,24 +40,16 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.a
 ASM_CPU = os.path.join(ROOT, "asm", "title_music.asm")
 ASM_SPC = os.path.join(ROOT, "asm", "spc", "stream.asm")
 
-RATE = 12000              # pitch $0600 (16 kHz until the character selection music needed the room)
+RATE = 12000              # pitch $0600
 PALETTE_SFX = 0x1E        # group-2 id of the picker's color change sound
-# The Normal Game's save file music (40 s, 270 KB) and character selection
-# music (33 s, 225 KB) stream at 12 kHz like the title, in the banks after
-# it, banks $FD-$FF and the larger free regions.
+# The Normal Game's save file music (40 s; its character selection plays it too) streams at 12 kHz like the
+# title, in the banks after it.
 SAVE_RATE = RATE
 SAVE_SET, SAVE_MODE = 0x1C, 3  # sound API group 4 id $1C, sent when mode 3 (Normal menu) starts
-PICKREQ = 0x0197          # WRAM: 1 = the Normal Game menu opens the character selection first (features/picker.py)
 LAST_AUDIO_BANK = 0xEB    # banks first_bank..$EB are streamed audio (the title, then the menus' music)
-CHAR_SEGS = 200           # segment slots reserved for the character selection music (placed at the build's end)
-# The character selection recording (Unity's Character Menu Music.wav) plays one 4-bar phrase 4 times, each
-# 368139 samples at 44.1 kHz (the file is 108 samples longer), with small differences. Cut to exactly 4
-# phrases and stretched to 348 chunks a phrase (87 a bar: +0.05 %, ~1 cent), a chunk plays the BRR of the
-# same place in an earlier bar when that, decoded from the real history, stays within CHAR_REUSE_TOL x the
-# chunk's own BRR noise (reuse_chunks): ~25 % of it is stored once (2026-11-28; at 2 x: 9 %).
-CHAR_PHRASE = (368139, 4, 348)      # WAV samples a phrase, phrases, chunks a phrase
-CHAR_BARS = 4                       # bars a phrase
-CHAR_REUSE_TOL = 4.0
+# Recordings that repeat a phrase (phrase_pcm): (WAV samples a phrase, phrases, chunks a phrase). A chunk plays
+# the BRR of the same place in an earlier part when that, decoded from the real history, stays within the
+# tolerance x the chunk's own BRR noise (reuse_chunks).
 # The title music (assets/title/title_music.wav, 44.3 s): 6 phrases of 4 bars, 325661 samples each (the file
 # is 3 samples longer), at 308 chunks a phrase (+0.1 %, ~2 cents). Phrases 1-4 alike (-6..-11 dB), 5 apart,
 # 6 like 5 (-5 dB): at 8 x (the owner's choice after listening, 2026-11-28) 13 % of it is shared, the stream
@@ -71,14 +63,7 @@ TITLE_REUSE_TOL = 8.0
 # is shared, 263 -> 103 KB (2026-11-28; 8 x: 62 %).
 SAVE_PHRASE = (294000, 6, 278)
 SAVE_PARTS = 2
-SAVE_REUSE_TOL = CHAR_REUSE_TOL
-# where the character selection music goes once everything else is placed: the audio banks' tails, then
-# leftovers of data regions (not the bank-bound tables); last, the leftovers of the third sprite mapping bank
-# and of two code banks (char8's 35 KB of tiles left the others short: 2026-11-27)
-CHAR_REGIONS = ["title_fc", "stream_ee", "sb1_f4", "free_c9_sheets", "obj_f9", "wmap_f5", "free_c7_sheets",
-                "obj_f8", "stream_ef", "obj_f1", "free_db_b", "free_dc_zone1", "free_e3_options", "free_d3",
-                "free_d4_options", "free_db_a", "free_d6", "obj_f6", "obj_f2", "free_e1_options2", "free_d5",
-                "obj_f7", "free_ca_bombs", "free_c5_sheets", "free_d9", "c4", "objmap3", "c2"]
+SAVE_REUSE_TOL = 4.0
 CHUNK = 162               # bytes: 18 BRR blocks
 CHUNK_SAMPLES = 18 * 16
 ARAM_BASE = 0x7000        # driver page; ring right after it
@@ -490,7 +475,7 @@ def segment_table(tracks):
 
 
 def apply(rb, wav, sound_dir, cache_dir, game_sfx, first_bank=0xE5, drop_frames=(), save_wav=None,
-          save_regions=(), sb1=None, char_wav=None):
+          save_regions=(), sb1=None):
     """sound_dir holds title_pan.wav, title_drop.wav and the menu SFX;
     drop_frames = frames of the intro (from the pan's first) where a wave of
     characters starts to fall; game_sfx = the symbols of asm/game_sfx.asm
@@ -506,7 +491,7 @@ def apply(rb, wav, sound_dir, cache_dir, game_sfx, first_bank=0xE5, drop_frames=
     samples = menu_samples(sound_dir, cache_dir)
     l_samples, l_new, l_orig, sample_bytes = menu_sfx_lists(rb.d, samples)
     safe = song_table(rb.d)
-    # the title music: its chunks that repeat an earlier bar shared (reuse_chunks, as the character selection's)
+    # the title music: its chunks that repeat an earlier bar shared (reuse_chunks)
     title_pcm = to_pcm(phrase_pcm(wav, RATE, TITLE_PHRASE))
     stream, title_play = reuse_chunks(title_pcm, encoded_pcm(title_pcm, cache_dir, "title_music"),
                                       TITLE_PHRASE[2] // TITLE_BARS, TITLE_REUSE_TOL, cache_dir, "title_music")
@@ -549,12 +534,6 @@ def apply(rb, wav, sound_dir, cache_dir, game_sfx, first_bank=0xE5, drop_frames=
         save, save_vol, save_mvol, save_seconds, save_gain = menu_track(save_wav, "save_music", SAVE_PHRASE)
         save_store, save_play = reuse_chunks(menu_track.pcm, save, SAVE_PHRASE[2] // SAVE_PARTS, SAVE_REUSE_TOL,
                                              cache_dir, "save_music")
-    char_vol, char_mvol, char_segs, char_seconds, char_gain = VOL, MVOL, [], 0.0, 1.0
-    if char_wav:
-        char, char_vol, char_mvol, char_seconds, char_gain = menu_track(char_wav, "char_music", CHAR_PHRASE)
-        char_store, char_play = reuse_chunks(menu_track.pcm, char, CHAR_PHRASE[2] // CHAR_BARS, CHAR_REUSE_TOL,
-                                             cache_dir, "char_music")
-
     # Driver image uploaded to ARAM $7000: driver pages + first chunks. The
     # driver is sized first (asar pass with a large area), then the ring
     # takes every whole chunk up to the end of the title song area.
@@ -572,8 +551,6 @@ def apply(rb, wav, sound_dir, cache_dir, game_sfx, first_bank=0xE5, drop_frames=
     driver, _ = asar.assemble_blob(ASM_SPC, driver_size, dict(spc_defs, **rate_defs(RATE, VOL, MVOL)))
     save_driver, _ = asar.assemble_blob(ASM_SPC, driver_size,
                                         dict(spc_defs, **rate_defs(SAVE_RATE, save_vol, save_mvol)))
-    char_driver, _ = asar.assemble_blob(ASM_SPC, driver_size,
-                                        dict(spc_defs, **rate_defs(SAVE_RATE, char_vol, char_mvol)))
     # The prefill is silence: the stream that follows is the music or the intro's pan sound.
     silent = brr.encode(np.zeros(CHUNK_SAMPLES, dtype=np.int64))
     blob = driver + silent * PREFILL
@@ -589,11 +566,7 @@ def apply(rb, wav, sound_dir, cache_dir, game_sfx, first_bank=0xE5, drop_frames=
     if save_wav:
         save_stored = place_chunks(rb, audio + list(save_regions), save_store, "save file menu music (stored once)")
         save_segs = playlist_segments(save_stored, save_play)
-    # track 3 = the character selection music: CHAR_SEGS slots, a copy of the save music's run until
-    # place_char writes its own segments at the end of the build
-    segs_bin, seg_starts = segment_table([(pan_segs, 1), (title_segs, 0), (save_segs or title_segs, 0),
-                                          (save_segs or title_segs, 0)])
-    segs_bin = segs_bin.ljust(seg_starts[3] + 5 * (CHAR_SEGS + 1), b"\x00")
+    segs_bin, seg_starts = segment_table([(pan_segs, 1), (title_segs, 0), (save_segs or title_segs, 0)])
     segs_path = os.path.join(cache_dir, "stream_segs.bin")
     with open(segs_path, "wb") as fh:
         fh.write(segs_bin)
@@ -604,8 +577,6 @@ def apply(rb, wav, sound_dir, cache_dir, game_sfx, first_bank=0xE5, drop_frames=
                          "JMP entry over the loader's RET")
     l_save = _list([(ARAM_BASE, save_driver + silent * PREFILL), jmp_entry], struct.pack("<H", entry))
     save_addr = rb.alloc(audio + list(save_regions), l_save, "save menu music: upload list = SPC stream driver + prefill")
-    l_char = _list([(ARAM_BASE, char_driver + silent * PREFILL), jmp_entry], struct.pack("<H", entry))
-    char_addr = rb.alloc(audio + list(save_regions), l_char, "character selection music: upload list = SPC stream driver + prefill")
     samples_addr = rb.alloc("bulk", l_samples, "menu SFX: upload list = 3 BRR samples (ARAM $B900), directory "
                             "and tuning entries $39-$3B")
     new_addr = rb.alloc("bulk", l_new, "menu SFX: upload list = instruments 28-30 and SB6 definitions of SFX 1, 4, 3")
@@ -619,13 +590,12 @@ def apply(rb, wav, sound_dir, cache_dir, game_sfx, first_bank=0xE5, drop_frames=
                     ENTRY=_h(entry, 4), L_STREAM=_h(blob_addr, 6), L_SAMPLES=_h(samples_addr, 6),
                     L_NEW=_h(new_addr, 6), L_ORIG=_h(orig_addr, 6), SFX_SAFE=_h(safe_addr, 6),
                     NSONGS=N_SONGS, SONG_TABLE=_h(SONG_TABLE, 6), RTL_C0=_h(RTL_C0, 6),
-                    L_SAVE=_h(save_addr, 6), L_CHAR=_h(char_addr, 6), SEGS=segs_path.replace("\\", "/"),
+                    L_SAVE=_h(save_addr, 6), SEGS=segs_path.replace("\\", "/"),
                     SEG_PRE=_h(seg_starts[0], 4), SEG_TITLE=_h(seg_starts[1], 4), SEG_SAVE=_h(seg_starts[2], 4),
-                    SEG_CHAR=_h(seg_starts[3], 4), PICKREQ=_h(PICKREQ, 6),
                     SAVE_SET=_h(SAVE_SET if save_wav else 0xFF, 2), SAVE_MODE=_h(SAVE_MODE, 2),
                     SFX_SLOTS=sfx_slots.replace("\\", "/"),
                     SFX_LENS=",".join(str(n) for n in sfx_lens), SFX_MAXLEN=max(sfx_lens),
-                    TRACK_VOLS=",".join(_h(v, 2) for v in (VOL, MVOL, VOL, MVOL, save_vol, save_mvol, char_vol, char_mvol)),
+                    TRACK_VOLS=",".join(_h(v, 2) for v in (VOL, MVOL, VOL, MVOL, save_vol, save_mvol)),
                     **((sb1 or {}).get("defs") or {"FD": "0"}),
                     **{f"GS_{k.upper()}": _h(game_sfx[f"gs_{k}"], 6) for k in ("sound", "tick", "set", "song")})
     runs, syms = asar.assemble_into(rb.d, ASM_CPU, cpu_defs)
@@ -657,29 +627,11 @@ def apply(rb, wav, sound_dir, cache_dir, game_sfx, first_bank=0xE5, drop_frames=
     rb.patch(0xC00F0A, bytes.fromhex("20 35 0F 9C D1 03"), jsl(syms["song_hook"]) + b"\xEA\xEA",
              "song upload: SB6 menu SFX samples and definitions when the song leaves them room")
     seconds = n * CHUNK_SAMPLES / RATE
-    def place_char():
-        """Called at the end of the build: the character selection music in what is left."""
-        if not char_wav:
-            return []
-        stored = place_chunks(rb, audio + list(save_regions) + CHAR_REGIONS, char_store,
-                              "character selection music (stored once)")
-        segs = playlist_segments(stored, char_play)
-        place_char.info = dict(stored=len(char_store) // CHUNK, chunks=len(char_play), places=len(stored))
-        if len(segs) > CHAR_SEGS:
-            raise RuntimeError(f"character selection music: {len(segs)} segments, {CHAR_SEGS} reserved")
-        tab, _ = segment_table([(segs, 0)])
-        tab = bytearray(tab)
-        struct.pack_into("<H", tab, len(tab) - 4, seg_starts[3])     # loop to its own first segment
-        o = off(syms["segs"]) + seg_starts[3]
-        rb.d[o:o + len(tab)] = tab
-        return segs
-
-    return dict(seconds=seconds, place_char=place_char, char_seconds=char_seconds,
-                char_gain=char_gain, char_vol=(char_vol, char_mvol), bytes=len(stream), banks=banks, code=len(code), driver=len(driver),
+    return dict(seconds=seconds, bytes=len(stream), banks=banks, code=len(code), driver=len(driver),
                 ring=ring_chunks, sfx=sfx_ids, pre_start=syms["pre_start"], pan=len(pan),
                 sfx_bytes=sample_bytes, safe=[i for i in range(N_SONGS) if safe[i] == 1],
                 save_seconds=save_seconds, save_segs=save_segs, save_gain=save_gain,
-                save_vol=(save_vol, save_mvol), map_music=syms.get("map_music", 0), music_track=syms["music_track"])
+                save_vol=(save_vol, save_mvol), map_music=syms.get("map_music", 0))
 
 
 # SB5's title song (music id 2 = set $28, its sequence, + song 1). The title scripts still loaded it with

@@ -77,8 +77,7 @@ REC = 38                    # VOICE_TAB record: stage, entries list, head list, 
 #                             start (word; the good ones: K)
 FPS = 60.0988
 CACHE = os.path.join(tm.ROOT, "build", "cache")
-# (after "c2"/"objmap3": what the character selection music leaves in code / table banks; the ROM is nearly
-# full since char8: 2026-11-27)
+# (code / table banks last)
 REGIONS = ["free_db_b", "free_dc_zone1", "free_e3_options", "free_d3", "free_d4_options", "free_db_a", "free_d6",
            "obj_f6", "obj_f2", "free_e1_options2", "c2", "objmap3", "bulk", "d0", "c0", "e3_tables"]
 
@@ -249,7 +248,7 @@ def fill(rb, table, stage_infos, sound_dir=None):
 
 
 def late(rb, sound_dir, part_b):
-    """After every other ROM user (the character selection music takes what is left): the clips of each
+    """After every other ROM user: the clips of each
     stage's ring size, the cornered sound's part B (clip 4, where the ring is B's ARAM: B goes back to the
     ring's last blocks after a voice; 0 blocks for a ring of its own) and the head lists. -> info"""
     images = {}

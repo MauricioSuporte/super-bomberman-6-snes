@@ -11,8 +11,10 @@
 ; pick_nmi run the SB6 picker; when it is done the task goes on at
 ; $C6:8EC4 (the stock end: `00` back to s_pick). B on player 1 leaves with
 ; [PICKB] = 1 (the menu goes back to the title); else the state loads the
-; menu's graphics again (menu_gfx) and fades in with the NORMAL MODE menu. The script variables the
-; picker uses are saved around it.
+; menu's graphics again (menu_gfx) and opens the NORMAL MODE menu: the
+; background (the save files': same map, tiles, palette, music) stays lit
+; from one to the other, both ways. The script variables the picker uses
+; are saved around it.
 ;
 ; Native code is reached from a script through `FF 1A nn` (handler
 ; $C1:467C, its table entry at $C2:069B now points here): nn >= $F0 is ours.
@@ -53,7 +55,7 @@ hirom
 !PICKB   = $000199      ; 1 = the picker was left with B
 
 ; screen state, bank $7F (DB = $7F in the tick: short addresses)
-!st      = $FC00        ; 0 waiting for SB5's setup, 1 loading, 2 choosing, 3 all chosen, 5 fading out, 4 leaving
+!st      = $FC00        ; 0 waiting for SB5's setup, 1 loading, 2 choosing, 3 all chosen, 4 leaving
 !job     = $FC01        ; word: next record of pk_jobs
 !act     = $FC03        ; seat choosing ($FF none)
 !hov     = $FC04        ; cell shown with its cursor face ($FF none)
@@ -62,7 +64,7 @@ hirom
 !hcell   = $FC07        ; character / color in the hover palettes
 !hcol    = $FC08
 !tick    = $FC09        ; cursor corners (0-119)
-!wait    = $FC0A        ; frames before leaving
+!wait    = $FC0A        ; ticks before leaving, once the animations ended
 !tint    = $FC0B        ; word: cursor color sent
 !conf    = $FC10        ; 4: 1 = confirmed
 !pidx    = $FC14        ; 4: cursor cell of each seat
@@ -78,7 +80,7 @@ hirom
 !epal    = $FC3C        ; 4: palette id in OBJ palette 0-3 + seat
 !sidx    = $7FFC48      ; 4: palette entry of id !SEATID + seat (asm/bombers.asm pal_lookup)
 !edim    = $FC40        ; 4: 1 = dimmed
-!stop    = $FC44        ; 4: 1 = the victory reached its last pose
+!stop    = $FC44        ; 4: 1 = the victory ended (stays on its last pose)
 !oi      = $FC50        ; word: OAM offset of the next sprite
 !ox      = $FC52
 !oy      = $FC53
@@ -95,37 +97,36 @@ hirom
 !SL      = $7FFC00      ; the same with long addresses
 !SLst    = $7FFC00
 
+!ready   = $FC79        ; 1 = the picture may show (its first pose and colors are there)
+
 !DBANK   = (!PK_BGMAP>>16)
 !nt0     = !SL+$70      ; NMI scratch (words)
 !nt1     = !SL+$72
 !nt2     = !SL+$74
-!WAITF   = 8            ; ticks (30 Hz) from the last confirmation to the fade: its animation and accept sound
+!WAITF   = 2            ; ticks (30 Hz) from the animations' end to the save files (their poses show 1-3 frames late)
 
 org !E4
 
 s_pick:
-    db $FF,$1A,$F0                  ; open (and the character selection music)
+    db $FF,$1A,$F0                  ; open
     db $24,$CF,$89,$C6              ; Battle's character picker (its screen; our picker inside)
-    db $FF,$1A,$F1                  ; close ([PICKB] = 1: left with B; else the save music)
+    db $FF,$1A,$F1                  ; close ([PICKB] = 1: left with B)
     db $00
 
 ; The part of the menu's loader script ($C7:0B47) that the picker's screen
-; replaced (VRAM $08F0-$15EF and the BG2 map; $1600-$1F1F, the portraits,
-; is archive $93's tail; the tiles below $08F0 are the same on both
-; screens). The first archive sent after the picker comes out wrong (the
-; menu sends $0C before $22; seen in Mesen, cause not traced), so $22 is
-; sent again at the end.
+; replaced (VRAM $08F0-$15EF; $1600-$1F1F, the portraits, is archive $93's
+; tail; the background's map and its tiles below $08F0 are the same on both
+; screens: it stays on screen meanwhile). The first archive sent after the
+; picker comes out wrong (seen in Mesen, cause not traced), so $22 is sent
+; again at the end.
 menu_gfx:
     db $26,$03
-    db $29,$0C,$00,$00
     db $29,$22,$F0,$08
     db $29,$6D,$50,$0A
     db $29,$1C,$10,$0F
     db $29,$93,$C0,$10
     db $29,$22,$F0,$08
     db $2A,$0E
-    db $FF,$8E,$4A,$04,$02,$00,$00
-    db $FF,$8E,$4A,$04,$02,$20,$00
     db $00
 
 ; task 9 runs this instead of the stock main loop
@@ -207,8 +208,6 @@ endif
     bpl -
     lda #$00
     sta.l !PICKB
-    lda #$03                        ; the character selection music
-    jsl !MUSIC_TRACK
     stz $1038
     lda #$04
     sta $1031
@@ -267,8 +266,6 @@ endif
     lda #$01
     sta.l !on
     jsl pick_apply
-    lda #$02                        ; the save files' music
-    jsl !MUSIC_TRACK
     plb
     rtl
 .cancel:
@@ -549,8 +546,7 @@ fadein:
 np_tick:
     lda !st
     bne .loaded
-    lda #$02                        ; SB5's setup: only the background shows
-    sta.l $7E030F
+    jsr bg_only                     ; SB5's setup: only the background shows
     lda.l $7E0CE0                   ; task 9 at the stock main loop?
     cmp #$C6
     bne +
@@ -568,11 +564,27 @@ np_tick:
 .loaded:
     cmp #$01
     bne +
-    lda #$02
-    sta.l $7E030F
+    jsr bg_only
     rts
-+   lda #$13                        ; BG1, BG2, sprites
++   cmp #$04
+    beq .drawn
+    lda !ready                      ; the picture comes whole: the first pose of the row and
+    bne ++                          ; the colors are there
+    lda !shown
+    cmp #$FF
+    beq +
+    lda.l !palpend
+    cmp #$01
+    beq +
+    lda #$01
+    sta !ready
+++  lda #$13                        ; BG1, BG2, sprites; the frame's inside darkened
     sta.l $7E030F
+    lda #$C2
+    sta.l $7E0314
+    bra .drawn
++   jsr bg_only
+.drawn:
     lda !st
     cmp #$02
     bne +
@@ -599,26 +611,27 @@ np_tick:
     lda !st
     cmp #$03
     bne +
+    ldx #$00                        ; every player's animation to the end of its last pose
+-   lda !stop,x
+    beq +
+    inx
+    txa
+    cmp.l $7E0000|!count
+    bcc -
     dec !wait
     bne +
-    lda #$05
-    sta !st
-+   lda !st
-    cmp #$05                        ; fade-out: the stock end and the file script
-    bne +                           ; load graphics with the screen still on
-    lda.l $7E0300                   ; INIDISP shadow, 1 step per tick (~30 frames)
-    and #$0F
-    cmp #$02
-    bcc .dark
-    dec a
-    sta.l $7E0300
-    bra +
-.dark:
-    lda #$80                        ; forced blank until the next screen fades in
-    sta.l $7E0300
-    lda #$04
+    jsr bg_only                     ; the picture goes, the background (the save files' too) stays lit until
+    lda #$04                        ; the NORMAL MODE window opens
     sta !st
 +   jsr palflush
+    rts
+
+; only the background, not darkened (SB5's windows set $0314 = $C2 again)
+bg_only:
+    lda #$02
+    sta.l $7E030F
+    lda #$00
+    sta.l $7E0314
     rts
 
 ; the screen comes in once the picker is ready (it opens dark: forced blank

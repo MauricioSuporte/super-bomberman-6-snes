@@ -34,10 +34,9 @@
 ;
 ; Tracks: 0 = the title intro's sounds (the last chunk is silence and
 ; repeats until the music replaces it), 1 = the title music, 2 = the save
-; file music of the Normal Game, 3 = its character selection music. The
+; file music of the Normal Game (its character selection plays it too). The
 ; menu's sample set request (group 4, id SAVE_SET) in mode SAVE_MODE ($1031)
-; starts track 3 when the character selection comes first ([PICKREQ] = 1),
-; else track 2; the picker switches between them with music_track. While a
+; starts track 2. While a
 ; menu streams (modes 2-4), the next menu's track follows in place (switch:
 ; driver command 31 empties the ring, the driver and its SFX go on, no
 ; upload): the menus' stop request ($10 $01) and their own sets (01 title,
@@ -51,8 +50,8 @@
 ; track's rate + prefill, JMP entry over the loader's RET; then the entry
 ; address), ENTRY (ARAM entry), L_SAMPLES / L_NEW / L_ORIG (upload lists:
 ; SFX samples, SB6 and SB5 SFX definitions), SFX_SAFE, NSONGS, SONG_TABLE,
-; RTL_C0, SEGS (file), SEG_PRE / SEG_TITLE / SEG_SAVE / SEG_CHAR (offsets of
-; each track's first segment), L_CHAR, SAVE_SET, SAVE_MODE, PICKREQ,
+; RTL_C0, SEGS (file), SEG_PRE / SEG_TITLE / SEG_SAVE (offsets of
+; each track's first segment), SAVE_SET, SAVE_MODE,
 ; SFX_SLOTS (file).
 
 asar 1.90
@@ -68,9 +67,9 @@ org !CODE
 !sfxtog = $000107       ; bit 6 toggles so repeated SFX commands differ
 !sfxok  = $000108       ; 1 = the SB6 menu SFX samples are in ARAM
 !sfxnew = $000109       ; 1 = Hudson's SFX 1/3/4 are the SB6 definitions
-!track  = $00010A       ; track streaming (0 intro, 1 title, 2 save menu, 3 character selection)
+!track  = $00010A       ; track streaming (0 intro, 1 title, 2 save menu)
 !seg    = $00010B       ; word: offset in segs of the segment being sent
-!pend   = $00010D       ; track (2 / 3) to start on the next main-loop pass, 0 = none
+!pend   = $00010D       ; track (2) to start on the next main-loop pass, 0 = none
 !sfxend = $00019A       ; NMI frame count when the driver's last SFX ends
 !sfxon  = $00019B       ; 1 = that SFX may still play (release waits for it)
 !NMI_FRAMES = $000068   ; incremented by the NMI handler ($C0:F431)
@@ -190,12 +189,7 @@ endif
     bne .hudson
     lda.l $7E631A
     bne .hudson
-    lda.l !PICKREQ
-    cmp #$01
     lda #$02
-    bcc +
-    inc a
-+
 .switch:
     jsr switch
     lda #$00
@@ -215,12 +209,8 @@ endif
     bne +
     lda.l $7E631A           ; back to the world map (zone done, pause menu): the menu
     bne +                   ; goes straight to the map, no save music
-    lda.l !PICKREQ          ; Normal Game menu: once the set is in, the character
-    cmp #$01                ; selection's music when it comes first, else the
-    lda #$02                ; save music
-    bcc ++
-    inc a
-++  sta.l !pend
+    lda #$02                ; Normal Game menu: the save music once the set is in
+    sta.l !pend
 +   lda.l !active
     beq .original
     jsr release
@@ -430,26 +420,6 @@ loop_hook:
     jml $C00B31
 +   jml $C00B35
 
-; JSL (from asm/picker.asm), A = track 2 (save files) / 3 (character
-; selection): another track plays -> back to Hudson's driver; the track
-; starts on the next main-loop pass (the screen is dark meanwhile).
-music_track:
-    php
-    sep #$20
-    pha
-    lda.l !active
-    bne +
-    pla
-    sta.l !pend
-    plp
-    rtl
-+   pla
-    jsr switch
-    lda #$00
-    sta.l !pend
-    plp
-    rtl
-
 ; A = track, the driver running: it goes on (an SFX it plays too), its ring
 ; is emptied and the track's segments follow (every track has the driver's
 ; rate; command 31 carries the track's volumes). Same track: nothing.
@@ -524,15 +494,10 @@ start_stream:
     lda $01,s
     cmp #$02
     beq .save
-    cmp #$03
-    beq .char
     %sendlist(!L_STREAM)
     bra .sent
 .save:
     %sendlist(!L_SAVE)
-    bra .sent
-.char:
-    %sendlist(!L_CHAR)
 .sent:
     %c0call($C00F35)        ; end of upload: the loader "returns" into the driver
     lda $4B                 ; the session's last kick
@@ -1190,15 +1155,13 @@ feed:
 segs:
     incbin "!SEGS"
 seg_start:
-    dw !SEG_PRE, !SEG_TITLE, !SEG_SAVE, !SEG_CHAR
+    dw !SEG_PRE, !SEG_TITLE, !SEG_SAVE
 
 assert pc() <= !CODE_END, "title music code overflows its allocation"
 
 print "SYM sound_hook ", hex(sound_hook)
 print "SYM loop_hook ", hex(loop_hook)
 print "SYM pre_start ", hex(pre_start)
-print "SYM music_track ", hex(music_track)
-print "SYM segs ", hex(segs)
 print "SYM set_hook ", hex(set_hook)
 print "SYM song_hook ", hex(song_hook)
 print "SYM sb1m_song ", hex(sb1m_song)
