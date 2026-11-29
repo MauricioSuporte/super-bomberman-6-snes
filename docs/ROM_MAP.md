@@ -1494,8 +1494,16 @@ script accumulator (`61` = add).
   ZONE1 map's music request Hudson's loader gets a stub at `$1100` (FLG
   `$E0`, `$F1` = `$B0`, `JMP $FFC0`) and `JMP $1100` over its `RET` at
   `$1041`; the IPL ROM gets a loader at `$0200` that takes 3 bytes per
-  handshake (~1 s for the 39 KB, limited by the SPC loop) and jumps to
-  `$0812`; then `$87`. The next non-SFX request sends `$37` and calls
+  handshake (limited by the SPC loop) into the segments of its table and
+  jumps to `$0812`; then `$87`. Only what the map plays is uploaded
+  (`world_map.py` `DRIVERS` keep, 23 KB): `$0800-$231F` (driver, tables),
+  samples 2, 4, 7 (song) and 6 (SFX 0) read from the World 1 songs'
+  copies, SFX data `$89F0-$8B0F`, `$9D00-$A1BB` (map song `$9DDE-$9EE3`,
+  maps), `$A200` on (SB6's accept instrument, directory, recording read
+  from the accept player's). Samples 0, 1, 3, 5 and the other songs
+  (`$8B10-$9CFF`) are not uploaded: in 120 s of the song + both SFX the
+  SPC700 reads none of them (`tools/mesen/qa.lua` `aramuse`); only silent
+  voices' BRR fetches pass there. The next non-SFX request sends `$37` and calls
   `$C0:0CCF` (SB5's own power-on sound init: sets `$58`, `$56`, `$03CD` /
   `$03CE` = `$FF`); the in-game SFX state `$0188-$018C` is cleared.
   Checked in Mesen: the key-on sequence and timing equal SB1's; stage
@@ -1655,11 +1663,17 @@ script accumulator (`61` = add).
   command 6 = FLG `$E0`, `JMP $FFC0`; SB2 turns the IPL ROM off (`$F1` =
   `$33`), so the hack uploads a copy of the IPL ROM to RAM `$FFC0` (with the
   `$FF00-$FF38` PCALL routines). Image: ARAM `$0800-$E6DF` taken on the map
-  (`tools/extract_world_map.py zone2`, `tools/mesen/sb2_world_map.lua`).
+  (`tools/extract_world_map.py zone2`, `tools/mesen/sb2_world_map.lua`);
+  uploaded (32 KB): `$0800-$3DFF` (driver, map song `$32C0-$3DA9`),
+  directory `$5800-$59FF`, samples 2-13 `$640E-$A9BB`, `$BC80-$BCAF`,
+  sample `$13` (SFX `$52`); samples 0, 1, `$0E-$12` and `$3E00-$57FF` are
+  not read in 120 s of the song + SFX `$51` / `$52`.
 * Hack: `asm/title_music.asm` `fd_*` handles both foreign drivers through a
-  table per driver (`world_map.sound`): upload list, image parts, ready
-  values, song, echo, SFX. A zone change switches drivers in `map_music`
-  (SB1 <-> SB2 directly through the IPL ROM, ~1-1.5 s; back to Hudson's via
+  table per driver (`world_map.sound`, 12 bytes): upload list, part list
+  (ROM address, triples; the loader's segment table has the same ARAM
+  parts), ready values, song, echo, SFX. QA: `qa_check.py wmap`
+  (`wmap_music`: each zone's driver, its song's samples, the move SFX). A zone change switches drivers in `map_music`
+  (SB1 <-> SB2 directly through the IPL ROM, ~0.6-0.9 s; back to Hudson's via
   `$C0:0CCF` and SB5's map song request). Accept (SFX 4, a stage is
   chosen): on ZONE1 SB1's own SFX 1, which the build makes play SB6's
   recording (below), so the map song goes on; on ZONE2 it uploads "driver 3" (`ACCEPT` in `world_map.sound`, ~4 KB,

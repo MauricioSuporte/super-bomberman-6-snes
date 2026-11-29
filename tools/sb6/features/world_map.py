@@ -19,7 +19,7 @@ The hack:
   ($0190), CGADSUB shadow $0314 (SB5 subtracts half of BG2: the dark lava;
   off on ZONE1/ZONE2) and BG2 V scroll $0321, then the map music
   (asm/title_music.asm map_music: SB1's driver on ZONE1, SB2's on ZONE2,
-  SB5's own map song elsewhere; switching drivers takes ~1-1.5 s of the dark
+  SB5's own map song elsewhere; switching drivers takes ~0.6-0.9 s of the dark
   screen);
 * the first line of zones 1 and 2 calls a script that loads graphics set 1
   (null in the cartridge's three set tables): archives = BG1/BG2 tiles
@@ -40,8 +40,9 @@ Music: tools/extract_world_map.py made assets/sound/sb1_world_map.bin (SB1's
 sound RAM $0800-$A1BB as SB1 uploads it at boot; song $87 on port 0) and
 sb2_world_map.bin + _ff00.bin (SB2's $0800-$E6DF and $FF00-$FF38 while its map
 song plays; song $02). sound() builds, per driver, an IPL upload list (a small
-loader at $0200, plus extra blocks) and the image cut in parts for the loader
-(3 bytes per handshake), and a table for asm/title_music.asm.
+loader at $0200 with a segment table, plus extra blocks) and the parts of the
+image the map plays (DRIVERS keep: 3 bytes per handshake, SB1's samples read
+from the World 1 songs' copies), and a table for asm/title_music.asm.
 """
 import json
 import os
@@ -102,18 +103,30 @@ ZONE_TABLE = {0: (1, 1, 0x00), 1: (3, 2, 0x00)}
 IPL_ROM = bytes.fromhex("CD EF BD E8 00 C6 1D D0 FC 8F AA F4 8F BB F5 78 CC F4 D0 FB 2F 19 EB F4 D0 FC 7E F4 D0 0B"
                         "E4 F5 CB F4 D7 00 FC D0 F3 AB 01 10 EF 7E F4 10 EB BA F6 DA 00 BA F4 C4 F4 DD 5D D0 DB 1F"
                         "00 00 C0 FF")
+# keep: the ARAM ranges uploaded (the rest of the image is other songs, SFX and samples the map never plays),
+# measured in Mesen with tools/mesen/qa.lua aramuse (every SPC700 / S-DSP read from the driver's cold start on,
+# 30 s of the map song + SFX move / accept; S-DSP reads of silent voices left out; then 120 s watching only
+# what is left out: nothing but silent voices' BRR fetches): SB1 = driver code and
+# tables $0800-$231F, samples 2, 4 (song), 6 (move), 7 (song), SFX data, the map song (read $9DDE-$9EE3),
+# song / instrument / sample maps, SB6's instrument 6 + directory + accept recording ($A200 on); SB2 = driver
+# code and the map song ($32C0-$3DA9), directory $5800, samples 2-13 ($640E-$A9BB), data read at $BC8E,
+# sample $13 (SFX $52). dir / samples: the sample directory and its entries (pieces are cut at their
+# samples, found in the ROM whole).
 DRIVERS = [
     dict(name="SB1", image="sb1_world_map.bin", extra=(), entry=0x0812, ready=(0x68, 0x09), song=0x87,
-         echo=0x00, sfx=(0x00, 0x01)),
+         echo=0x00, sfx=(0x00, 0x01), dir=0xA300, samples=9,
+         keep=[(0x0800, 0x2320), (0x58E2, 0x5BB2), (0x6096, 0x68AC), (0x6BC4, 0x89F0), (0x89F0, 0x8B10),
+               (0x9D00, 0xA1BC), (0xA200, 0x10000)]),
     dict(name="SB2", image="sb2_world_map.bin", extra=((0xFF00, "sb2_world_map_ff00.bin"), (0xFFC0, IPL_ROM)), entry=0x0800,
-         ready=(0xAA, 0xAA), song=0x02, echo=0x80, sfx=(0x51, 0x52)),
+         ready=(0xAA, 0xAA), song=0x02, echo=0x80, sfx=(0x51, 0x52), dir=0x5800, samples=0x14,
+         keep=[(0x0800, 0x3E00), (0x5800, 0x5A00), (0x640E, 0xA9BC), (0xBC80, 0xBCB0), (0xE42A, 0xE460)]),
 ]
 # driver 3: SB6's menu accept recording when a stage is chosen on ZONE2 (asm/title_music.asm
 # fd_sound .accept): one S-DSP voice, then back to the IPL ROM, whose $AA on port 0 is the "echo"
 ACCEPT = dict(name="accept SFX", extra=(), entry=0x0800, ready=(0x53, 0x36), song=0x00, echo=0xAA, sfx=(0, 0))
 ACCEPT_DIR = 0x0900       # S-DSP sample directory page; the sample follows its one entry
 ACCEPT_MVOL, ACCEPT_VOL = 0x60, 0x7F   # as the stream driver plays the menu SFX
-DRV_ENTRY = 24            # bytes per driver in the table (asm/title_music.asm)
+DRV_ENTRY = 12            # bytes per driver in the table (asm/title_music.asm)
 
 
 # SB5's own ZONE1 / ZONE2 data, unused since apply() replaces both zones: set 3 archives $0F / $10 (island
@@ -210,31 +223,136 @@ def _list(blocks, tail=b""):
     return b"".join(struct.pack("<HH", len(d), a) + d for a, d in blocks) + b"\x00\x00" + tail
 
 
-def _loader(dest, n, entry):
-    """$0200: n triples on ports 1-3 to dest (sequence on port 0 from 0, echoed); one more
-    handshake, then port 0 = 0, ports 2/3 out = 0, JMP entry (the driver starts with ports 0-3 = 0)."""
-    code = bytes([0xCD, 0x00,                          # MOV X,#0       sequence
-                  0x8F, dest & 0xFF, 0x00,              # MOV $00,#lo    destination
-                  0x8F, dest >> 8, 0x01,                # MOV $01,#hi
-                  0x8F, n & 0xFF, 0x02,                 # MOV $02,#lo    triples
-                  0x8F, n >> 8, 0x03,                   # MOV $03,#hi
-                  0x8D, 0x00,                           # MOV Y,#0
-                  0x3E, 0xF4, 0xD0, 0xFC]               # $0210: CMP X,$F4 / BNE
-                 + [0xE4, 0xF5, 0xD7, 0x00, 0xFC, 0xD0, 0x02, 0xAB, 0x01]   # MOV A,$F5 / MOV [$00]+Y,A / INC Y / BNE / INC $01
-                 + [0xE4, 0xF6, 0xD7, 0x00, 0xFC, 0xD0, 0x02, 0xAB, 0x01]
-                 + [0xE4, 0xF7, 0xD7, 0x00, 0xFC, 0xD0, 0x02, 0xAB, 0x01]
-                 + [0xD8, 0xF4, 0x3D, 0x1A, 0x02, 0xD0, 0xDA,   # MOV $F4,X / INC X / DECW $02 / BNE $0210
-                    0x3E, 0xF4, 0xD0, 0xFC,                     # $0236: CMP X,$F4 / BNE   (final kick)
-                    0xD8, 0xF4,                                 # MOV $F4,X
-                    0xE4, 0xF4, 0xD0, 0xFC,                     # $023C: MOV A,$F4 / BNE   (port 0 = 0)
-                    0x8F, 0x00, 0xF6, 0x8F, 0x00, 0xF7,         # MOV $F6,#0 / MOV $F7,#0
-                    0x5F, entry & 0xFF, entry >> 8])            # JMP entry
-    assert code[0x34] == 0xD0 and code[0x36] == 0x3E and code[0x3C] == 0xE4 and len(code) == 0x49
-    return code
+def _loader(segments, entry):
+    """$0200: for each (ARAM address, triples) of segments, its triples on ports 1-3 (sequence on port 0
+    from 0, echoed, running on across segments); one more handshake, then port 0 = 0, ports 2/3 out = 0,
+    JMP entry (the driver starts with ports 0-3 = 0). The segment table follows the code."""
+    code, fix = bytearray(), {}
+
+    def emit(*b):
+        code.extend(b)
+
+    def branch(op, label):            # op + relative byte, filled below
+        emit(op, 0)
+        fix[len(code) - 1] = label
+
+    labels = {}
+    emit(0xCD, 0x00)                                  # MOV X,#0       sequence
+    emit(0x8F, 0x00, 0x04, 0x8F, 0x00, 0x05)          # MOV $04/$05,#table (patched below)
+    labels["seg"] = len(code)
+    emit(0x8D, 0x00)                                  # MOV Y,#0
+    for dp in range(4):                               # $00/$01 destination, $02/$03 triples
+        emit(0xF7, 0x04, 0xC4, dp)                    # MOV A,[$04]+Y / MOV dp,A
+        if dp < 3:
+            emit(0xFC)                                # INC Y
+    emit(0xE4, 0x04, 0x60, 0x88, 0x04, 0xC4, 0x04,    # $04/$05 += 4
+         0xE4, 0x05, 0x88, 0x00, 0xC4, 0x05)
+    emit(0xBA, 0x02)                                  # MOVW YA,$02
+    branch(0xF0, "done")                              # BEQ done       (triples 0: end of the table)
+    emit(0x8D, 0x00)                                  # MOV Y,#0
+    labels["loop"] = len(code)
+    emit(0x3E, 0xF4, 0xD0, 0xFC)                      # CMP X,$F4 / BNE
+    for port in (0xF5, 0xF6, 0xF7):                   # MOV A,port / MOV [$00]+Y,A / INC Y / BNE / INC $01
+        emit(0xE4, port, 0xD7, 0x00, 0xFC, 0xD0, 0x02, 0xAB, 0x01)
+    emit(0xD8, 0xF4, 0x3D, 0x1A, 0x02)                # MOV $F4,X / INC X / DECW $02
+    branch(0xD0, "loop")                              # BNE loop
+    branch(0x2F, "seg")                               # BRA seg
+    labels["done"] = len(code)
+    emit(0x3E, 0xF4, 0xD0, 0xFC,                      # CMP X,$F4 / BNE   (final kick)
+         0xD8, 0xF4,                                  # MOV $F4,X
+         0xE4, 0xF4, 0xD0, 0xFC,                      # MOV A,$F4 / BNE   (port 0 = 0)
+         0x8F, 0x00, 0xF6, 0x8F, 0x00, 0xF7,          # MOV $F6,#0 / MOV $F7,#0
+         0x5F, entry & 0xFF, entry >> 8)              # JMP entry
+    for at, label in fix.items():
+        rel = labels[label] - (at + 1)
+        if not -128 <= rel < 128:
+            raise BuildError("world map: loader branch out of range")
+        code[at] = rel & 0xFF
+    table = LOADER_AT + len(code)
+    code[3], code[6] = table & 0xFF, table >> 8
+    code += b"".join(struct.pack("<HH", a, n) for a, n in segments) + bytes(4)
+    if LOADER_AT + len(code) > 0x0400:
+        raise BuildError("world map: loader + segment table too long")
+    return bytes(code)
+
+
+MIN_SHARED = 64          # shortest piece of a sound RAM image taken from data already in the ROM
+_shared = []             # (ROM address, bytes) the drivers' parts read from other features' data (check_shared)
+
+
+def _pieces(image, keep, dir_at, samples):
+    """The kept ARAM ranges of a sound RAM image ($0800 on), cut at every sample start / end of the
+    directory at dir_at (its first `samples` entries: so that a sample stored elsewhere in the ROM is found
+    whole)."""
+    end = 0x0800 + len(image)
+    cuts = set()
+    for i in range(samples):
+        s = struct.unpack_from("<H", image, dir_at - 0x0800 + 4 * i)[0]
+        if not 0x0800 <= s < end:
+            continue
+        e = s
+        while e + 9 <= end and not image[e - 0x0800] & 1:
+            e += 9
+        cuts |= {s, min(e + 9, end)}
+    out = []
+    for a, b in keep:
+        b = min(b, end)
+        for c in sorted(x for x in cuts if a < x < b) + [b]:
+            out.append((a, c))
+            a = c
+    return out
+
+
+def _find_shared(rb, blob):
+    """ROM address of blob inside data allocated so far (another feature's), or None."""
+    if len(blob) < MIN_SHARED:
+        return None
+    for addr, size, _, label in rb.allocs:
+        o = off(addr)
+        i = bytes(rb.d[o:o + size]).find(blob)
+        if i >= 0:
+            return addr + i
+    return None
+
+
+def _segments(rb, drv, image, regs):
+    """[(ROM address, ARAM address, triples)] uploading drv's KEEP ranges of image: pieces already in the
+    ROM (SB1's samples in the World 1 songs, the accept recording) are read from there, the rest is
+    allocated in regs. A segment's last triple may carry up to 2 bytes past its end: the segments go in
+    ARAM order, so the next one writes over them (or they land in a part nothing reads)."""
+    pieces = []                                   # [aram, aram end, ROM address or None]
+    for a, b in _pieces(image, drv["keep"], drv["dir"], drv["samples"]):
+        at = _find_shared(rb, image[a - 0x0800:b - 0x0800])
+        if pieces and pieces[-1][1] == a and (at is None) == (pieces[-1][2] is None) and (
+                at is None or pieces[-1][2] + (a - pieces[-1][0]) == at):
+            pieces[-1][1] = b
+        else:
+            pieces.append([a, b, at])
+    segs, own, shared = [], 0, 0
+    for a, b, at in pieces:
+        n = (b - a + 2) // 3
+        if at is None:
+            data = image[a - 0x0800:a - 0x0800 + 3 * n].ljust(3 * n, b"\x00")
+            at = rb.alloc(regs, data, f"map music: {drv['name']} sound RAM ${a:04X}-${b - 1:04X}")
+            own += len(data)
+        else:
+            _shared.append((at, image[a - 0x0800:b - 0x0800]))
+            shared += b - a
+        segs.append((at, a, n))
+    return segs, own, shared
+
+
+def check_shared(rb):
+    """At the end of the build: the data the map drivers' parts read from other features is unchanged."""
+    for at, blob in _shared:
+        o = off(at)
+        if bytes(rb.d[o:o + len(blob)]) != blob:
+            raise BuildError(f"world map music: the shared data at ${at:06X} changed after world_map.sound")
 
 
 def sound(rb, snd_dir, regions, cache_dir):
-    """Driver table + upload data for asm/title_music.asm. regions: one list of regions per driver."""
+    """Driver table + upload data for asm/title_music.asm. regions: one list of regions per driver.
+    Runs after sb1_music.apply (SB1's samples are found in its songs' data)."""
     stub = bytes([0x8F, 0x6C, 0xF2,      # MOV $F2,#$6C
                   0x8F, 0xE0, 0xF3,      # MOV $F3,#$E0: FLG soft reset, mute, no echo writes
                   0x8F, 0xB0, 0xF1,      # MOV $F1,#$B0: IPL ROM on, input ports cleared
@@ -242,48 +360,34 @@ def sound(rb, snd_dir, regions, cache_dir):
     l_stub = _list([(STUB_AT, stub), (0x1041, bytes([0x5F, STUB_AT & 0xFF, STUB_AT >> 8]))],
                    struct.pack("<H", STUB_AT))
     stub_at = rb.alloc("bulk", l_stub, "map music: upload list = IPL stub at $1100 + JMP over Hudson's loader RET")
-    table = bytearray()
-    info = []
-    for drv, regs in zip(DRIVERS + [ACCEPT], regions):
+    entries, info = {}, {}
+    drivers = list(zip(DRIVERS + [ACCEPT], regions))
+    for drv, regs in drivers[-1:] + drivers[:-1]:     # the accept recording first: SB1's list reads it there
         image = (open(os.path.join(snd_dir, drv["image"]), "rb").read() if "image" in drv
                  else _accept_image(snd_dir, cache_dir))
         if drv["name"] == "SB1":
             image = _sb1_accept(image, snd_dir, cache_dir)
-        size = len(image)
-        image += bytes(-len(image) % 3)
-        n = len(image) // 3
-        blocks = [(LOADER_AT, _loader(0x0800, n, drv["entry"]))]
+        drv = dict(drv, keep=drv.get("keep", [(0x0800, 0x10000)]), dir=drv.get("dir", ACCEPT_DIR),
+                   samples=drv.get("samples", 1))
+        segs, own, shared = _segments(rb, drv, image, regs)
+        blocks = [(LOADER_AT, _loader([(a, n) for _, a, n in segs], drv["entry"]))]
         blocks += [(a, f if isinstance(f, bytes) else open(os.path.join(snd_dir, f), "rb").read())
                    for a, f in drv["extra"]]
         load = rb.alloc("bulk", _list(blocks, struct.pack("<H", LOADER_AT)),
                         f"map music: {drv['name']} upload list = loader at $0200"
                         + "".join(f" + ${a:04X}" for a, _ in drv["extra"]))
-        parts = []
-        done = 0
-        for r in regs:
-            k = min(n - done, rb.regions[r].free() // 3)
-            if k <= 0:
-                continue
-            a = rb.alloc(r, image[3 * done:3 * (done + k)],
-                         f"map music: {drv['name']} sound RAM ${0x0800 + 3 * done:04X}-${0x0800 + 3 * (done + k) - 1:04X}")
-            parts.append((a, k))
-            done += k
-            if done == n:
-                break
-        if done != n or len(parts) > 3:
-            raise BuildError(f"world map: {drv['name']}'s sound RAM image does not fit in {regs}")
-        parts += [(0, 0)] * (3 - len(parts))
-        e = load.to_bytes(3, "little")
-        for a, k in parts:
-            e += a.to_bytes(3, "little") + struct.pack("<H", k)
+        parts = b"".join(struct.pack("<HBH", at & 0xFFFF, at >> 16, n) for at, _, n in segs) + bytes(5)
+        p_at = rb.alloc("bulk", parts, f"map music: {drv['name']} parts (ROM address, triples)")
+        e = load.to_bytes(3, "little") + p_at.to_bytes(3, "little")
         e += bytes([drv["ready"][0], drv["ready"][1], drv["song"], drv["echo"], drv["sfx"][0], drv["sfx"][1]])
         assert len(e) == DRV_ENTRY
-        table += e
-        info.append((drv["name"], size, len([p for p in parts if p[1]])))
-    t = rb.alloc("bulk", bytes(table), "map music: driver table (asm/title_music.asm fd_table)")
+        entries[drv["name"]] = e
+        info[drv["name"]] = (drv["name"], len(image), sum(3 * n for *_, n in segs), own, shared, len(segs))
+    names = [d["name"] for d, _ in drivers]
+    t = rb.alloc("bulk", b"".join(entries[n] for n in names), "map music: driver table (asm/title_music.asm fd_table)")
     defs = {"FD": "1", "FD_TABLE": f"${t:06X}", "FD_STUB": f"${stub_at:06X}", "MAP_REQ": f"${MAP_REQ:02X}"}
 
-    return {"defs": defs, "drivers": info}
+    return {"defs": defs, "drivers": [info[n] for n in names]}
 
 
 def _dist(c, d):

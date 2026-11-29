@@ -90,12 +90,13 @@ def main():
     print(f"game SFX: R = {gsfx['r_bytes']} bytes of ARAM $5900 (SB1 death {gsfx['death']}, enemy {gsfx['enemy']}); "
           f"cornered {gsfx['corner_seconds']:.2f} s at {gsfx['corner_rate']:.0f} Hz = {gsfx['a']} + {gsfx['b']} bytes "
           f"(B at ${gsfx['b1']:04X} / ${gsfx['b2']:04X}), cut short in songs {gsfx['short']}")
-    # world map music: SB1's / SB2's own drivers and songs (switched by title_music's sound hook)
-    maps = world_map.sound(rb, os.path.join(ROOT, "assets", "sound"), [["sb1_f3", "sb1_f4"], ["stream_ef"],
-                                                                         ["wmap_f5"]], os.path.join(args.out, "cache"))
     # World 1's 1-1: SB1's music as a Hudson song (uploaded by title_music's sound hook)
     sb1m_defs, sb1m = sb1_music.apply(rb, os.path.join(ROOT, "assets", "sound"), gsfx["b1"], gsfx["portal_table"],
                                        gsfx["voice_table"], gsfx["corner_table"])
+    # world map music: SB1's / SB2's own drivers and songs (switched by title_music's sound hook); after
+    # sb1_music: SB1's map samples are read from its songs' copies
+    maps = world_map.sound(rb, os.path.join(ROOT, "assets", "sound"), [["sb1_f3", "sb1_f4"], ["stream_ef"],
+                                                                         ["wmap_f5"]], os.path.join(args.out, "cache"))
     maps["defs"].update(sb1m_defs, SB1M_SONG=gsfx["sb1m_song"])
     for m in sb1m:
         print(f"stage ${m['stage']:02X} music (SB1 {m['name']}, Hudson song): {m['notes']} notes, sequence "
@@ -105,7 +106,8 @@ def main():
               + (f" (SB1 samples for SB5's {m['aliased']})" if m['aliased'] else "")
               + f"; {m['aram_left']} bytes of ARAM left; list {m['list']} bytes")
     sb1_music.free_old(rb)           # SB5's ZONE1 stage music samples (song 5's own; the SB1 lists replace it)
-    print("world map music: " + ", ".join(f"{n}'s sound RAM ({b} bytes, {p} parts)" for n, b, p in maps["drivers"]))
+    print("world map music: " + ", ".join(f"{n}'s sound RAM ({b} bytes: {u} uploaded in {p} parts, {o} stored, "
+                                          f"{sh} read from other data)" for n, b, u, o, sh, p in maps["drivers"]))
     # the music first: the title intro starts its pan sound through the stream code
     music = title_music.apply(rb, os.path.join(ROOT, "assets", "title", "title_music.wav"),
                               os.path.join(ROOT, "assets", "sound"), os.path.join(args.out, "cache"), gsfx["syms"],
@@ -258,6 +260,7 @@ def main():
                                                 for r, n, sh, lw in vo["rings"]))
 
     rb.set_title("SUPER BOMBERMAN 6")
+    world_map.check_shared(rb)                  # the map drivers' parts read from other data
     rb.fix_checksum()
     os.makedirs(args.out, exist_ok=True)
     out_rom = os.path.join(args.out, "Super Bomberman 6.sfc")

@@ -40,7 +40,8 @@ Suites (tools/qa/suites.py has the scenarios and the ids they look for):
            (all 9 characters over World 1) and every seat given items; every stage, on foot and on Louies: the
            seats walk into the top row (two under the lives tab) and pass under the HUD (no sprite pixel in it)
   wmap     every stage with a pause: RETURN TO WORLD MAP -> YES, the map's 7 stage markers drawn from the
-           marker sheet (SB5 loaded it with the stage's last sprite width: 1-3 showed stage tiles)
+           marker sheet (SB5 loaded it with the stage's last sprite width: 1-3 showed stage tiles); the map
+           music: ZONE1 on SB1's driver (its song's samples, the move SFX), ZONE2 (R) on SB2's
   portal   World 1's exit portal (1-1 to 1-5): none while the middle cell holds a soft block, then SB1's portal
            there once every enemy is dead: appears (off / blank 3 frames x5, off 30), blinks on 3 / off 3, SB5's
            portal sound once, the cell becomes a portal, a player on it leads to the next stage; 1-1's clock still
@@ -131,6 +132,7 @@ def _jobs():
     out["chameleons"] = [(fx, S.cham_scenarios(), S.cham_eval(fx)) for fx in S.CHAM_FX]
     out["wmap"] = [(S.stage_fx(st), S.wmap_scenarios(st), S.wmap_eval(st), f"s{st:02X}_4p_wmap")
                    for st in S.PAUSE_STAGES]
+    out["wmap"].append((S.stage_fx(0x0D), S.wmap_music_scenarios(), S.wmap_music_eval, "s0D_wmap_music"))
     out["portal"] = [(S.portal_fx(st), S.portal_scenarios(st), S.portal_eval(st), f"s{st:02X}_portal")
                      for st in S.PORTAL_NEXT]
     out["portal"].append((S.portal_fx(0x0D), S.clock_carry_scenarios(), S.clock_carry_eval, "s0D_clock_carry"))

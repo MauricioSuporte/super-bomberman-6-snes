@@ -677,9 +677,9 @@ if !FD
 ; drivers itself. Starting a driver: when Hudson's runs, its loader gets a
 ; stub at $1100 (mute, IPL ROM on, JMP $FFC0) and a JMP to it over the
 ; loader's final RET; the IPL ROM gets the driver's list (a loader at $0200,
-; extra blocks) and the loader takes the sound RAM image from $0800, 3 bytes
-; per handshake (SB1 39 KB ~1 s, SB2 57 KB ~1.5 s), then jumps to the
-; driver's cold start; then its song command. Leaving: SB1 port 0 $37, SB2
+; extra blocks, a segment table) and the loader takes the parts of the sound
+; RAM image the map plays, 3 bytes per handshake (SB1 23 KB ~0.6 s, SB2 32 KB
+; ~0.9 s), then jumps to the driver's cold start; then its song command. Leaving: SB1 port 0 $37, SB2
 ; port 1 command 6 make them jump back to the IPL ROM; then either the next
 ; driver or Hudson's ($C0:0CCF, SB5's own sound init at power-on: sets $58
 ; and $56). While a foreign driver runs, SB5's menu SFX 1 (move) and 4
@@ -687,16 +687,16 @@ if !FD
 ; commands (group $10) are dropped, and any other request first brings
 ; Hudson's driver back, then runs normally.
 ;
-; fd_table, per driver (24 bytes): upload list (3), 3 x (image part (3),
-; triples (2)), ready values of ports 2 / 3, song command, echo xor of port 0,
-; SFX move / accept.
+; fd_table, per driver (12 bytes): upload list (3), part list (3: entries
+; ROM address (3), triples (2), ending with triples 0), ready values of ports
+; 2 / 3, song command, echo xor of port 0, SFX move / accept.
 !fdon   = $00018D           ; foreign driver running (0 = Hudson's)
 !fdreq  = $00018E           ; the map's driver (set by map_music)
 !fdcmd  = $00018F           ; last command on port 0
 !fdp1   = $000191           ; last command on port 1
 !fdtmp  = $000192           ; scratch
 !mapon  = $000193           ; 1 = the map music was requested (and plays)
-!fdpart = $000194           ; part counter
+!fdpart = $000194           ; a part's source bank
 !fdseq  = $000195           ; upload sequence
 
 ; In: [$07,s]/[$08,s] = id / group (sound_hook's frame, +2 for the JSR).
@@ -784,7 +784,7 @@ fd_sound:
     cmp #$04
     bne .eat
     inx
-+   lda.l fd_table+22,x     ; the driver's own SFX
++   lda.l fd_table+10,x     ; the driver's own SFX
     sta.l !fdtmp
     lda.l !fdon
     cmp #$01
@@ -823,7 +823,7 @@ fd_sound:
     sec
     rts
 
-; X = (A - 1) * 24: the driver's entry in fd_table. M 8-bit.
+; X = (A - 1) * 12: the driver's entry in fd_table. M 8-bit.
 fd_x:
     dec a
     sta.l !fdtmp
@@ -831,8 +831,7 @@ fd_x:
     clc
     adc.l !fdtmp            ; * 3
     asl a
-    asl a
-    asl a                   ; * 24
+    asl a                   ; * 12
     sta.l !fdtmp
     lda #$00
     xba
@@ -869,42 +868,46 @@ fd_upload:
     stz $03D1
     %c0call($C00F62)        ; loader at $0200 (+ extra blocks)
     %c0call($C00F35)        ; run it
-    lda #$03
-    sta.l !fdpart
     lda.l !fdreq
-    jsr fd_x                ; X = entry, then + 5 per part
+    jsr fd_x
+    lda.l fd_table+3,x      ; the part list (its own pointer: $48-$4A are free again)
+    sta $48
+    lda.l fd_table+4,x
+    sta $49
+    lda.l fd_table+5,x
+    sta $4A
     lda #$00
     sta.l !fdseq
+    rep #$10
+    ldy.w #$0000
 .part:
-    rep #$30
-    phx
-    lda.l fd_table+6,x      ; triples
-    tay
-    lda.l fd_table+3,x      ; source offset
-    pha
+    rep #$20
+    lda [$48],y             ; source offset
+    tax
+    iny
+    iny
     sep #$20
-    lda.l fd_table+5,x      ; source bank
-    plx
-    cpy.w #$0000
-    beq +
-    pha
+    lda [$48],y             ; source bank
+    sta.l !fdpart
+    iny
+    rep #$20
+    lda [$48],y             ; triples (0: the end)
+    beq .sent
+    iny
+    iny
+    phy
+    tay
+    sep #$20
     lda.l !fdseq
     xba
-    pla                     ; A = bank, B = sequence
+    lda.l !fdpart           ; A = bank, B = sequence
     jsr fd_send
     xba
     sta.l !fdseq
-+   rep #$20
-    pla                     ; table position
-    clc
-    adc.w #5
-    tax
-    sep #$20
-    lda.l !fdpart
-    dec a
-    sta.l !fdpart
-    bne .part
-    sep #$10
+    ply
+    bra .part
+.sent:
+    sep #$30
     lda #$00                ; final kick: ports 1-3 = 0, then port 0 = 0
     sta.l APUIO1
     sta.l APUIO2
@@ -918,19 +921,19 @@ fd_upload:
     lda.l !fdreq
     jsr fd_x
 -   lda.l APUIO2            ; ready: the driver's init writes these
-    cmp.l fd_table+18,x
+    cmp.l fd_table+6,x
     bne -
     lda.l APUIO3
-    cmp.l fd_table+19,x
+    cmp.l fd_table+7,x
     bne -
     lda #$00
     sta.l !fdp1
     sta.l !fdcmd
-    lda.l fd_table+20,x     ; the song (0: none)
+    lda.l fd_table+8,x      ; the song (0: none)
     beq +
     sta.l !fdcmd
     sta.l APUIO0
-    eor.l fd_table+21,x
+    eor.l fd_table+9,x
 -   cmp.l APUIO0            ; echoed when taken
     bne -
 +

@@ -286,6 +286,10 @@ end
 local OPS = {}
 function OPS.pad(st) pad(st[3], st[4]) end      -- (held every frame of [f, f+n), see run_steps)
 function OPS.poke(st) if st[3] >= 0x10000 then wm(0x7F0000 + (st[3] & 0xFFFF), st[4]) else wr(st[3], st[4]) end end
+function OPS.dspread(st)      -- dspread name: V line, the 128 S-DSP registers
+  W(string.format("V %d %s %s", k, st[3], hexs(0, 128, emu.memType.spcDspRegisters)))
+end
+function OPS.apu(st) emu.write(0x2140 + st[3], st[4], emu.memType.snesMemory) end   -- apu port value: CPU -> APU port 0-3
 function OPS.pokew(st) wr(st[3], st[4]) wr(st[3] + 1, st[4] >> 8) end
 function OPS.cell(st) wr(0x1052 + st[3], st[4]) end
 function OPS.item(st)
@@ -364,6 +368,48 @@ do
       if not sc or not dsp_on then return end
       W(string.format("SW %d %d %02X %02X", k, emu.getState()["spc.cycle"], emu.read(0xF2, emu.memType.spcMemory), v))
     end, emu.callbackType.write, 0xF3, 0xF3, emu.cpuType.spc, emu.memType.spcMemory)
+  end
+end
+-- aramuse {k, "aramuse", bit[, entry[, ranges]]}: from its frame on (or from the SPC700's first instruction at
+-- entry, e.g. a driver's cold start after an upload, whose stores' dummy reads would mark everything), every read /
+-- exec of ARAM (SPC700, and the S-DSP's sample fetches) sets `bit` (1, 2, 4...) in a 64 KB map, 0 stops; ranges
+-- {{lo, hi}, ...} = watch only those (much faster than all of ARAM); aramdump writes the map to
+-- QA_OUT_<scenario>_use.bin
+local use_bit, use_map, use_armed = 0, {}, nil
+function OPS.aramuse(st)
+  if st[4] then use_armed, use_bit = st, 0 else use_armed, use_bit = nil, st[3] end
+end
+function OPS.aramdump(st)
+  local t = {} for i = 0, 65535 do t[#t + 1] = string.char(use_map[i] or 0) end
+  local h = io.open(OUTP .. "_" .. sc.name .. "_use.bin", "wb") h:write(table.concat(t)) h:close()
+end
+do
+  local want, entries, ranges = false, {}, {}
+  for _, s in ipairs(PLAN.scenarios) do
+    for _, st in ipairs(s.steps or {}) do
+      if st[2] == "aramuse" then
+        want = true
+        if st[4] then entries[st[4]] = true end
+        if st[3] ~= 0 then for _, r in ipairs(st[5] or {{0x0000, 0xFFFF}}) do ranges[r[1] .. ":" .. r[2]] = r end end
+      end
+    end
+  end
+  for e in pairs(entries) do
+    emu.addMemoryCallback(function()
+      if use_armed and use_armed[4] == e then use_bit, use_armed = use_armed[3], nil end
+    end, emu.callbackType.exec, e, e, emu.cpuType.spc, emu.memType.spcMemory)
+  end
+  if want then
+    local function mark(a)
+      if use_bit == 0 then return end
+      a = a & 0xFFFF
+      local v = use_map[a] or 0
+      if v & use_bit == 0 then use_map[a] = v | use_bit end
+    end
+    for _, r in pairs(ranges) do
+      emu.addMemoryCallback(mark, emu.callbackType.read, r[1], r[2], emu.cpuType.spc, emu.memType.spcMemory)
+      emu.addMemoryCallback(mark, emu.callbackType.exec, r[1], r[2], emu.cpuType.spc, emu.memType.spcMemory)
+    end
   end
 end
 -- spcwatch {k, "spcwatch", lo, hi, voice}: from its frame on, every SPC write to ARAM lo..hi

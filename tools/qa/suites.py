@@ -18,6 +18,8 @@ Facts measured in Mesen for these checks (SB5's ids unless said; docs/ROM_MAP.md
     SB6: (2, $35)); enemy routine pointer $155A/$1572/$158A+actor; SB6 state $7F:E800 (!PUSH +$18, !TRAIN +$1C0);
     $15A2 bit 2 = no flame test (also SB5's start shield), $170A vest timer; these fixtures' main loop runs from
     scenario frame ~52 (steps at T0 + k)
+  world map music: ZONE1 = SB1's driver (S-DSP DIR $A3, song samples 2 4 7, SFX 0 = port 1 $80: sample 6 on voice
+    0), ZONE2 = SB2's (DIR $58, SFX $51 = port 0: sample 8 on voice 0); $1036 = zone - 1
 """
 import os
 
@@ -3233,3 +3235,46 @@ def wmap_eval(stage):
                "; ".join(bad[:4]))
         return res
     return ev
+
+
+# ---------------------------------------------------------------- world map music: SB1's / SB2's drivers
+# features/world_map.py uploads only the parts of SB1's / SB2's sound RAM the map plays (DRIVERS keep; SB1's
+# samples read from the World 1 songs' copies). ZONE1: SB1's driver (S-DSP DIR $A3), its map song sounds samples
+# 2, 4, 7 and SFX 0 (port 1 $80, SB5's move) sample 6 on voice 0; ZONE2 (R): SB2's (DIR $58), samples 2-6,
+# $0A, $0B and SFX $51 (port 0) sample 8 on voice 0. The S-DSP registers are read every 4 frames (a voice sounds
+# when its ENVX > 0); frames from the map's Start (WMAP_MAP; the song starts ~300 frames later).
+WMUS_SB1 = (0xA3, {2, 4, 7}, 6)       # (DIR, samples the song sounds, the move SFX's sample on voice 0)
+WMUS_SB2 = (0x58, {2, 3, 5, 0x0A, 0x0B}, 8)     # (its song starts ~400 frames after R: $0A at ~+700)
+WMUS_SFX1, WMUS_R, WMUS_SFX2, WMUS_END = 400, 450, 1300, 1350
+
+
+def wmap_music_scenarios():
+    p = PAUSE_FROM
+    m = p + WMAP_MAP
+    st = [[p, "pad", 0, "start", 3], [p + 40, "pad", 0, "down", 3], [p + 60, "pad", 0, "start", 3],
+          [p + 80, "pad", 0, "down", 3], [p + 100, "pad", 0, "start", 3], [m + WMUS_SFX1, "apu", 1, 0x80],
+          [m + WMUS_SFX2, "apu", 0, 0xD1]]
+    st += [[m + WMUS_R + 30 * i, "pad", 0, "r", 4] for i in range(3)]
+    st += [[k, "dspread", "dsp"] for k in range(m + 200, m + WMUS_END, 4)]
+    st += [[k, "read", "z", 0x1036, 1] for k in range(m, m + WMUS_END, 20)]
+    return [Scenario("wmap_music", m + WMUS_END, steps=st)]
+
+
+def wmap_music_eval(logs, boot, tag):
+    res = Result()
+    l = logs["wmap_music"]
+    m = PAUSE_FROM + WMAP_MAP
+    regs = l.values.get("dsp", [])
+    z2 = next((k for k, v in l.values.get("z", []) if v[0] == 1), None)
+    res.ok("world map: R goes to ZONE2", z2 is not None, "")
+    for name, (d, song, sfx), a, b, at in (("ZONE1 (SB1's driver)", WMUS_SB1, m, m + WMUS_R, m + WMUS_SFX1),
+                                         ("ZONE2 (SB2's driver)", WMUS_SB2, m + WMUS_R, m + WMUS_END, m + WMUS_SFX2)):
+        win = [(k, r) for k, r in regs if a <= k < b]
+        dk = sorted({r[0x5D] for _, r in win})
+        res.ok(f"world map {name}: sample directory ${d:02X}00", d in dk, " ".join(f"${v:02X}" for v in dk))
+        got = {r[16 * v + 4] for k, r in win if r[0x5D] == d for v in range(1, 8) if r[16 * v + 8]}
+        res.ok(f"world map {name}: the map song sounds its samples", song <= got,
+               f"missing {sorted(song - got)}, sounding {sorted(got)}")
+        hit = [k for k, r in win if at <= k < at + 40 and r[0x5D] == d and r[4] == sfx and r[8]]
+        res.ok(f"world map {name}: the move SFX plays (voice 0, sample {sfx})", bool(hit), f"frames {hit[:3]}")
+    return res
