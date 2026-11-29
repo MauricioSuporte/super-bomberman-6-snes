@@ -598,6 +598,7 @@ def b17_scenarios():
     st += [[k, "pad", s, ("left", "right", "up", "down")[s], 20] for k in range(5, 400, 40) for s in range(4)]
     st += [[k, "read", "hdma", 0x1E200, 0xE0 * 2] for k in (400, 450)]
     st += [[k, "read", "cwh", 0x1E000, 0x40] for k in range(500, 2700)]     # every frame: the hits' blink / pictures
+    st += [[k, "clownpic"] for k in range(300, 2700)]
     st += [[1, "hdmawatch", 3600]]
     return [Scenario("b17_fight", 3600, steps=st)]
 
@@ -654,11 +655,49 @@ def b17_dark_eval(fx):
     return ev
 
 
+def clown_pics_check(res, got):
+    """Every picture of the clown as decoded into VRAM (map and tiles) = the sheet, pixel by pixel, but for the
+    few pixels of the cells clown_bg leaves blank."""
+    from sb6.features import sb1_enemies as en
+    _, sheet = en.clown_halves()
+    seen, bad = {}, []
+    for k, v in got:
+        pic, b, m, tiles = v[0], v[1], v[2:2 + 960], v[2 + 960:]
+        first = (0x340, 0x380)[b]
+        wrong = 0
+        for ty in range(15):
+            for tx in range(32):
+                w = m[64 * ty + 2 * tx] | m[64 * ty + 2 * tx + 1] << 8
+                c = (tx if tx < 8 else 15 - tx, ty)
+                want = sheet[pic].get(c, (0,) * 64) if tx < 16 and pic < len(sheet) else (0,) * 64
+                t = [0] * 64
+                if w & 0x3FF:
+                    e = tiles[32 * ((w & 0x3FF) - first):][:32] if first <= (w & 0x3FF) < first + 64 else bytes(32)
+                    for y in range(8):
+                        for x in range(8):
+                            i = sum((e[2 * y + (q & 1) + (q >> 1) * 16] >> (7 - x) & 1) << q for q in range(4))
+                            t[(7 - y if w & 0x8000 else y) * 8 + (7 - x if w & 0x4000 else x)] = i
+                    pal = dict(zip(en.CLOWN_PALS, en.CLOWN_SLOTS)).get(w >> 10 & 7)
+                    t = [i and (pal[i - 1] if pal else -1) for i in t]
+                    if not w & 0x2000:
+                        wrong += 64
+                if tx >= 8:                         # the sheet's left half mirrored
+                    want = [want[y * 8 + 7 - x] for y in range(8) for x in range(8)]
+                wrong += sum(a != z for a, z in zip(t, want))
+        seen[pic] = wrong
+        if wrong > 18:
+            bad.append((pic, wrong))
+    need = set(range(en.CLOWN_PICS)) - {4}          # (E: not reached in this fight)
+    res.ok(f"1-7: the clown's {en.CLOWN_PICS} pictures decoded into VRAM as the sheet", need <= set(seen) and not bad,
+           f"seen {sorted(seen)}, wrong pixels {[(p, n) for p, n in sorted(seen.items()) if n]}")
+
+
 def b17_eval(fx):
     def ev(logs, boot, tag):
         res = Result()
         l = logs["b17_fight"]
         hdma_ok(res, l, "4P darkness / fight")
+        clown_pics_check(res, l.values.get("clownpic", []))
         cl = l.values.get("clown", [])
         phase = [(k, v[0]) for k, v in cl]
         hits = [(k, v[8]) for k, v in cl]

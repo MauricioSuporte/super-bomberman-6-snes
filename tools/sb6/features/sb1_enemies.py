@@ -417,121 +417,186 @@ def _kind_fx(name, k, map_id):
     return dict(arc=arc, colors=colors, maps=maps, scripts=scripts, tiles=count)
 
 
-def clown_bg():
-    """1-7's clown: every picture's own tiles (CLOWN_TILES at most: over that the least visible are drawn with the
-    closest; flips shared) and its 16 x 15 map (word = tile + 1 | palette | priority | flips, 0 = blank), colors
-    in two BG palettes (a color = its normal and red flash value). One bank: table (per picture: tiles, bytes,
-    map), tiles, maps, then the palettes (normal, red: 2 x 15 words each)."""
-    from .world_map import _fit, _dist
+# How a tile is stored: without the bitplanes that are the same on all its pixels (format -> {plane: value}): the
+# kept pairs of planes as they are sent (16 bytes), plane 2 alone as 8. Format 7 (CMASK) = every plane the same 8
+# bytes (silhouettes, color 15). asm/sb1_enemies.asm `decode`.
+CONST = [{}, {2: 0, 3: 0}, {2: 1, 3: 0}, {2: 0, 3: 1}, {2: 1, 3: 1}, {3: 0}, {3: 1}]
+KEPT = [[p for p in range(4) if p not in c] for c in CONST]
+CMASK, CREF, CFILL = 7, 14, 15
+# BG palettes CLOWN_PALS, colors 1-15 as (normal, red) BGR: the order tools/clown_palette.py found (a color may be
+# in both, or twice); entry 15 of the first one = the silhouettes' white
+CLOWN_SLOTS = [
+    [(0x0CED, 0x0013), (0x008A, 0x0119), (0x0087, 0x0011), (0x0D11, 0x000C), (0x11B5, 0x0018), (0x32FF, 0x001F),
+     (0x0A3B, 0x007F), (0x77BD, 0x053F), (0x6739, 0x001A), (0x6F7B, 0x007F), (0x7FFF, 0x01DF), (0x6739, 0x0119),
+     (0x5294, 0x0018), (0x3DEF, 0x0011), (0x7FFF, 0x7FFF)],
+    [(0x6416, 0x000C), (0x7FFF, 0x01DF), (0x77BD, 0x053F), (0x6F7B, 0x007F), (0x5AD6, 0x0011), (0x6739, 0x001A),
+     (0x7CBF, 0x0012), (0x7D80, 0x000C), (0x5294, 0x0018), (0x3DEF, 0x0011), (0x4400, 0x0013), (0x0011, 0x0011),
+     (0x6739, 0x0119), (0x0000, 0x000C), (0x0017, 0x0017)],
+]
+CLOWN_FACES = 7                  # pictures 0-6 (N O I D E F G)
+CLOWN_WHITE = {7: 0, 8: 3, 9: 4, 10: 6}     # white silhouettes of these
+CLOWN_SINK = 11                  # pictures 11-22 = picture CLOWN_FACES - 1, n - 10 tile rows lower,
+CLOWN_FLOOR = 14                 # cut at this row (the floor)
+CLOWN_ROWS, CLOWN_HALF = CLOWN_H // 8, CLOWN_W // 16
+WHITE = (0x7FFF, 0x7FFF)
+
+
+def clown_halves():
+    """(the faces' left halves, every picture's): [{(tx, ty): 64 colors (normal, red) or 0}]. Every picture must be
+    its left half mirrored."""
     im = np.asarray(Image.open(os.path.join(ASSETS, CLOWN_FRAMES + ".png")).convert("RGBA"))
     if im.shape[1] != CLOWN_PICS * CLOWN_W or im.shape[0] != 2 * CLOWN_H:
         raise BuildError(f"clown: {CLOWN_FRAMES}.png is not {CLOWN_PICS} x 2 pictures of {CLOWN_W} x {CLOWN_H}")
     norm, red = im[:CLOWN_H], im[CLOWN_H:]
-    cols, rows = CLOWN_W // 8, CLOWN_H // 8
-    blocks = []                                          # (picture, tx, ty, keys 8x8)
-    for n in range(CLOWN_PICS):
-        for ty in range(rows):
-            for tx in range(cols):
-                x0, y0 = n * CLOWN_W + tx * 8, ty * 8
-                b, r = norm[y0:y0 + 8, x0:x0 + 8], red[y0:y0 + 8, x0:x0 + 8]
-                if not b[..., 3].any():
-                    continue
-                keys = [[(_bgr(b[y, x]), _bgr(r[y, x])) if b[y, x, 3] else None for x in range(8)] for y in range(8)]
-                blocks.append((n, tx, ty, keys))
-    sets = [{kk for row in keys for kk in row if kk} for *_, keys in blocks]
-    pals, where = _fit(sets, cap=15, most=2)
-    if len(pals) > 2:
-        raise BuildError(f"clown: {len(pals)} palettes")
-    pals = [sorted(p) for p in pals]
-    near = 0
+    key = [[(_bgr(n), _bgr(r)) if n[3] else 0 for n, r in zip(a, b)] for a, b in zip(norm, red)]
+    out = []
+    for p in range(CLOWN_PICS):
+        x0 = p * CLOWN_W
+        if any(row[x0:x0 + CLOWN_W] != row[x0:x0 + CLOWN_W][::-1] for row in key):
+            raise BuildError(f"clown: picture {p} is not symmetric (its right half is drawn from the left one)")
+        pic = {}
+        for ty in range(CLOWN_ROWS):
+            for tx in range(CLOWN_HALF):
+                t = tuple(key[ty * 8 + y][x0 + tx * 8 + x] for y in range(8) for x in range(8))
+                if any(t):
+                    pic[tx, ty] = t
+        out.append(pic)
+    return out[:CLOWN_FACES], out
 
-    def flips(idx):
-        return [(encode_4bpp(idx[::-1 if vf else 1, ::-1 if hf else 1]), hf, vf) for hf in (False, True)
-                for vf in (False, True)]
-    pics = [{} for _ in range(CLOWN_PICS)]
-    for (n, tx, ty, keys), p in zip(blocks, where):
-        lut = {kk: i + 1 for i, kk in enumerate(pals[p])}
-        idx = np.zeros((8, 8), np.uint8)
-        for y in range(8):
-            for x in range(8):
-                kk = keys[y][x]
-                if kk:
-                    if kk not in lut:
-                        near += 1
-                        kk = min(pals[p], key=lambda d: _dist(kk[0], d[0]) + _dist(kk[1], d[1]))
-                    idx[y, x] = lut[kk]
-        pics[n][tx, ty] = (p, idx)
 
-    def px(e):
-        d = np.frombuffer(e, np.uint8)
-        return np.array([[sum(((int(d[y * 2 + (pl & 1) + (pl >> 1) * 16]) >> (7 - x)) & 1) << pl for pl in range(4))
-                          for x in range(8)] for y in range(8)])
-    data_tiles, data_maps, merged = [], [], 0
-    for n, pic in enumerate(pics):
-        canon = {c: min(f for f, _, _ in flips(idx)) for c, (p, idx) in pic.items()}
-        uniq = sorted(set(canon.values()))
-        alias = {}                                       # tile -> (closest tile or None = blank, hflip, vflip)
-        while len(uniq) > CLOWN_TILES:                   # the tile with the fewest opaque pixels -> the closest
-            worst = min(uniq, key=lambda e: (px(e) > 0).sum())
-            uniq.remove(worst)
-            w = px(worst)
-            best = ((w > 0).sum(), None, False, False)   # blank: its opaque pixels lost (no stray pixels added)
-            for e in uniq:
-                q = px(e)
-                for hf in (False, True):
-                    for vf in (False, True):
-                        d = (w != q[::-1 if vf else 1, ::-1 if hf else 1]).sum()
-                        if d < best[0]:
-                            best = (d, e, hf, vf)
-            alias[worst] = best[1:]
-            for a, (b, h, v) in list(alias.items()):     # (a tile merged into this one earlier follows it)
-                if b == worst:
-                    alias[a] = (best[1], h ^ best[2], v ^ best[3]) if best[1] is not None else (None, False, False)
-            merged += 1
-        slot = {e: i for i, e in enumerate(uniq)}
-        words = [0] * (cols * rows)
-        for (tx, ty), (p, idx) in pic.items():
-            e = canon[tx, ty]
-            hf, vf = next((hf, vf) for f, hf, vf in flips(idx) if f == e)
-            if e in alias:
-                e, h2, v2 = alias[e]
-                if e is None:
-                    continue                             # left blank
-                hf, vf = hf ^ h2, vf ^ v2
-            words[ty * cols + tx] = ((slot[e] + 1) | CLOWN_PALS[p] << 10 | 0x2000 | (0x4000 if hf else 0)
-                                     | (0x8000 if vf else 0))
-        data_tiles.append(b"".join(uniq))
-        data_maps.append(b"".join(struct.pack("<H", w) for w in words))
-    head = 6 * CLOWN_PICS
-    a0 = CLOWN_AT
-    tile_at, at = [], a0 + head
-    for t in data_tiles:
-        tile_at.append(at)
-        at += len(t)
-    map_at = []
-    for m in data_maps:
-        map_at.append(at)
-        at += len(m)
-    pal_at = at
-    table = b"".join(struct.pack("<HHH", tile_at[n] & 0xFFFF, len(data_tiles[n]), map_at[n] & 0xFFFF)
-                     for n in range(CLOWN_PICS))
+def _clown_tile(t):
+    """(format, palette, bytes) of the smallest exact copy of a tile."""
+    if set(t) <= {0, WHITE}:
+        return CMASK, 0, bytes(sum((t[y * 8 + x] != 0) << (7 - x) for x in range(8)) for y in range(8))
+    best = None
+    for f, const in enumerate(CONST):
+        if best and 8 * len(KEPT[f]) >= len(best[2]):
+            continue
+        for p, pal in enumerate(CLOWN_SLOTS):
+            lut = {c: i for i, c in reversed(list(enumerate([0] + pal)))
+                   if all((i >> pl & 1) == v for pl, v in const.items())}
+            if all(c in lut for c in t):
+                e = encode_4bpp(np.array([lut[c] for c in t], np.uint8).reshape(8, 8))
+                best = f, p, e[:16] + (e[16:] if f == 0 else e[16::2] if 2 in KEPT[f] else b"")
+                break
+    if best is None:
+        raise BuildError("clown: a tile's colors are not all in one of CLOWN_SLOTS (run tools/clown_palette.py)")
+    return best
+
+
+def clown_bg():
+    """1-7's clown: the tiles its pictures are made of, each stored once (_clown_tile), and per picture 0-10 its left
+    half: per tile row the first column drawn, then a word per cell from there to the middle, row after row:
+    bits 12-15 format (CREF: a tile this picture already has, or blank; CFILL: that tile up to the middle), 11
+    palette, 0-10 tile / 8 bytes (CREF, CFILL: number in the picture, $7F blank). A picture has at most
+    CLOWN_TILES tiles: over that the ones with the fewest pixels are left blank. One bank: table (11 words), rows
+    and cells, palettes (normal, red: 2 x 15 words each), tiles."""
+    _, pics = clown_halves()
+    for n, f in CLOWN_WHITE.items():
+        if {c: tuple(1 if k else 0 for k in t) for c, t in pics[f].items()} != \
+                {c: tuple(1 if k == WHITE else 2 if k else 0 for k in t) for c, t in pics[n].items()}:
+            raise BuildError(f"clown: picture {n} is not picture {f}'s silhouette")
+    pool, at, lists, blanks, most = bytearray(), {}, [], [], 0
+    for n in range(CLOWN_SINK):
+        pic = dict(pics[n])
+        while len(set(pic.values())) > CLOWN_TILES:      # the tile with the fewest opaque pixels: blank
+            worst = min(pic, key=lambda c: (sum(k != 0 for k in pic[c]), c))
+            blanks.append((n, worst, sum(k != 0 for k in pic[worst])))
+            del pic[worst]
+        rows, words, slot = bytearray(), [], {}
+        for ty in range(CLOWN_ROWS):
+            xs = [tx for tx in range(CLOWN_HALF) if (tx, ty) in pic]
+            first = xs[0] if xs else CLOWN_HALF
+            rows.append(first)
+            row = [pic.get((tx, ty)) for tx in range(first, CLOWN_HALF)]
+            for i, t in enumerate(row):
+                if t is None or t in slot:
+                    w = 0x7F if t is None else slot[t] | _clown_tile(t)[1] << 11
+                    fill = i + 1 < len(row) and all(u == t for u in row[i:])
+                    words.append((CFILL if fill else CREF) << 12 | w)
+                    if fill:
+                        break
+                else:
+                    f, p, data = _clown_tile(t)
+                    if t not in at:
+                        at[t] = len(pool) // 8
+                        pool += data
+                    slot[t] = len(slot)
+                    words.append(f << 12 | p << 11 | at[t])
+        most = max(most, len(slot))
+        lists.append(bytes(rows) + b"".join(struct.pack("<H", w) for w in words))
+    if len(pool) // 8 > 0x800:
+        raise BuildError("clown: more than 16 KB of tiles")
+    table, where = b"", CLOWN_AT + 2 * CLOWN_SINK
+    for d in lists:
+        table += struct.pack("<H", where & 0xFFFF)
+        where += len(d)
+
     def soft(c):                                         # (normal, red) -> the red softened toward the normal
         n, r = c
         return sum(round(((n >> s) & 31) * (1 - CLOWN_RED) + ((r >> s) & 31) * CLOWN_RED) << s for s in (0, 5, 10))
-    palw = b"".join(struct.pack("<H", (pals[p][i][0] if v == 0 else soft(pals[p][i])) if i < len(pals[p]) else 0)
-                    for v in (0, 1) for p in (0, 1) for i in range(15))
-    data = table + b"".join(data_tiles) + b"".join(data_maps) + palw
-    if a0 >> 16 != (a0 + len(data) - 1) >> 16:
+    palw = b"".join(struct.pack("<H", c[0] if v == 0 else soft(c)) for v in (0, 1) for p in CLOWN_SLOTS for c in p)
+    data = table + b"".join(lists) + palw + bytes(pool)
+    if CLOWN_AT >> 16 != (CLOWN_AT + len(data) - 1) >> 16:
         raise BuildError("clown: BG2 data crosses a bank")
-    print(f"SB1 clown: {CLOWN_PICS} pictures, {sum(len(t) for t in data_tiles) // 32} tiles "
-          f"(at most {max(len(t) for t in data_tiles) // 32} per picture, {merged} merged), "
-          f"{sum(len(p) for p in pals)} colors in 2 palettes ({near} pixels drawn with the closest), {len(data)} bytes")
-    return dict(table=a0, pal=pal_at, pals=[[c[0] for c in p] for p in pals], data=data)
+    _clown_check(pics, data, where + len(palw) - CLOWN_AT, blanks)
+    print(f"SB1 clown: {CLOWN_PICS} pictures from {CLOWN_SINK} half faces, {len(at)} tiles in {len(pool)} bytes "
+          f"(at most {most} per picture; left blank: "
+          + (", ".join(f"picture {n} cell {c} ({k} px)" for n, c, k in blanks) or "none")
+          + f"), {len(data)} bytes")
+    return dict(table=CLOWN_AT, pal=where, tiles=where + len(palw), pals=[[c[0] for c in p] for p in CLOWN_SLOTS],
+                data=data)
+
+
+def clown_draw(data, pool, n):
+    """What asm/sb1_enemies.asm loadpic draws of picture n: {(tx, ty): (palette, 64 color indices)}, left half."""
+    k = n - CLOWN_SINK + 1 if n >= CLOWN_SINK else 0
+    a = struct.unpack_from("<H", data, 2 * (CLOWN_FACES - 1 if k else n))[0] - (CLOWN_AT & 0xFFFF)
+    w = a + CLOWN_ROWS
+    out, slots = {}, []
+    for ty in range(k, CLOWN_FLOOR if k else CLOWN_ROWS):
+        tx = data[a + ty - k]
+        while tx < CLOWN_HALF:
+            v = struct.unpack_from("<H", data, w)[0]
+            w += 2
+            f, p = v >> 12, v >> 11 & 1
+            if f < CREF:
+                o = pool + 8 * (v & 0x7FF)
+                if f == CMASK:
+                    pl = [list(data[o:o + 8])] * 4
+                else:
+                    pl = [[data[o + 2 * y + i] for y in range(8)] for i in (0, 1)]
+                    for q in (2, 3):
+                        pl.append([255 * CONST[f][q]] * 8 if q in CONST[f] else
+                                  list(data[o + 16 + q - 2:o + 32:2]) if f == 0 else list(data[o + 16:o + 24]))
+                slots.append([sum((pl[q][y] >> (7 - x) & 1) << q for q in range(4))
+                              for y in range(8) for x in range(8)])
+                if len(slots) > CLOWN_TILES:
+                    raise BuildError(f"clown: picture {n} has too many tiles")
+                out[tx, ty] = p, slots[-1]
+                tx += 1
+                continue
+            end = CLOWN_HALF if f == CFILL else tx + 1
+            if v & 0x7F != 0x7F:
+                out.update({(x, ty): (p, slots[v & 0x7F]) for x in range(tx, end)})
+            tx = end
+    return out
+
+
+def _clown_check(pics, data, pool, blanks):
+    """The stored data drawn again = the sheet, but for the cells left blank."""
+    for n, pic in enumerate(pics):
+        got = {c: tuple(i and CLOWN_SLOTS[p][i - 1] for i in t) for c, (p, t) in clown_draw(data, pool, n).items()}
+        k = n - CLOWN_SINK + 1 if n >= CLOWN_SINK else 0
+        src = CLOWN_FACES - 1 if k else n
+        lost = {(c[0], c[1] + k) for m, c, _ in blanks if m == src}
+        if got != {c: t for c, t in pic.items() if c not in lost}:
+            raise BuildError(f"clown: picture {n} is not drawn as the sheet")
 
 
 def clown_alloc(rb, bg):
     """The clown's pictures, once free_c8_sheets exists (build.py, right after bombers.free_stock_sheets)."""
-    a = rb.alloc(CLOWN_DATA, bg["data"], f"SB1 clown (1-7's boss): {CLOWN_PICS} BG2 pictures (tiles, maps), palettes")
+    a = rb.alloc(CLOWN_DATA, bg["data"], f"SB1 clown (1-7's boss): {CLOWN_PICS} BG2 pictures (half faces, shared tiles), palettes")
     if a != CLOWN_AT:
         raise BuildError(f"clown: its pictures went to ${a:06X}, the code reads ${CLOWN_AT:06X}")
 
@@ -552,6 +617,8 @@ def code(rb, bg):
                                                 "AHORN": f"${anims['horn']:02X}",
                                                 "CLOWN_TYPE": f"${KINDS['clownbody']['type']:02X}",
                                                 "CTAB": f"${bg['table']:06X}", "CPAL": f"${bg['pal']:06X}",
+                                                "CTILES": f"${bg['tiles'] & 0xFFFF:04X}", "CSINK": str(CLOWN_SINK),
+                                                "CFACE": str(CLOWN_FACES - 1), "CFLOOR": str(CLOWN_FLOOR),
                                                 "CPICS": str(CLOWN_PICS),
                                                 "CBANK": f"${bg['table'] >> 16:02X}", "CPAL1": str(CLOWN_PALS[0]),
                                                 "CPAL2": str(CLOWN_PALS[1]),

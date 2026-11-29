@@ -254,6 +254,7 @@ end
 --   place seat x y             moves the seat's object to cell (x, y)
 --   read name addr n           logs n bytes (V line)
 --   readcg name idx n          logs CGRAM colors idx .. idx+n-1
+--   clownpic                   logs 1-7's clown's picture in VRAM the first time it is shown
 --   readoam name               logs the OAM (544 bytes)
 --   lit name                   logs the screen brightness (0 = forced blank)
 --   wlog addr [n]              logs every later write to $7E:addr .. +n-1 with its PC (W lines, raw in Log.msgs)
@@ -599,6 +600,21 @@ function OPS.dump(st)
   t[#t + 1] = string.char(ppureg[0x07], ppureg[0x08], ppureg[0x0B], ppureg[0x0C], ppureg[0x09], ppureg[0x05])
   h:write(table.concat(t))
   h:close()
+end
+-- clownpic: 1-7's clown: the first time each picture is shown (BG2 buffer $7F:E012, pictures $E013/$E014), its map
+--   (VRAM word $4800 / $4C00, 16 x 15) and its 64 tiles ($3400 / $3800)
+local clownpics = {}
+function OPS.clownpic()
+  local b = emu.read(0x1E012, emu.memType.snesWorkRam)
+  local pic = emu.read(0x1E013 + b, emu.memType.snesWorkRam)
+  if emu.read(0x1E01A, emu.memType.snesWorkRam) == 0 or pic == 0xFF or clownpics[pic] then return end
+  clownpics[pic] = true
+  local t = {}
+  for y = 0, 14 do
+    for i = 0, 63 do t[#t + 1] = string.format("%02X", emu.read((b == 0 and 0x9000 or 0x9800) + 64 * y + i, emu.memType.snesVideoRam)) end
+  end
+  for i = 0, 2047 do t[#t + 1] = string.format("%02X", emu.read((b == 0 and 0x6800 or 0x7000) + i, emu.memType.snesVideoRam)) end
+  W(string.format("V %d clownpic %02X%02X%s", k, pic, b, table.concat(t)))
 end
 function OPS.louie_type(st) louie_type = st[3] end
 function OPS.mark(st) W(string.format("X %d mark %s", k, st[3])) end

@@ -43,9 +43,8 @@ endmacro
 ; above line 21 come from its lower screen $3C00, the HUD's) + map $4C00; a new picture goes into the buffer not shown through SB5's VRAM
 ; queue ($7E:8000, write $0357 / read $0355) and is shown once the NMI sent
 ; it (an alternation between two pictures costs nothing after that). Picture
-; table at !CTAB (features/sb1_enemies.py clown_bg): per picture its tiles
-; (offset, bytes) and its 16 x 15 map (word = tile + 1 | palette | priority |
-; flips, 0 blank); !CPAL: BG palettes !CPAL1 / !CPAL2 colors 1-15, normal
+; table at !CTAB (features/sb1_enemies.py clown_bg): per picture its left
+; half, decoded by loadpic (the right one is its mirror); !CPAL: BG palettes !CPAL1 / !CPAL2 colors 1-15, normal
 ; then red. Its body is an enemy (type !CLOWN_TYPE) with an empty picture
 ; placed on the center (SB5's cell bit, its death and the stage's exit); its
 ; OBJ tiles and palette are the shots' and explosions', drawn by clown_oam
@@ -85,10 +84,17 @@ endmacro
 !CTY   = !CB+$2B
 !CEXT  = !CB+$2C          ; dying: frames (explosion every 4, sound every 16)
 !CACT  = !CB+$2D          ; the body's actor
-!CQS   = !CB+$30          ; queue: source, VRAM, bytes left, entry size (words)
-!CQV   = !CB+$32
+!CQV   = !CB+$32          ; queue: VRAM, bytes left (words)
 !CQL   = !CB+$34
-!CQN   = !CB+$36
+!CQN   = !CB+$36          ; (dimpal: scratch)
+!CMAP  = $7FE500          ; loadpic: the left half's 8 x 15 map words
+!CMR   = $7FE5F0          ;   its row (bytes in !CMAP), cell, row list, cell list, tiles so far, queue entry, its
+!CMC   = $7FE5F2          ;   end (words)
+!CML   = $7FE5F4
+!CMP   = $7FE5F6
+!CMS   = $7FE5F8
+!CMH   = $7FE5FA
+!CMX   = $7FE5FC
 !SHX   = !CB+$40          ; 8 shots: x, y (words, pixel . 1/256), speeds
 !SHY   = !CB+$50
 !SHVX  = !CB+$60
@@ -1062,98 +1068,293 @@ setsc:
 ++  sta.l $7E0369
     rts
 
-; picture !CSHW into buffer !CT3 (tiles, then the map with that buffer's tile numbers)
+; picture !CSHW into buffer !CT3: its left half's tiles decoded straight into VRAM queue entries (8 tiles each),
+; its 8 x 15 cells into !CMAP, then the map (the right half = the left one mirrored) with that buffer's tile
+; numbers. Data: features/sb1_enemies.py clown_bg. Pictures !CSINK+ = face !CFACE n - !CSINK + 1 rows lower.
 loadpic:
+    phb
+    pea.w (!CBANK<<8)|!CBANK
+    plb
+    plb
     rep #$30
+    ldy.w #0
     lda.l !CSHW
     and.w #$00FF
-    sta.l !CT0
-    asl a
-    clc
-    adc.l !CT0
-    asl a
-    tax
-    lda.l !CTAB+4,x             ; map
-    pha
-    lda.l !CTAB+2,x             ; bytes
+    cmp.w #!CSINK
+    bcc +
+    sbc.w #!CSINK-1
     tay
+    lda.w #!CFLOOR*16
+    sta.l !CQL
+    lda.w #!CFACE
+    bra ++
++   pha
+    lda.w #240
+    sta.l !CQL
+    pla
+++  asl a
+    tax
+    tya
+    asl a
+    asl a
+    asl a
+    asl a
+    sta.l !CMR                  ; first map row (bytes)
+    lda.l !CTAB,x
+    sta.l !CML
+    clc
+    adc.w #15
+    sta.l !CMP
+    lda.w #0
+    sta.l !CMS
+    ldx.w #$00EE
+-   sta.l !CMAP,x
+    dex
+    dex
+    bpl -
     lda.l !CT3
     and.w #$00FF
     beq +
-    lda.l !CTAB,x
+    lda.w #!CBUF1/16|(!CPAL1<<10)|$2000
     ldx.w #!CBUF1
-    jsr cqueue
-    lda.w #!CBUF1/16-1
-    sta.l !CT0
+    bra ++
++   lda.w #!CBUF0/16|(!CPAL1<<10)|$2000
+    ldx.w #!CBUF0
+++  sta.l !CT0
+    txa
+    sta.l !CQV
+.row:
+    lda.l !CMR
+    cmp.l !CQL                  ; (the sinking ones end at the floor)
+    bcc +
+    jmp .sent
++   lda.l !CML
+    tay
+    inc a
+    sta.l !CML
+    lda.w $0000,y
+    and.w #$00FF
+    asl a
+    clc
+    adc.l !CMR
+    sta.l !CMC
+    lda.l !CMR
+    clc
+    adc.w #16
+    sta.l !CMR
+.cell:
+    lda.l !CMC
+    cmp.l !CMR
+    bcs .row
+    lda.l !CMP
+    tay
+    inc a
+    inc a
+    sta.l !CMP
+    lda.w $0000,y
+    sta.l !CT1
+    xba
+    lsr a
+    lsr a
+    lsr a
+    and.w #$001E
+    tax
+    cpx.w #2*14
+    bcs .ref
+    phx
+    lda.l !CMS                  ; a new tile
+    and.w #$0007
+    bne +
+    jsr qopen
++   lda.l !CT1
+    and.w #$07FF
+    asl a
+    asl a
+    asl a
+    clc
+    adc.w #!CTILES
+    tay
+    plx
+    jsr (decode,x)
+    lda.l !CMX
+    clc
+    adc.w #32
+    sta.l !CMX
+    lda.l !CMS
+    pha
+    inc a
+    sta.l !CMS
+    and.w #$0007
+    bne +
+    jsr qclose
++   pla
+    jsr cattr
+    jsr cput
+    jmp .cell
+.ref:
+    phx
+    lda.l !CT1
+    and.w #$007F
+    cmp.w #$007F
+    bne +
+    lda.w #0
+    bra ++
++   jsr cattr
+++  plx
+    cpx.w #2*15
+    beq .fill
+    jsr cput
+    jmp .cell
+.fill:
+    jsr cput
+    txa
+    cmp.l !CMR
+    bcc +
+    jmp .row
++   lda.l !CMAP-2,x
+    bra .fill
+.sent:
+    lda.l !CMS
+    and.w #$0007
+    beq +
+    jsr qclose
++   lda.l !CT3
+    and.w #$00FF
+    beq +
     lda.w #$4C00
     bra ++
-+   lda.l !CTAB,x
-    ldx.w #!CBUF0
-    jsr cqueue
-    lda.w #!CBUF0/16-1
-    sta.l !CT0
-    lda.w #$4800
++   lda.w #$4800
 ++  sta.l !CQV
-    pla
-    sta.l !CQS
     jsr qmap
+    plb
     lda.l $7E0357
     sta.l !CQEND
     sep #$30
     rts
 
-; queue Y bytes from bank !CBANK offset A to VRAM word X (entries of 256 bytes); M/X 16-bit
-cqueue:
-    sta.l !CQS
+; map word A into the cell !CMC; X = the next cell
+cput:
+    pha
+    lda.l !CMC
+    tax
+    pla
+    sta.l !CMAP,x
+    inx
+    inx
     txa
-    sta.l !CQV
-    tya
-    sta.l !CQL
--   lda.l !CQL
-    cmp.w #$0100
-    bcc +
-    lda.w #$0100
-+   sta.l !CQN
+    sta.l !CMC
+    rts
+
+; tile number A -> its map word (the buffer's first tile, the palette of the cell word !CT1)
+cattr:
+    clc
+    adc.l !CT0
+    pha
+    lda.l !CT1
+    and.w #$0800
+    beq +
+    pla
+    clc
+    adc.w #(!CPAL2-!CPAL1)<<10
+    rts
++   pla
+    rts
+
+; a VRAM queue entry opened at !CQV / closed (its bytes end at !CMX); M/X 16-bit
+qopen:
     lda.l $7E0357
     tax
+    sta.l !CMH
     lda.w #$0084
     sta.l $7E8000,x
-    lda.l !CQN
-    sta.l $7E8002,x
     lda.l !CQV
     sta.l $7E8004,x
     txa
     clc
-    adc.w #$8006
-    tay
-    lda.l !CQS
-    tax
-    lda.l !CQN
-    dec a
-    phb
-    db $54, $7E, !CBANK         ; MVN $7E <- !CBANK
-    plb
-    lda.l $7E0357
-    clc
     adc.w #6
-    adc.l !CQN
-    and.w #$3FFF
-    sta.l $7E0357
-    lda.l !CQS
-    clc
-    adc.l !CQN
-    sta.l !CQS
-    lda.l !CQN
+    sta.l !CMX
+    rts
+qclose:
+    lda.l !CMH
+    tax
+    lda.l !CMX
+    sec
+    sbc.l !CMH
+    sec
+    sbc.w #6
+    sta.l $7E8002,x
     lsr a
     clc
     adc.l !CQV
     sta.l !CQV
-    lda.l !CQL
-    sec
-    sbc.l !CQN
-    sta.l !CQL
-    bne -
+    lda.l !CMX
+    and.w #$3FFF
+    sta.l $7E0357
     rts
+
+; a tile's 32 bytes from Y (this bank) to $7E8000 + !CMX, by its format * 2 in X (clown_bg CONST)
+decode:
+    dw d_full, d_two, d_two, d_two, d_two, d_three, d_three, d_mask
+d_full:
+    jsr d_pair
+!i = 16
+while !i < 32
+    lda.w !i,y
+    sta.l $7E8000+!i,x
+!i #= !i+2
+endif
+    rts
+d_two:                          ; planes 2, 3 the same on every pixel
+    lda.l d_const-2,x
+    pha
+    jsr d_pair
+    pla
+!i = 16
+while !i < 32
+    sta.l $7E8000+!i,x
+!i #= !i+2
+endif
+    rts
+d_three:                        ; plane 3 the same
+    lda.l d_const-2,x
+    sta.l !CT2
+    jsr d_pair
+!i = 0
+while !i < 8
+    lda.w 16+!i,y
+    and.w #$00FF
+    ora.l !CT2
+    sta.l $7E8010+!i+!i,x
+!i #= !i+1
+endif
+    rts
+d_pair:                         ; planes 0, 1; X = !CMX
+    lda.l !CMX
+    tax
+!i = 0
+while !i < 16
+    lda.w !i,y
+    sta.l $7E8000+!i,x
+!i #= !i+2
+endif
+    rts
+d_mask:                         ; every plane the same (color 15)
+    lda.l !CMX
+    tax
+!i = 0
+while !i < 8
+    lda.w !i,y
+    and.w #$00FF
+    sta.l !CT2
+    xba
+    ora.l !CT2
+    sta.l $7E8000+!i+!i,x
+    sta.l $7E8010+!i+!i,x
+!i #= !i+1
+endif
+    rts
+d_const:
+    dw $0000, $00FF, $FF00, $FFFF, $0000, $FF00
 
 ; queue Y zero bytes to VRAM word X (entries of 256 bytes); M/X 16-bit
 qzero:
@@ -1192,66 +1393,46 @@ qzero:
     bne -
     rts
 
-; queue the 16 x 15 map at bank !CBANK offset !CQS to the 32 x 32 map at VRAM !CQV, nonzero words + !CT0
-; (one entry of 32 words per row: the right half blank); M/X 16-bit
+; queue !CMAP (8 x 15 cells) mirrored into the 16 x 15 left part of the 32 x 32 map at VRAM !CQV (one entry per
+; row; the rest of the map stays blank); M/X 16-bit, DB = $7E after it
 qmap:
-    phb
-    pea.w (!CBANK<<8)|!CBANK
+    pea.w $7E7E
     plb
     plb
-    lda.w #15
-    sta.l !CQL
+    ldx.w #0
 .row:
-    lda.l $7E0357
-    tax
-    lda.w #$0084
-    sta.l $7E8000,x
-    lda.w #64
-    sta.l $7E8002,x
-    lda.l !CQV
-    sta.l $7E8004,x
-    txa
-    clc
-    adc.w #6
-    tax
-    lda.l !CQS
+    lda.w $0357
     tay
-    clc
-    adc.w #32
-    sta.l !CQN
--   lda.w $0000,y
-    beq +
-    clc
-    adc.l !CT0
-+   sta.l $7E8000,x
-    inx
-    inx
-    iny
-    iny
-    tya
-    cmp.l !CQN
-    bne -
-    sta.l !CQS
-    ldy.w #16
-    lda.w #$0000
--   sta.l $7E8000,x
-    inx
-    inx
-    dey
-    bne -
-    txa
-    and.w #$3FFF
-    sta.l $7E0357
+    lda.w #$0084
+    sta.w $8000,y
+    lda.w #32
+    sta.w $8002,y
     lda.l !CQV
+    sta.w $8004,y
     clc
     adc.w #32
     sta.l !CQV
-    lda.l !CQL
-    dec a
-    sta.l !CQL
-    bne .row
-    plb
-    rts
+!i = 0
+while !i < 16
+    lda.l !CMAP+!i,x
+    sta.w $8006+!i,y
+    eor.w #$4000                ; (blank = 0: tile 0, blank, flipped)
+    sta.w $8024-!i,y
+!i #= !i+2
+endif
+    tya
+    clc
+    adc.w #38
+    and.w #$3FFF
+    sta.w $0357
+    txa
+    clc
+    adc.w #16
+    tax
+    cpx.w #240
+    beq +
+    jmp .row
++   rts
 
 ; ---- colors ----
 ; A = 0 the clown's colors, 1 SB1's red flash (BG palettes !CPAL1 / !CPAL2, sent at the next NMI)

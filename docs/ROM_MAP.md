@@ -1134,8 +1134,8 @@ script accumulator (`61` = add).
   not shown through the VRAM queue `$7E:8000` and `$0369` switches once the
   queue's read pointer `$0355` passed it); scroll `$031B`/`$0321`, hidden
   by `$030F` bit 1; colors in BG palettes 3 and 6 (`extra_pals` of
-  "sb1_4-8"), a color = its normal and its red value (23 pairs). Pictures,
-  maps and both palette sets: 40 KB at `$C8:0000` (`free_c8_sheets`, put
+  "sb1_4-8"), a color = its normal and its red value (23 pairs). Pictures
+  and both palette sets: 10 KB at `$C8:0000` (`free_c8_sheets`, put
   there by `clown_alloc` after `bombers.free_stock_sheets`; the code, in
   `free_d6`, is assembled first with that address). Body = enemy type 07
   (record: routine `clown`, empty mapping; its OBJ tiles / palette are the
@@ -1172,10 +1172,22 @@ script accumulator (`61` = add).
   per line come from HDMA channel 7 (`!CHT`, `$033E`/`$0AEA` bit 7): the
   HUD lines (0-20) and, once the face shows, an oval 88 x 104 around it;
   OBJ palettes dimmed in CGRAM alike (math reaches OBJ palettes 4-7 only),
-  Pictures over 64 tiles (3 tiles in all) lose their emptiest tiles to
-  the closest other tile in any of its 4 flips, or to blank when that
-  errs less (`clown_bg`; an unflipped closest tile left stray pixels on
-  the edges of the death pictures).
+  Stored form (`clown_bg`, decoded by `loadpic` straight into the VRAM
+  queue; the build draws it back with `clown_draw` and compares it with
+  the sheet): every picture is symmetric, so only its left half is kept
+  (the right one = the same tiles flipped) as a first column per tile row
+  and a word per cell (format, palette, tile); a tile used by several
+  pictures is there once (407 tiles); pictures 11-22 (sinking) are not
+  stored: picture 6's cells 1-12 rows lower, cut at row 14; the white
+  silhouettes 7-10 keep one bitplane (8 bytes a tile) sent to all four
+  (color 15); a tile whose plane 3, or planes 2 and 3, are the same on all
+  its pixels is kept without them (24 / 16 bytes). The order of the colors
+  in the two palettes (`CLOWN_SLOTS`, some colors twice) was searched to
+  make that happen most (`tools/clown_palette.py`: 8360 of 10688 bytes).
+  What did not pay: rotated copies (2 tiles of 401; the PPU cannot rotate a
+  tile), SB5's LZ (about the same bytes, but far too slow to decode during
+  the fight). Picture 6 has 67 half tiles for a 64-tile buffer: its 3
+  emptiest (9 pixels a side in all) are left blank.
   colors SB5 writes meanwhile (the start blink's restore `$C1:0035` every
   frame) taken as the new originals (`obj_watch`). Players face up
   from the stage's first frame to the end of the intro (`start_up`) and their pads are held (`intro_pads`, `$7F:E019` =
