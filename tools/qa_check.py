@@ -135,14 +135,16 @@ def _jobs():
     out["wmap"] = [(S.stage_fx(st), S.wmap_scenarios(st), S.wmap_eval(st), f"s{st:02X}_4p_wmap")
                    for st in S.PAUSE_STAGES]
     out["wmap"].append((S.stage_fx(0x0D), S.wmap_music_scenarios(), S.wmap_music_eval, "s0D_wmap_music"))
-    out["portal"] = [(S.portal_fx(st), S.portal_scenarios(st), S.gate_eval if st == S.GATE_STAGE else S.portal_eval(st), f"s{st:02X}_portal")
+    out["portal"] = [(S.portal_fx(st), S.portal_scenarios(st), {S.GATE_STAGE: S.gate_eval, S.HATCH_STAGE: S.hatch_eval}.get(st) or S.portal_eval(st), f"s{st:02X}_portal")
                      for st in S.PORTAL_NEXT]
     out["portal"].append((S.portal_fx(0x0D), S.clock_carry_scenarios(), S.clock_carry_eval, "s0D_clock_carry"))
     out["spawn"].append((S.SHIELD_FX, S.shield_scenarios(), S.shield_eval, "s0D_shield"))
     out["spawn"].append((S.out_fx(0x0D), S.shield_rejoin_scenarios(), S.shield_rejoin_eval, "s0D_shield_rejoin"))
     out["items"] = [(S.stage_fx(st), S.items_scenarios(), S.items_eval(st), f"s{st:02X}_4p_items")
                     for st in S.PORTAL_NEXT if st not in S.WORLD2]     # (World 2 keeps SB5's lists for now)
-    out["w2"] = [(S.portal_fx(0x1C), S.w2_scenarios(), S.w2_eval, "s1C_w2")]
+    out["w2"] = [(S.portal_fx(0x1C), S.w2_scenarios(), S.w2_eval, "s1C_w2"),
+                 (S.portal_fx(0x23), S.gur_scenarios(), S.gur_eval, "s23_w2"),
+                 (S.portal_fx(0x23), S.flame_scenarios(), S.flame_eval, "s23_flame")]
     out["items"].append((S.FX_A, S.magnet_scenarios(), S.magnet_eval(S.FX_A), f"{S.FX_A.name}_magnet"))
     out["items"].append((S.LA_FX, S.magnet_louie_scenarios(), S.magnet_louie_eval, "s0D_la_magnet"))
     out["louies"] = [(S.LA_FX, S.louie_scenarios_a(), S.louie_eval("a")), (S.LB_FX, S.louie_scenarios_b(), S.louie_eval("b")),
@@ -150,7 +152,7 @@ def _jobs():
     out["louies"].append((S.LR_FX, S.louie_rival_scenarios(), S.louie_rival_eval(None), "s67_louie_rival"))
     out["louies"].append((S.LA_FX, S.louie_battle_scenarios(), S.louie_rival_eval(None), "s0D_louie_battle"))
     out["louies"] += [(S.yellow_kick_fx(st), S.yellow_kick_scenarios(st), S.yellow_kick_eval(st), f"s{st:02X}_yellow_kick")
-                      for st in S.PORTAL_NEXT]
+                      for st in S.PORTAL_NEXT if st != S.HATCH_STAGE]     # (SB5: no kick in the furnace, $C4:577D)
     from sb6.features import voice_sfx, crowd
     b_lo = crowd.HIGH_LO - len(S._part_b())
     out["voice"] = []

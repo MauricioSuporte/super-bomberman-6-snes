@@ -41,14 +41,15 @@ from . import title_music as tm
 STAGES = [(0x0D, "w1", 0x2300), (0x11, "w2", 0x2300), (0x18, "w3", 0x2400), (0x10, "w4", 0x2300), (0x17, "w6", 0x2300),
           (0x67, "w5m", 0x2400), (0x69, "w5m", 0x2400), (0x6B, "w5m", 0x2400),   # 1-6's duels: SB1 World 5 (song $14)
           (0x68, "boss", 0x2400),           # 1-7: SB1's boss song ($0A, 2-8's clown), converted from SB1's driver
-          (0x1C, "w21m", 0x5800)]          # 2-1: the owner's MIDI (tools/midi_song.py), samples of the world map's SB2 image
+          (0x1C, "w21m", 0x5800),          # 2-1: the owner's MIDI (tools/midi_song.py), samples of the world map's SB2 image
+          (0x23, "w22m", 0x5800)]          # 2-2: the owner's stage-2.mid, SB2's own song of its furnace stage (same samples)
 # songs made by tools/midi_song.py from a MIDI (sb1_w5m_song.txt: khinsider's level.mid) play the samples of an
 # SB1 song's sound RAM image: song name -> image name
 IMAGES = {"bossm": "boss", "w1m": "w1", "w2m": "w2", "w3m": "w3", "w4m": "w4", "w5m": "w5", "w6m": "w6"}
 # songs whose image is not sb1_stage_<name>.bin (also from $0800), and their drums (one line; default DRUMS)
-IMAGE_FILES = {"w21m": "sb2_world_map.bin"}
-SONG_DRUMS = {"w21m": (0x02, 0x0B)}
-BAR_ROWS = {"w21m": 8}                # rows a subroutine covers (default a bar, 16): half bars save 900 bytes there
+IMAGE_FILES = {"w21m": "sb2_world_map.bin", "w22m": "sb2_world_map.bin"}
+SONG_DRUMS = {"w21m": (0x02, 0x0B), "w22m": (0x02, 0x03, 0x07, 0x0B, 0x0C)}
+BAR_ROWS = {"w21m": 8, "w22m": 8}                # rows a subroutine covers (default a bar, 16): half bars save 900 bytes there
 # 1-6's duels load SB5's boss music (id $0F = set $35 + song $0E, kept for 1-7) and play it after the intro:
 # their type 01 scripts' FF A0 0F (load, while the stage loads) and 42 0F 00 (play, ~500 frames in; another id
 # than the one loaded would upload it then: ~90 frames frozen) name id 6 instead (ZONE1's, which sb1m_song
@@ -70,10 +71,10 @@ SLOW_RATE = {}
 # the song does not play then; no "start" (it plays before the music)
 GOOD_RING = {"w2": 0x00}
 VOICE_INST_CROWD = 30   # 1-6 (the crowd owns instrument 29 / entry $3E): instrument nothing of its set defines
-SONG_UNITS = {"w5": (12,), "w5m": (12,), "w3m": (16,), "w6m": (12,), "w21m": (12,)}
+SONG_UNITS = {"w5": (12,), "w5m": (12,), "w3m": (16,), "w6m": (12,), "w21m": (12,), "w22m": (12,)}
 MUSIC_SCRIPTS = {0x68: (0xC71D71, 0xC71D80), 0x67: (0xC71B93, 0xC71BA2), 0x69: (0xC71F1D, 0xC71F2C), 0x6B: (0xC7215A, 0xC72169)}
-# 2-1's scripts: load (FF A0 07) and play (42 07 00) music id 7, ZONE2's -> id 6, as World 1's
-ZONE2_SCRIPTS = {0x1C: (0xC62637, 0xC62645)}
+# 2-1's and 2-2's scripts: load (FF A0 07) and play (42 07 00) music id 7, ZONE2's -> id 6, as World 1's
+ZONE2_SCRIPTS = {0x1C: (0xC62637, 0xC62645), 0x23: (0xC62C24, 0xC62C2C)}
 SB5_SET, SB5_SONG = 0x2C, 0x05       # SB5's ZONE1 song: its sequence (set), its samples (song)
 # SB5 directory entries the jingles name but never play: only the start jingle's percussion records (no key-on
 # of it in Mesen, the jingle keeps its percussion off) -> a silent block (2187 bytes saved)
@@ -569,7 +570,7 @@ def slow_rate(data, loop_off, q):
     return bytes(out), s // 16 * 9, float(1 / r)
 
 
-def build(image, path, rom, sb1_dir, unit_choices=(24, 16, 12), cheer_dir=None, b_lo=None, portal=False,
+def build(image, path, rom, sb1_dir, unit_choices=(24, 16, 12), cheer_dir=None, b_lo=None, portal=None,
           voice_dir=None, voice_steps=0, slow=(), good_ring=None, drums=DRUMS, bar_rows=ROWS_PER_BAR):
     """cheer_dir: also the crowd SFX (features/crowd.py). b_lo: start of game_sfx's cornered part B, kept free
     up to crowd.HIGH_LO ($DD00): gs_song sends it after the song (song 5 has room for B there). portal: also
@@ -654,6 +655,8 @@ def build(image, path, rom, sb1_dir, unit_choices=(24, 16, 12), cheer_dir=None, 
         semis = [12 * math.log2(p / BASE_PITCH) for p in ps]
         c = math.atan2(sum(math.sin(2 * math.pi * x) for x in semis), sum(math.cos(2 * math.pi * x) for x in semis))
         c /= 2 * math.pi
+        while round(semis[0] - c) < -24:      # (2-2's bass: below Hudson's note 0) the notes an octave up
+            c -= 12
         mult = round(BASE_MULT * 2 ** (c / 12))
         notemap = {}
         for p, x in zip(ps, semis):
@@ -727,6 +730,13 @@ def build(image, path, rom, sb1_dir, unit_choices=(24, 16, 12), cheer_dir=None, 
     portal_info = None
     if portal:
         from . import portal_sfx
+    if portal == "hatch":       # 2-1's, 2-2's gate: its own tone (a directory entry of portal_sfx's, no song sample)
+        n = len(portal_sfx.hatch_sequence(0))
+        pa, ta = space.alloc(n, "the hatch's sound"), space.alloc(len(portal_sfx.tone()), "the hatch's tone")
+        seq = portal_sfx.hatch_sequence(pa)          # (the header has its address: apart, so that the songs share the rest)
+        blocks += [(pa, seq[:3]), (pa + 3, seq[3:]), (ta, portal_sfx.tone())]
+        portal_info = (pa, struct.pack("<HH", ta, ta))
+    elif portal:
         if portal_sfx.BELL not in dir_of:
             raise BuildError(f"SB1 music {os.path.basename(path)}: no SB1 bell (sample {portal_sfx.BELL:02X}) for "
                              "the portal sound")
@@ -891,7 +901,8 @@ def apply(rb, sound_dir, b_lo, portal_table=None, voice_table=None, corner_table
     portal sound's entries (long)], then $FF)."""
     from . import portal_sfx
     table, infos, lists, pinfo = bytearray(), [], {}, {}
-    portal_songs = {name for stage, name, _ in STAGES if stage in portal_sfx.STAGES}
+    portal_songs = {name: "hatch" if stage in portal_sfx.HATCH_STAGES else "bell"
+                    for stage, name, _ in STAGES if stage in portal_sfx.STAGES}
     from . import voice_sfx
     voice_songs = {name for stage, name, _ in STAGES if stage in voice_sfx.STAGES}
     vinfo, built = {}, {}
@@ -901,7 +912,7 @@ def apply(rb, sound_dir, b_lo, portal_table=None, voice_table=None, corner_table
             blocks, info = build(image, os.path.join(sound_dir, f"sb1_{name}_song.txt"), rb.d, sb1_dir,
                                  SONG_UNITS.get(name, (24, 16, 12)),
                                  sound_dir if name in crowd.SONGS else None, None if name in NO_PART_B else b_lo,
-                                 portal=name in portal_songs, voice_dir=sound_dir if name in voice_songs else None,
+                                 portal=portal_songs.get(name), voice_dir=sound_dir if name in voice_songs else None,
                                  voice_steps=voice_sfx.START_STEPS.get(stage, 0), slow=SLOW_RATE.get(name, ()),
                                  good_ring=GOOD_RING.get(name), drums=SONG_DRUMS.get(name, DRUMS),
                                  bar_rows=BAR_ROWS.get(name, ROWS_PER_BAR))
@@ -977,7 +988,7 @@ def apply(rb, sound_dir, b_lo, portal_table=None, voice_table=None, corner_table
         for stage, name, _ in STAGES:
             if stage in portal_sfx.STAGES:
                 seq, bell = pinfo[name]
-                pl = rb.alloc("bulk", tm._list(portal_sfx.entries(seq, bell)),
+                pl = rb.alloc("bulk", tm._list(portal_sfx.entries(seq, bell, stage)),
                               f"World 1 portal sound: stage ${stage:02X} entries (SFX ${portal_sfx.CMD:02X}, SB1 bell)")
                 ptab += bytes([stage]) + pl.to_bytes(3, "little")
         ptab.append(0xFF)

@@ -36,8 +36,8 @@ w2_back:
     sta $1EDD,x
     rtl
 
-; The gate (JSL, world1's clear op on 2-1): as SB6 Unity's EndStageGate, !GATEWAIT frames, its sound (game_sfx's clip,
-; loaded into the voices' ring meanwhile) with the half open tiles, !GATEMID frames, the open ones; then its bottom
+; The gate (JSL, world1's clear op on 2-1): as SB6 Unity's EndStageGate, !GATEWAIT frames, Exit Open (game_sfx's clip,
+; loaded into the voices' ring meanwhile), !GATESTEP frames, Gate Opening (2-2's) with the half open tiles, !GATEMID frames, the open ones; then its bottom
 ; middle cell !GATECELL is floor (asm/world1.asm portal_task puts the undrawn portal there)
 w2_gate_start:
     php
@@ -70,12 +70,17 @@ w2_gate:
     bra .end
 +   cmp #!GATEWAIT
     bne +
-    lda #$02
+    lda #$02                    ; unlocked: Exit Open
+    jsr gate_sound
+    bra .end
++   cmp #!GATEWAIT+!GATESTEP
+    bne +
+    lda #$04                    ; it opens: Gate Opening (2-2's)
     jsr gate_sound
     ldx #$00
     jsr gate_draw
     bra .end
-+   cmp #!GATEWAIT+!GATEMID
++   cmp #!GATEWAIT+!GATESTEP+!GATEMID
     bne .end
     ldx #$06
     jsr gate_draw
@@ -129,9 +134,79 @@ gate_draw:
     rts
 
 gate_cells:
-    db !GATECELLS,!GATECELLS
+    db !GATECELLS,!GATECELLS,!GATECELLS
 gate_ids:
     db !GATEIDS
+
+; 2-2's hatch (JSL, world1's clear op): as SB6 Unity's EndStageGateAnimated: !HWAIT frames, the unlocking sound (2-1's
+; clip), !HSTEP frames, then portal_task (asm/world1.asm, !HREQ) makes the portal object, which is the hatch sliding away
+; (features/portal.py HATCH_*) once an OBJ palette is free; !HLOAD frames later (its tiles are in VRAM) the open picture and
+; the hatch's sound, !HPASS frames later the bottom middle cell is floor (the object marks it a portal at its end)
+w2_hatch_start:
+    php
+    sep #$30
+    lda #$00
+    sta.l !GATETIME
+    sta.l !HREQ
+    sta.l !HMADE
+    jsl $C020A1
+    dl w2_hatch
+    db $60
+    plp
+    rtl
+
+w2_hatch:
+    php
+    sep #$30
+    phb
+    lda #$80
+    pha
+    plb
+    lda.l $7E1031
+    cmp #!STAGE2
+    bne .over
+    lda.l !HMADE
+    bne .slide
+    lda.l !GATETIME
+    cmp #!HWAIT+!HSTEP
+    bcs .end                    ; (waits for portal_task)
+    inc
+    sta.l !GATETIME
+    cmp #$01
+    bne +
+    lda #$03
+    jsr gate_sound
+    bra .end
++   cmp #!HWAIT
+    bne +
+    lda #$02
+    jsr gate_sound
+    bra .end
++   cmp #!HWAIT+!HSTEP
+    bne .end
+    lda #$01
+    sta.l !HREQ
+    bra .end
+.slide:
+    inc
+    sta.l !HMADE
+    cmp #!HLOAD+1
+    bne +
+    lda #$04
+    jsr gate_sound
+    ldx #$0C
+    jsr gate_draw
+    bra .end
++   cmp #!HLOAD+!HPASS+1
+    bne .end
+    lda #$00
+    sta $1052+!GATECELL
+.over:
+    jsl $C021CE
+.end:
+    plb
+    plp
+    rtl
 
 w2_magnets_start:
     php
@@ -232,4 +307,5 @@ print "SYM w2_safe ", hex(w2_safe)
 print "SYM w2_back ", hex(w2_back)
 print "SYM w2_magnets_start ", hex(w2_magnets_start)
 print "SYM w2_gate_start ", hex(w2_gate_start)
+print "SYM w2_hatch_start ", hex(w2_hatch_start)
 print "SYM end ", hex(end)

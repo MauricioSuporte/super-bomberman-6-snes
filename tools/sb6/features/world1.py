@@ -373,7 +373,10 @@ def code(rb, arena, anim_start=0, clown=None, portal_defs=None):
             "W1ARC": f"${arena['ext']['arc']:06X}", "BLINK": f"${blink:06X}", "BLINKN": str(nrows),
             "GATE": f"${gate:06X}", "GATEN": str(grows), "RIVALCHAR": str(RIVAL_CHAR), "INTROY": f"${INTRO_ROW * 16:02X}",
             "ANIMSTART": f"${anim_start:06X}", "CLOWNSTART": f"${clown['start']:06X}", "MAGSTART": f"${world2.SYMS['start']:06X}",
-            "GATESTART": f"${world2.SYMS['gate']:06X}", "GATESTAGE": f"${world2.MAGNET_STAGE:02X}", "GATEROW": f"${world2.GATE[1]:02X}",
+            "GATESTART": f"${world2.SYMS['gate']:06X}", "GATESTAGE": f"${world2.MAGNET_STAGE:02X}",
+            "GATESTAGE2": f"${world2.HATCH_STAGE:02X}", "GATESTART2": f"${world2.SYMS['hatch']:06X}",
+            "BOILERKIND": f"${world2.boiler_kind(rb) & 0xFFFF:04X}",
+            "HREQ": f"${world2.HATCH_REQ:06X}", "HMADE": f"${world2.HATCH_MADE:06X}", "GATEROW": f"${world2.GATE[1]:02X}",
             "CLOWNHIT": f"${clown['hit']:06X}", "CLOWNHOLD": f"${clown['hold']:06X}", "CLOWN_TYPE": f"${sb1_enemies.KINDS['clownbody']['type']:02X}"}
     defs.update(portal_defs or {"PORTALKIND": "0"})
     pool = ITEM_POOL

@@ -129,6 +129,10 @@ if !PORTALKIND
     cmp #!GATESTAGE
     bne +
     jsl !GATESTART              ; 2-1: its gate opens (asm/world2.asm), portal_task waits for it
++   lda.l $7E1031
+    cmp #!GATESTAGE2
+    bne +
+    jsl !GATESTART2             ; 2-2: its hatch
 +   jsl $C020A1                 ; SB1's portal (features/portal.py): portal_task, every frame until made
     dl portal_task
     db $60                      ; (skipped: $C020A1 returns one byte past the dl)
@@ -155,10 +159,12 @@ endif
 center:
     lda #$07
     sta.l !DX
-    lda.l $7E1031               ; 2-1: its gate's opening (a wall until it opens)
+    lda.l $7E1031               ; 2-1, 2-2: their gate's opening (a wall until it opens)
     cmp #!GATESTAGE
+    beq ++
+    cmp #!GATESTAGE2
     bne +
-    lda #!GATEROW
+++    lda #!GATEROW
     sta.l !DY
     rts
 +
@@ -177,7 +183,13 @@ if !PORTALKIND
 portal_task:
     php
     sep #$30
-    lda.l !DY
+    lda.l $7E1031
+    cmp #!GATESTAGE2            ; 2-2: the object is the hatch itself, when asm/world2.asm asks for it
+    bne +
+    lda.l !HREQ
+    bne .slots
+    bra .wait
++    lda.l !DY
     asl a
     asl a
     asl a
@@ -190,6 +202,7 @@ portal_task:
     lda.l $7E1152,x
     and #$C0
     bne .wait
+.slots:
     ldx #$03                    ; a free palette slot 3-7 (else SB5's failure path would move P3/P4)
 -   lda.l $7E2B10,x
     beq +
@@ -240,7 +253,12 @@ portal_task:
     lda.l $7E1031
     cmp #!GATESTAGE
     beq +                       ; (2-1: the gate's sound played when it opened)
-    lda #$02                    ; group 2 $33 (SB5's portal sound) with PKIND = 2: asm/game_sfx.asm, which
+    cmp #!GATESTAGE2
+    bne ++
+    lda #$01                    ; (2-2: asm/world2.asm goes on)
+    sta.l !HMADE
+    bra +
+++    lda #$02                    ; group 2 $33 (SB5's portal sound) with PKIND = 2: asm/game_sfx.asm, which
     sta.l !PKIND                ; mutes that id (a dead enemy's score), plays the portal's SFX $62 instead
     xba
     lda #$33
@@ -263,7 +281,19 @@ w1_kind:
     adc #$CD
     sta $CA
     lda.l !PKIND
-    beq +
+    bne +
+    lda.l $7E1031               ; 2-2's boiler door (SB5's kind 6): in the Gurorin's OBJ palette (world2.py BOILER_KIND)
+    cmp #!GATESTAGE2
+    bne ++
+    lda $B5
+    cmp #10*5
+    bne ++
+    lda.b #!BOILERKIND&$FF
+    sta $C9
+    lda.b #(!BOILERKIND>>8)&$FF
+    sta $CA
+    rtl
++
     lda.b #!PORTALKIND&$FF
     sta $C9
     lda.b #(!PORTALKIND>>8)&$FF
@@ -275,7 +305,14 @@ w1_kind:
     sta $C9
     lda.b #(!GATEKIND>>8)&$FF
     sta $CA
-+   rtl
++   lda.l $7E1031
+    cmp #!GATESTAGE2
+    bne ++
+    lda.b #!HATCHKIND&$FF
+    sta $C9
+    lda.b #(!HATCHKIND>>8)&$FF
+    sta $CA
+++  rtl
 endif
 
 door_task:

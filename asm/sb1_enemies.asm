@@ -3098,8 +3098,209 @@ nearest:
 +   clc
     rts
 
+; ---------------------------------------------------------------------------
+; 2-2: SB6 Unity's Gurorin (GurorinMovementController) with SB5's own cell tests: the joke (its animation: 30 frames,
+; 30 held, 30), then it rolls a random open way at 10 cells a second (3, 3, 2 pixels: a cell in 6 frames) until a cell
+; with 3 ways or more, one or none, or the way ahead shut. A bomb put in the cell ahead sends it back to the last one.
+; !WSPD: 1 rolling; !WT: joke frames; $164A: pixels left to the next cell.
+!JOKE = 90
+sb6_gurorin:
+    lda $0E20
+    ora $0E21
+    beq +
+    jml $C34C13                 ; stop-watch
++   stz $1FF2
+    lda #$01
+    sta.l !WNEAR
+    %c3($C34B7B)                ; contact with the players, flames; the cell $16AA
+    lda #$00                    ; (keeps C)
+    sta.l !WNEAR
+    bcc +
+    rtl                         ; dead
++   lda.l !WSET,x
+    cmp #$A5
+    beq +
+    lda #$A5
+    sta.l !WSET,x
+    jsr gu_stop
++   lda.l !WSPD,x
+    beq +
+    jmp .roll
++   lda.l !WT,x
+    inc
+    sta.l !WT,x
+    cmp #!JOKE
+    bcs +
+    jmp .done
++   phy
+    jsl $C01DC4                 ; a random way, then the next ones
+    sep #$30
+    ply
+    and #$03
+    inc
+    sta.l !WTMP
+    lda #$04
+    sta.l !WTMP+1
+.try:
+    lda.l !WTMP
+    sta $1FEC
+    %c3($C3456E)
+    bcs .way
+    lda.l !WTMP
+    and #$03
+    inc
+    sta.l !WTMP
+    lda.l !WTMP+1
+    dec
+    sta.l !WTMP+1
+    bne .try
+    jsr gu_stop                 ; shut in: the joke again
+    jmp .done
+.way:
+    lda.l !WTMP
+    sta $1632,x
+    lda #$01
+    sta.l !WSPD,x
+    lda #$10
+    sta $164A,x
+    jsr gu_anim
+    jmp .move
+.roll:
+    lda $164A,x
+    beq .cell
+    cmp #$09                    ; first half of the way: the cell ahead may have got a bomb
+    bcc .move
+    lda $1632,x
+    sta $1FEC
+    %c3($C3456E)
+    bcs .move
+    lda $1632,x                 ; back
+    inc
+    and #$03
+    inc
+    sta $1632,x
+    lda #$10
+    sec
+    sbc $164A,x
+    sta $164A,x
+    jsr gu_anim
+    bra .move
+.cell:
+    %c3($C34610)                ; open ways -> $A5 bits 3-0 (right, down, left, up)
+    lda #$00
+    sta.l !WTMP
+    lda $A5
+    ldy #$04
+-   lsr a
+    bcc +
+    pha
+    lda.l !WTMP
+    inc
+    sta.l !WTMP
+    pla
++   dey
+    bne -
+    lda.l !WTMP
+    cmp #$02
+    bne .stop
+    lda $1632,x
+    sta $1FEC
+    %c3($C3456E)
+    bcc .stop
+    lda #$10
+    sta $164A,x
+    bra .move
+.stop:
+    jsr gu_stop
+    bra .done
+.move:
+    lda $164A,x
+    cmp #$0A
+    beq .two
+    cmp #$02
+    beq .two
+    lda #$03
+    cmp $164A,x                 ; (never past the cell)
+    bcc .step
+    lda $164A,x
+    bra .step
+.two:
+    lda #$02
+.step:
+    sta.l !WTMP
+    lda $164A,x
+    sec
+    sbc.l !WTMP
+    sta $164A,x
+    lda $1632,x
+    cmp #$01
+    beq .right
+    cmp #$02
+    beq .down
+    cmp #$03
+    beq .left
+    lda $1872,x
+    sec
+    sbc.l !WTMP
+    sta $1872,x
+    bra .done
+.right:
+    lda $182A,x
+    clc
+    adc.l !WTMP
+    sta $182A,x
+    bra .done
+.down:
+    lda $1872,x
+    clc
+    adc.l !WTMP
+    sta $1872,x
+    bra .done
+.left:
+    lda $182A,x
+    sec
+    sbc.l !WTMP
+    sta $182A,x
+.done:
+    ldy $17FA,x
+    %c3($C34CFC)                ; sprite position, the cell's enemy bit
+    rtl
+
+; the joke from its start, on the cell's center
+gu_stop:
+    lda #$00
+    sta.l !WSPD,x
+    sta.l !WT,x
+    stz $164A,x
+    %c3($C344AA)
+    lda $1632,x                 ; facing right: mirrored
+    cmp #$01
+    beq +
+    lda #!AGUR
+    bra gu_show
++   lda #!AGUR+3
+    bra gu_show
+; rolling (Unity's one picture, mirrored to the right)
+gu_anim:
+    lda $1632,x
+    cmp #$01
+    beq +
+    lda #!AGUR+1
+    bra gu_show
++   lda #!AGUR+2
+gu_show:
+    ldy $17FA,x
+    phx
+    phy
+    jsl $C011EC
+    sep #$30
+    ply
+    plx
+    rts
+
 end:
 
+print "SYM sb6_gurorin ", hex(sb6_gurorin)
 print "SYM clown ", hex(clown)
 print "SYM clown_start ", hex(clown_start)
 print "SYM clown_oam ", hex(clown_oam)

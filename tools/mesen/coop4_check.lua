@@ -5,7 +5,7 @@
 --   fps     main loop passes ($C0:0B4A) per 60 frames, worst window
 --   louie   frames in which an egg could not appear for lack of colors (asm/louies.asm louie_egg_ok: no Louie
 --           palette (slot set $FF) and no free slot 3-7)
---   shared  frames in which P3/P4 show another seat's colors (palette slot 1/2, c0_palfail)
+--   shared  frames (from 312 on: the screen is lit on every stage) in which P3/P4 show another seat's colors (palette slot 1/2, c0_palfail)
 -- Result: one line to COOP4_OUT.
 local STG = tonumber(os.getenv("COOP4_STAGE") or "0D", 16)
 local OUTF = os.getenv("COOP4_OUT") or "build/coop4.txt"
@@ -76,7 +76,7 @@ emu.addEventCallback(function()
     if not ok then louie = louie + 1 end
     for seat = 2, 3 do
       local o = r(0x17FA + seat)
-      if o < 0x80 and r(0x06DF + o) < 3 then shared = shared + 1 end
+      if k >= 312 and o < 0x80 and r(0x06DF + o) < 3 then shared = shared + 1 end
     end
     if k % 60 == 59 then if runs < worst then worst = runs end wins[#wins + 1] = runs runs = 0 end
   elseif k == 299 then runs = 0 enemies = r(0x1D50) end

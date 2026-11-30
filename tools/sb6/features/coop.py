@@ -288,6 +288,11 @@ def apply(rb, louie_tick, pick):
              "co-op: seat distances skip far seats (SB1 enemies, walkers)")
     rb.patch(0xC34B5A, bytes.fromhex("9C F2 1F 20 7B 4B"), _jsr(s("c3_walk")) + bytes([0xEA] * 3),
              "co-op: SB5's walker lets c3_near skip far seats")
+    rb.patch(0xC34641, bytes.fromhex("5A 85 9F A0 00"), _jmp(s("c3_chase")) + bytes([0xEA] * 2),
+             "co-op: nearest seat (chasers) with every seat's distances")
+    for n, a in enumerate((0xC31133, 0xC31340, 0xC32C28), 1):
+        rb.patch(a, bytes.fromhex("5A A0 00"), _jmp(s(f"c3_atk{n}")),
+                 f"co-op: ranged attack ${a:06X} with every seat's distances")
     rb.patch(0xC30452, bytes.fromhex("8D 51 1D"), _jsr(s("c3_spawn")), "co-op: 1-3's chameleons by number of players")
     rb.patch(0xC34393, bytes.fromhex("AD 25 1D"), _jsr(s("c3_record")), "co-op: campaign record mask")
     rb.patch(0xC0374D, bytes.fromhex("E0 05 90 27"), _jmp(s("c0_damage")) + b"\xEA",

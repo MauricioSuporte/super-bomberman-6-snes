@@ -187,6 +187,8 @@ gs_sound:
     lda.l $7E1031           ; ($1C up: no SB1 song, so no bell)
     cmp #!GATE_STAGE
     beq .gate
+    cmp #!GATE_STAGE2
+    beq .gate
     cmp #$1C
     pla
     bcs .no
@@ -198,9 +200,16 @@ gs_sound:
     lda.l !gs_valid
     beq .no
     bra .yes
-.gate:                      ; 2-1's gate: 3 its sound goes into the ring, 2 it plays (else SB5's portal sound)
-    pla
+.gate:                      ; World 2's gates: 3 the sound goes into the ring, 2 it plays (else SB5's portal sound),
+    pla                     ; 4 (2-2) the hatch slides (portal_sfx.HATCH)
+    cmp #$04
+    beq .hatch
     jsr vs_gate
+    bcs .yes
+    bra .no
+.hatch:
+    lda #!CMD_PORTAL
+    jsr play
     bcs .yes
     bra .no
 .stream:
@@ -503,6 +512,27 @@ vs_ask:
     rts
 
 ; 2-1's gate (A = 3 load its clip into the ring, 2 play it); C = 1 handled
+; B's ARAM goes to a voice (not on a stage whose ring is a range of its own). Keeps A, X, P
+vs_bout:
+    php
+    rep #$30
+    pha
+    phx
+    lda.l !vs_rec
+    and #$00FF
+    asl a
+    tax
+    sep #$20
+    lda.l !VOICE_TAB+14+5*!VS_BCLIP,x
+    beq +
+    lda #$00
+    sta.l !vs_bok
++   rep #$30
+    plx
+    pla
+    plp
+    rts
+
 vs_gate:
     xba
     lda.l !vs_on
@@ -511,8 +541,7 @@ vs_gate:
     xba
     cmp #$03                ; (no ring: nothing to load, SB5's sound at the opening)
     rts
-+   lda #$00                ; B's ARAM goes to the clip
-    sta.l !vs_bok
++   jsr vs_bout             ; B's ARAM goes to the clip
     xba
     cmp #$03
     beq .load
@@ -896,8 +925,7 @@ vs_run:
 +   cmp.l !vs_clip
     beq +
     sta.l !vs_clip          ; another clip: its first blocks first
-    lda #$00
-    sta.l !vs_bok
+    jsr vs_bout
     rep #$20
     lda #$0000
     sta.l !vs_sent

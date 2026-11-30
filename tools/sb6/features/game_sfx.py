@@ -319,7 +319,7 @@ def apply(rb, sound_dir, cache_dir):
     defs.update(CORNER_TAB=f"${ctab:06X}", VS_HEAD=voice_sfx.HEAD, VS_LAT=voice_sfx.LAT, VS_BEHIND_START=voice_sfx.BEHIND_START, VS_BCLIP=len(voice_sfx.CLIPS))
     defs.update(VOICE_TAB=f"${vtab:06X}", VS_REC=voice_sfx.REC, VS_CMD=f"${voice_sfx.CMD:02X}", VS_CMD_GOOD=f"${voice_sfx.CMD_GOOD:02X}",
                 VS_DELAY=voice_sfx.START_DELAY, VS_K=voice_sfx.K, VS_KOFF=voice_sfx.K_OFF,
-                VS_GATE=voice_sfx.GATE_CLIP, GATE_STAGE=f"${voice_sfx.GATE_STAGES[0]:02X}",
+                VS_GATE=voice_sfx.GATE_CLIP, GATE_STAGE=f"${voice_sfx.GATE_STAGES[0]:02X}", GATE_STAGE2=f"${voice_sfx.GATE_STAGES[1]:02X}",
                 VS_END_SONG=f"${voice_sfx.END_SONG:02X}", VS_END_KEY=f"${voice_sfx.END_KEY:02X}",
                 VS_END_ST1=f"${voice_sfx.END_STAGES[0]:02X}", VS_END_ST2=f"${voice_sfx.END_STAGES[1]:02X}",
                 VS_AHEAD=voice_sfx.AHEAD, VS_BEHIND=voice_sfx.BEHIND, VS_TAIL=voice_sfx.TAIL, VS_CH=voice_sfx.CH,

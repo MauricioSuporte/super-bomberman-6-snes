@@ -35,16 +35,16 @@ from . import title_music as tm
 # only, from its piano's ARAM: sb1_music.GOOD_RING), 1-6 (its first duel: the start jingle plays once, the next duels follow on without it and no clear
 # jingle ends one)
 # 2-1 ($1C): its song leaves 3.6 KB below part B, so its ring holds every clip whole, "start" at full rate
-STAGES = (0x0D, 0x11, 0x18, 0x10, 0x17, 0x67, 0x1C)
+STAGES = (0x0D, 0x11, 0x18, 0x10, 0x17, 0x67, 0x1C, 0x23)
 # the boss stages' end (1-6 after its Golden duel, 1-7): their boss's death asks for SB5's boss victory music (id $0F =
 # set $35 + song END_SONG), which takes the SB1 song's ARAM; a "good" plays with the boss clear jingle (0/$22) from
 # a ring in what that song leaves of the sequence area (END_LO: after its sequences, up to the SFX tables at
 # $4400). Their record: stage byte END_KEY, found by vs_reset when gs_song = END_SONG on these stages
 END_SONG, END_SET, END_KEY, END_STAGES = 0x0E, 0x35, 0xFE, (0x67, 0x68)   # ($1031 = $67 the whole tournament)
 CLIPS = [("start", 0.5), ("good1", 0.5), ("good2", 0.5), ("good3", 1.0)]   # Unity's volumes
-# 2-1's gate (features/world2.py): the fan game's Sounds/Exit Open.mp3 as clip GATE_CLIP, played like a good one when
-# the gate opens (group 2 $33 with $7F:FB14 = 2 in that stage; 3 = loads it into the ring before: asm/game_sfx.asm vs_gate)
-GATE, GATE_STAGES, GATE_CLIP = ("exit_open", 1.0), (0x1C,), 5      # (4 = part B)
+# 2-1's and 2-2's gates (features/world2.py): the fan game's Sounds/Exit Open.mp3 as clip GATE_CLIP, played like a good one when
+# the gate opens (group 2 $33 with $7F:FB14 = 2 in those stages; 3 = loads it into the ring before: asm/game_sfx.asm vs_gate)
+GATE, GATE_STAGES, GATE_CLIP = ("exit_open", 1.0), (0x1C, 0x23), 5      # (4 = part B)
 K_OFF = 41                  # K in a VOICE_TAB record (after 6 clips)
 CMD, CMD_GOOD = 0x63, 0x64  # Hudson SFX (pointer table entries $42-$43: SB5 points $63-$66 at a dummy)
 # "start" keys on START_DELAY main-loop passes after the start jingle's request: in 1-1 (measured in Mesen) the
@@ -68,7 +68,7 @@ HEAD = 64                   # blocks of a clip loaded after it is asked for (a g
 # it plays costs frames. Per stage, START_STEPS semitones lower (its own sequence's note in that stage's song): 1-3
 # so that it fits its ring whole (nothing sent while it plays); 1-1 keeps 11 kHz (its ring holds 55%: the rest
 # streams, coop4 >= 50 fps), 1-4 / 1-5 (150 blocks: part B's ARAM only) as low as it still sounds like a voice
-START_STEPS = {0x0D: 3, 0x18: 7, 0x10: 12, 0x17: 9, 0x67: 9}
+START_STEPS = {0x0D: 3, 0x18: 7, 0x10: 12, 0x17: 9, 0x67: 9, 0x23: 3}
 # asm/game_sfx.asm vs_tick (blocks, scanlines): a transfer of at most CH blocks; the ring holds at least AHEAD
 # blocks past the play position (3 frames + 5) and is written only BEHIND blocks behind it (key-on latency, the
 # DSP's read-ahead); a voice is over TAIL blocks after its last; on idle time a transfer starts under line VSTART,
@@ -288,10 +288,10 @@ def late(rb, sound_dir, part_b):
             imgs.append((0, 0))
         if rb.d[rec & 0x3FFFFF] in GATE_STAGES:
             g = gate(sound_dir)
-            if len(g) > 9 * nr or len(g) > max(len(d) for d, _ in cl[1:]):   # (its SFX = a good one's: a note as long)
-                raise BuildError("voice SFX: the gate's sound is longer than its ring or a good one")
+            if len(g) > max(len(d) for d, _ in cl[1:]):     # (its SFX = a good one's: a note as long; streamed as one)
+                raise BuildError("voice SFX: the gate's sound is longer than a good one")
             if "gate" not in images:
-                images["gate"] = rb.alloc(REGIONS, ring_image(g, 1 << 20), "voice SFX: 2-1's gate (BRR)")
+                images["gate"] = rb.alloc(REGIONS, ring_image(g, 1 << 20), "voice SFX: World 2's gates (BRR)")
                 total += len(g)
             imgs.append((images["gate"], len(g) // 9))
         else:

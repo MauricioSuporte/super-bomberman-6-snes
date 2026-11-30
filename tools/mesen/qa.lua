@@ -319,6 +319,29 @@ function OPS.evict(st)
     end
   end
 end
+-- flame x y: the first enemy of type $0C goes to the cell and tries its attack at once ($1ECA = $FF), the other enemies
+-- go to the corner (1, 1) and lose their OBJ contact with the seats (actor x/y, cell, object)
+function OPS.flame(st)
+  local first = true
+  for a = 5, 23 do
+    local obj = r(0x17FA + a)
+    if obj ~= 0xFF and r(0x16C2 + a) ~= 0 then
+      local x, y = 1, 1
+      if first and r(0x16C2 + a) == 0x0C then
+        x, y, first = st[3], st[4], false
+        wr(0x1ECA + a, 0xFF)
+      end
+      local c = r(0x16AA + a)
+      local dx, dy = 16 * x - r(0x182A + a), 16 * y - r(0x1872 + a)
+      wr(0x182A + a, 16 * x) wr(0x1842 + a, 0) wr(0x1872 + a, 16 * y) wr(0x188A + a, 0)
+      wr(0x1812 + a, 0) wr(0x185A + a, 0) wr(0x164A + a, 0)
+      wr(0x1152 + c, r(0x1152 + c) & ~0x10)
+      wr(0x16AA + a, (y << 4) | x)
+      local px, py = (r(0x055F + obj) | (r(0x0560 + obj) << 8)) + dx, (r(0x05BF + obj) | (r(0x05C0 + obj) << 8)) + dy
+      wr(0x055F + obj, px) wr(0x0560 + obj, px >> 8) wr(0x05BF + obj, py) wr(0x05C0 + obj, py >> 8)
+    end
+  end
+end
 function OPS.read(st) W(string.format("V %d %s %s", k, st[3], hexs(st[4] >= 0x10000 and (0x7F0000 + (st[4] & 0xFFFF)) or st[4], st[5], st[4] >= 0x10000 and emu.memType.snesMemory or nil))) end
 -- spawn: the start state of tools/coop4_check.py spawn_safety ("V k spawn <text>", lines joined by "|")
 function OPS.spawn(st)

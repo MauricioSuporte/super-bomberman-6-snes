@@ -11,7 +11,16 @@
 * its exit: no portal is drawn; once the enemies are dead SB6 Unity's gate (Door2-1, the 3 x 2 cells at the top middle)
   opens as its EndStageGate does (asm/world2.asm w2_gate, sound: voice_sfx.GATE) and the portal object, undrawn
   (portal.py GATE_*), waits in its opening.
-2-2 to 2-7 are SB5 zone 2 stages until the owner picks theirs. Music: 2-1 = features/sb1_music.py "w21m", the others SB5's.
+2-2 ($23, SB5's 2-8, the furnace):
+* SB5's vents (its fixed soft blocks, FF F1 / F4: they rekindle) and boiler hatch (FF F5) with the four corners opened and
+  shut in by vents (VENTS; the stage has no random soft blocks).
+* SB5's ember and red flame (types $0B / $0C) in one OBJ palette (the ember in type $10's slot: $0B is 2-1's bomb enemy
+  now) and SB6 Unity's Gurorin (sb1_enemies.KINDS "gurorin").
+* its exit, 2-1's cells: SB6 Unity's 2-2 hatch (assets/world2/hatch_door.png closed / open, hatch.png): 1 s after the clear
+  the unlocking sound, 1 s later the hatch (the portal object itself, portal.py HATCH_*) slides away (EndStageGateAnimated)
+  with its own sound (portal_sfx.HATCH); the opening is floor 2 s later (asm/world2.asm w2_hatch).
+2-3 to 2-7 are SB5 zone 2 stages until the owner picks theirs. Music: 2-1 / 2-2 = features/sb1_music.py "w21m" / "w22m",
+the others SB5's.
 """
 import os
 import struct
@@ -26,16 +35,17 @@ from ..snesgfx import encode_4bpp
 ASSETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "assets", "world2")
 ASM = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "asm", "world2.asm")
 NEXT_WORLD = 0x2B                  # World 3's first stage (SB5's)
-CHAIN = [                          # (stage id, number, next stage): SB5's 2-1 2-2 2-3 (castle) 2-9 2-10 2-11 (toys) 2-12
-    (0x1C, 1, 0x1D), (0x1D, 2, 0x1E), (0x1E, 3, 0x24), (0x24, 4, 0x25), (0x25, 5, 0x26), (0x26, 6, 0x27),
-    (0x27, 7, NEXT_WORLD),        # (the furnace stages $20-$23 have no safe start for P3 / P4)
+CHAIN = [                          # (stage id, number, next stage): SB5's 2-1 2-8 2-3 (castle) 2-9 2-10 2-11 (toys) 2-12
+    (0x1C, 1, 0x23), (0x23, 2, 0x1E), (0x1E, 3, 0x24), (0x24, 4, 0x25), (0x25, 5, 0x26), (0x26, 6, 0x27),
+    (0x27, 7, NEXT_WORLD),        # (the other furnace stages, $20-$22, have no safe start for P3 / P4)
 ]
 STATUE, ROBOT, BOMB, TOY, TOY2 = 0x09, 0x0A, 0x0B, 0x0D, 0x0E
+FLAME, EMBER, GURORIN = 0x0C, 0x10, 0x38
 # stages whose enemies are placed here: (x, y, type); 6 or more walking cells away from the four corners
 # (tools/coop4_check.py). Stages not listed keep SB5's.
 ENEMIES = {
     0x1C: [(7, 3, ROBOT), (9, 5, ROBOT), (5, 8, STATUE), (7, 8, STATUE), (3, 5, BOMB)],
-    0x1D: [(3, 6, ROBOT), (5, 6, ROBOT), (9, 7, STATUE), (9, 3, STATUE), (11, 6, ROBOT)],
+    0x23: [(7, 3, FLAME), (5, 8, FLAME), (9, 4, EMBER), (9, 8, EMBER), (7, 9, GURORIN)],
     0x1E: [(7, 2, STATUE), (5, 8, STATUE), (7, 8, ROBOT), (9, 8, STATUE), (9, 6, ROBOT)],
     0x24: [(5, 5, TOY2), (3, 7, TOY), (9, 7, TOY), (11, 7, TOY2)],
     0x25: [(3, 7, TOY), (5, 9, TOY2), (7, 7, TOY2), (9, 9, TOY2), (11, 7, TOY)],
@@ -62,6 +72,29 @@ GATE = (7, 1)                      # the opening's cell (bottom middle of the 3 
 GATE_WAIT, GATE_MID = 60, 11       # frames: Unity's EndStageGate openDelay 1 s, midStepDelay 0.18 s
 GATE_TIME = 0x7FFBBC
 GATE_IDS = []                      # (filled by _stage: the half open frame's metatiles, then the open one's)
+# 2-2
+HATCH_STAGE = 0x23
+HATCH_PNG = "hatch_door.png"       # assets/world2: 48 x 32 closed / open (SB6 Unity's 2-2 tiles and 2-2Gate)
+HATCH_PAL = 5                      # BG palette (CGRAM $50): the boiler's, it has every color
+HATCH_WAIT, HATCH_STEP = 60, 60    # frames: clear -> unlocking sound (1 s) -> the hatch slides (1 s)
+HATCH_LOAD, HATCH_PASS = 9, 120    # frames: object made -> its tiles are in VRAM, the open picture; -> floor (2 s)
+HATCH_REQ, HATCH_MADE = 0x7FFBBD, 0x7FFBBE     # 1 = portal_task may make the object; frames since it did
+HATCH_IDS = []                     # (filled by _stage22: the open picture's metatiles)
+THEME2, ARC2, MAP2_PTR = 8, 8, 0xD0A2D9
+THEME2_IDS = 86
+# tiles of archive 8 no id of map $17 (nor the fire along the pipe, the vents, the animated tiles) draws: the hatch's
+SPARE_TILES = [0x108, 0x109, 0x15E, 0x15F, 0x162, 0x163, 0x164, 0x165, 0x16A, 0x16B, 0x172, 0x173, 0x174, 0x175, 0x17A, 0x17B,
+               0x1CC, 0x1CD, 0x1DC, 0x1DD, 0x1EA, 0x1EB, 0x1EC, 0x1ED, 0x1EE, 0x1EF, 0x1F0, *range(0x1F1, 0x200)]
+VENT_ID, FLOOR2_ID = 0x4F, 0x03
+# SB5's list 3 ($C2:3A44: FF F1 / F4) with the corners shut in; (7, 2) is floor now (the exit's way)
+VENTS = [(1, 3), (11, 2), (3, 2), (5, 2), (9, 2), (12, 3), (6, 5), (12, 5), (1, 7), (8, 7), (12, 7), (2, 9), (12, 9),
+         (3, 10), (5, 10), (7, 10), (9, 10), (11, 10),
+         (3, 1), (11, 1), (13, 3), (1, 9), (13, 9), (3, 11), (11, 11)]
+MAP2 = {(1, 11): FLOOR2_ID, (0, 11): 0x2E, (0, 12): 0x1F, (14, 11): 0x2F, (15, 11): 0x3F, (15, 12): 0x20,
+        (7, 2): FLOOR2_ID}
+VENT_LIST = 0xC239D6 + 3 * 3
+EMBER_ARC, FIRE_PAL = 0x12, 0x0C
+TYPE10_REC = bytes.fromhex("121038082c010634005a4bc361080202")
 ENEMY_ARC, ENEMY_PAL, STATUE_PAL = 0x0D, 0x0B, 0x09
 RECORDS = 0xC3005C
 BOMB_REC = bytes.fromhex("0402380705010600005a4bc386070103")    # SB5's type 02
@@ -75,6 +108,15 @@ OLD_DATA = [  # (region, start, size, crc32, purpose); an LZ's first byte stays 
     ("free_d0_theme7", 0xD00416, 224, 0x0F759973, "freed SB5 theme 7 metatiles"),
     ("free_d0_coll7", 0xD080CE, 28, 0xC50037C9, "freed SB5 theme 7 collision"),
     ("free_81_pal9", 0xC18A10, 22, 0xF91D5426, "freed SB5 set 8 palette 9, bank $81"),
+    ("free_cb_type10", 0xCB4B2A, 3250, 0x1E87C323, "freed SB5 type $10 tiles (set 8 archive $12; SB5 2-4 / 2-7, out of the chain)"),
+    ("free_cb_flame", 0xCB3461, 1266, 0x1351B897, "freed SB5 furnace flame tiles (set 8 archive $0E)"),
+    ("free_cc_type37", 0xCC1F28, 1481, 0x40D8987F, "freed SB5 types $37 / $38 tiles (set 8 archive $32; placed by no stage)"),
+    ("free_cd_stage8", 0xCD44FE, 6939, 0x89A623FB, "freed SB5 furnace stage tiles (set 4 archive 8)"),
+    ("free_d0_map17", 0xD0AA9A, 89, 0x9B84EDD6, "freed SB5 stage map $17"),
+    ("free_d0_theme8", 0xD004F6, 688, 0xC0E035D6, "freed SB5 theme 8 metatiles"),
+    ("free_d0_coll8", 0xD080EA, 86, 0xC9B2A529, "freed SB5 theme 8 collision"),
+    ("free_81_palbc", 0xC18A46, 62, 0x6830B752, "freed SB5 set 8 palettes $0B / $0C, bank $81"),
+    ("free_81_pal10", 0xC18AEE, 36, 0xB66976CF, "freed SB5 set 8 palette $10, bank $81"),
 ]
 STAGE_DATA = ("free_cd_stage7", "free_d0_map10", "free_d0_theme7", "free_d0_coll7")
 
@@ -119,29 +161,39 @@ def door_frames():
     return [px[32 * k:32 * k + 32] for k in range(3)]
 
 
-def _door(tiles):
+def _door(tiles, frames=None, pal=DOOR_PAL, first=MAGNET_ID + 4, spare=None):
     """-> (tiles + the door's, its metatiles' words, ids of the three frames' six cells): 8 x 8 tiles stored once,
-    flips included, and metatiles too."""
+    flips included, and metatiles too. spare: tile numbers to use (else after the others)."""
     tiles = bytearray(tiles)
     have = {}
+    spare = list(spare) if spare else None
 
     def word(g):
         for hf, vf in ((0, 0), (1, 0), (0, 1), (1, 1)):
             f = g[::-1 if vf else 1, ::-1 if hf else 1]
             t = have.get(f.tobytes())
             if t is not None:
-                return t | DOOR_PAL << 10 | hf << 14 | vf << 15
-        have[g.tobytes()] = t = 0x100 + len(tiles) // 32
-        tiles.extend(encode_4bpp(g))
-        return t | DOOR_PAL << 10
+                return t | pal << 10 | hf << 14 | vf << 15
+        if spare is None:
+            t = 0x100 + len(tiles) // 32
+        elif spare:
+            t = spare.pop(0)
+        else:
+            raise BuildError("world2: no spare tile left for the door")
+        have[g.tobytes()] = t
+        o = 32 * (t - 0x100)
+        if len(tiles) < o + 32:
+            tiles.extend(bytes(o + 32 - len(tiles)))
+        tiles[o:o + 32] = encode_4bpp(g)
+        return t | pal << 10
     meta, ids = [], []
-    for fr in door_frames():
+    for fr in frames or door_frames():
         for cy in (0, 16):
             for cx in (0, 16, 32):
                 w = tuple(word(fr[cy + y:cy + y + 8, cx + x:cx + x + 8].copy()) for y in (0, 8) for x in (0, 8))
                 if w not in meta:
                     meta.append(w)
-                ids.append(MAGNET_ID + 4 + meta.index(w))
+                ids.append(first + meta.index(w))
     return bytes(tiles), [x for w in meta for x in w], ids
 
 
@@ -199,6 +251,115 @@ def _stage(rb):
         rb.patch(at, bytes(rb.d[off(at):off(at) + 2]), rb.le16(a & 0xFFFF), f"2-1: theme 7 {what}")
     a = rb.alloc(["free_d0_map10", "free_d4_options", "bulk"], lz.compress(bytes(grid)), "2-1: map $10 with the magnets")
     rb.patch(0xD0A2C4, b"\x02\xa8\xd0", rb.le24(a), "2-1: map $10")
+
+
+def hatch_frames(colors):
+    """Closed, open: 32 x 48 palette entries each (colors: BG palette HATCH_PAL's 16 words)."""
+    from PIL import Image
+    im = Image.open(os.path.join(ASSETS, HATCH_PNG)).convert("RGB")
+    if im.size != (48, 64):
+        raise BuildError("assets/world2/hatch_door.png must be 48 x 64")
+    lut = {c: k for k, c in reversed(list(enumerate(colors))) if k}
+    px = np.array([[lut.get((int(p[0]) >> 3) | (int(p[1]) >> 3) << 5 | (int(p[2]) >> 3) << 10, 0) for p in row]
+                   for row in np.array(im)], np.uint8)
+    if not px.all():
+        raise BuildError("hatch_door.png: a color is not in 2-2's palette 5")
+    return [px[:32], px[32:]]
+
+
+def _stage22(rb):
+    """2-2: archive 8 + the hatch's tiles, theme 8 + its metatiles, map $17 with the hatch, the corners and VENTS."""
+    e = 0xE30000 + _w(rb, 0xC01C96 + 2 * 4) + 8 * (ARC2 - 1)
+    if int.from_bytes(rb.d[off(e) + 4:off(e) + 7], "little") != 0xCD44FD:
+        raise BuildError("world2: set 4 archive 8 is not SB5's")
+    tiles = _lz(rb, 0xCD44FD, 7712)
+    pt = 0x810000 + _w(rb, 0xC00379 + 2 * 4)
+    p = 0x810000 + _w(rb, pt + 2 * (ARC2 - 1))
+    if (_w(rb, p), _w(rb, p + 2)) != (48, 64):
+        raise BuildError("world2: set 4 palette 8 is not SB5's")
+    colors = [_w(rb, p + 4 + 2 * (16 * (HATCH_PAL - 3) + k)) for k in range(16)]
+    newtiles, words, ids = _door(tiles, hatch_frames(colors), HATCH_PAL, THEME2_IDS, SPARE_TILES)
+    HATCH_IDS[:] = ids[6:]
+    mt, ct = _w(rb, 0xD00000 + 2 * (THEME2 - 1)), _w(rb, 0xD08000 + 2 * (THEME2 - 1))
+    if (mt, ct) != (0x04F6, 0x80EA):
+        raise BuildError("world2: theme 8 is not SB5's")
+    meta = bytes(rb.d[off(0xD00000 + mt):off(0xD00000 + mt) + 8 * THEME2_IDS]) + struct.pack(f"<{len(words)}H", *words)
+    coll = bytes(rb.d[off(0xD00000 + ct):off(0xD00000 + ct) + THEME2_IDS]) + b"\x80" * (len(words) // 4)
+    if int.from_bytes(rb.d[off(MAP2_PTR):off(MAP2_PTR) + 3], "little") != 0xD0AA99:
+        raise BuildError("world2: map $17 is not SB5's")
+    grid = bytearray(_lz(rb, 0xD0AA99, 208))
+    for (x, y), i in MAP2.items():
+        grid[16 * y + x] = i
+    for x, y in VENTS:
+        if grid[16 * y + x] not in (FLOOR2_ID, VENT_ID):
+            raise BuildError(f"world2: vent ({x}, {y}) is not on floor (id {grid[16 * y + x]:02X})")
+        grid[16 * y + x] = VENT_ID
+    if sorted(16 * y + x for x, y in VENTS) != [c for c in range(208) if grid[c] == VENT_ID] or len(VENTS) > 32:
+        raise BuildError("world2: VENTS are not map $17's")      # (32: FF F4's slots)
+    for k, c in enumerate(gate_cells()):
+        grid[c] = ids[k]
+    _free(rb, ("free_cd_stage8", "free_d0_map17", "free_d0_theme8", "free_d0_coll8"))
+    _arc_patch(rb, e, newtiles, ["free_cd_stage8", "free_c9_sheets"], "2-2: furnace tiles (set 4 archive 8) + the hatch")
+    for at, data, what, reg in ((0xD00000 + 2 * (THEME2 - 1), meta, "metatiles", "free_d0_theme8"),
+                                (0xD08000 + 2 * (THEME2 - 1), coll, "collisions", "free_d0_coll8")):
+        a = rb.alloc([reg, "d0"], data, f"2-2: theme 8 {what} + the hatch")
+        rb.patch(at, bytes(rb.d[off(at):off(at) + 2]), rb.le16(a & 0xFFFF), f"2-2: theme 8 {what}")
+    a = rb.alloc(["free_d0_map17", "free_d4_options", "bulk"], lz.compress(bytes(grid)), "2-2: map $17 (corners, vents, hatch)")
+    rb.patch(MAP2_PTR, b"\x99\xaa\xd0", rb.le24(a), "2-2: map $17")
+    a = rb.alloc(["free_d0_map17", "free_d4_options"], bytes(16 * y + x for x, y in sorted(VENTS, key=lambda v: (v[1], v[0]))) + b"\x00", "2-2: its vents (FF F1 / F4 list 3)")
+    rb.patch(VENT_LIST, bytes.fromhex("44 3A C2"), rb.le24(a), "2-2: vent list 3")
+
+
+def _fires(rb):
+    """SB5's ember (type $0B's record, tiles, colors) in type $10's slot and its red flame (type $0C) in one 15-color
+    palette: the cheapest pair of colors (pixels of the rarer one x distance) merged until 15 are left."""
+    pt = 0x810000 + _w(rb, 0xC00379 + 2 * 8)
+    pc = 0x810000 + _w(rb, pt + 2 * (FIRE_PAL - 1))
+    at = 0xE30000 + _w(rb, 0xC01C96 + 2 * 8)
+    ef, ee = at + 8 * (0x0E - 1), at + 8 * (EMBER_ARC - 1)
+    if (pc, _w(rb, pc + 2)) != (0x818A64, 14) or int.from_bytes(rb.d[off(ef) + 4:off(ef) + 7], "little") != 0xCB3460 or \
+            int.from_bytes(rb.d[off(ee) + 4:off(ee) + 7], "little") != 0xCB4B29:
+        raise BuildError("world2: SB5's flame (type $0C) or type $10 is not SB5's")
+    sets = [(BASE["ember"], BASE["ember_colors"]), (_lz(rb, 0xCB3460, 1920), [_w(rb, pc + 4 + 2 * k) for k in range(14)])]
+    tiles = [[_tile(t[32 * i:32 * i + 32]) for i in range(len(t) // 32)] for t, _ in sets]
+    count = {}
+    for ts, (_, cs) in zip(tiles, sets):
+        for t in ts:
+            for row in t:
+                for v in row:
+                    if v:
+                        count[cs[v]] = count.get(cs[v], 0) + 1
+    rgb = lambda c: (c & 31, c >> 5 & 31, c >> 10 & 31)
+    left, into = dict(count), {c: c for c in count}
+    while len(left) > 15:
+        a, b = min(((a, b) for a in left for b in left if a < b),
+                   key=lambda p: min(left[p[0]], left[p[1]]) * sum((x - y) ** 2 for x, y in zip(rgb(p[0]), rgb(p[1]))))
+        if left[a] < left[b]:
+            a, b = b, a
+        left[a] += left.pop(b)
+        into = {c: a if k == b else k for c, k in into.items()}
+    colors = sorted(left)
+    err = sum(n * sum((x - y) ** 2 for x, y in zip(rgb(c), rgb(into[c]))) for c, n in count.items()) / sum(count.values())
+    out = [b"".join(encode_4bpp(np.array([[colors.index(into[cs[v]]) + 1 if v else 0 for v in row] for row in t], np.uint8)) for t in ts)
+           for ts, (_, cs) in zip(tiles, sets)]
+    entry = struct.pack("<HH", _w(rb, pc), 16) + struct.pack("<16H", 0, *colors, *[0] * (15 - len(colors)))
+    _free(rb, ("free_cb_type10", "free_cb_flame", "free_81_palbc", "free_81_pal10"))
+    regs = ["free_cb_flame", "free_cb_type10", "free_d4_options", "bulk"]
+    _arc_patch(rb, ef, out[1], regs, "2-2's flame tiles (set 8 archive $0E), the fires' palette")
+    _arc_patch(rb, ee, out[0], regs, "2-2's ember tiles (set 8 archive $12), the fires' palette")
+    a = rb.alloc(["free_81_palbc", "bank81"], entry, "2-2's fires: OBJ palette (set 8 palette $0C, 16 colors)")
+    rb.patch(pt + 2 * (FIRE_PAL - 1), b"\x64\x8a", rb.le16(a & 0xFFFF), "set 8 palette $0C: 16 colors")
+    rec = RECORDS + 16 * (EMBER - 1)
+    rb.patch(rec, TYPE10_REC, bytes([EMBER_ARC, FIRE_PAL]) + ORANGE_REC[2:], "2-2's ember: SB5's type $0B record in type $10's slot")
+    return err, len(count)
+
+
+def boiler_kind(rb):
+    """SB5's object kind 6 (the boiler's door, set 4 archive $2C / palette $2A) in the Gurorin's set 8 archive / palette."""
+    old = bytes(rb.d[off(0xC0CE12):off(0xC0CE12) + 10])
+    if old != bytes.fromhex("4904c02a2c23150024d7"):
+        raise BuildError("world2: object kind 6 is not SB5's")
+    return rb.alloc("c0_hi", old[:1] + bytes([8, 0x38, 0x32, 0x32]) + old[5:], "2-2: its boiler door's object kind")
 
 
 def _enemy(rb):
@@ -273,12 +434,32 @@ def capture(rb):
     pt = 0x810000 + _w(rb, 0xC00379 + 2 * 8)
     p = 0x810000 + _w(rb, pt + 2 * (BOMB_REC[1] - 1))
     BASE["colors"] = [_w(rb, p + 4 + 2 * k) for k in range(16)]
+    e = 0xE30000 + _w(rb, 0xC01C96 + 2 * 8) + 8 * (ENEMY_ARC - 1)      # SB5's ember (type $0B)
+    if (_w(rb, e + 2), int.from_bytes(rb.d[off(e) + 4:off(e) + 7], "little")) != (1600, 0xCB300D):
+        raise BuildError("world2: set 8 archive $0D is not SB5's")
+    BASE["ember"] = _lz(rb, 0xCB300D, 1600)
+    e = 0xE30000 + _w(rb, 0xC01C96 + 2 * 4) + 8 * (0x2C - 1)           # SB5's boiler door (object kind 6: T 3 mappings 3, 2,
+    if int.from_bytes(rb.d[off(e) + 4:off(e) + 7], "little") != 0xCF173C:    # $21, $22 = its first 4 pictures)
+        raise BuildError("world2: set 4 archive $2C is not SB5's")
+    p = 0x810000 + _w(rb, 0x810000 + _w(rb, 0xC00379 + 2 * 4) + 2 * (0x2A - 1))
+    words, t = [0] + [_w(rb, p + 4 + 2 * k) for k in range(1, 16)], _lz(rb, 0xCF173C, 1024)
+    pics = []
+    for k in range(4):
+        tl, bl, tr, br = (np.array(_tile(t[32 * (4 * k + i):32 * (4 * k + i) + 32])) for i in range(4))
+        pics.append(np.array(words)[np.block([[tl, tr], [bl, br]])])
+    from . import sb1_enemies
+    sb1_enemies.PRE["boiler"] = [np.where(a == 0, 0, a) for a in pics]
+    p = 0x810000 + _w(rb, pt + 2 * (ENEMY_PAL - 1))
+    BASE["ember_colors"] = [_w(rb, p + 4 + 2 * k) for k in range(_w(rb, p + 2))]
 
 
 def apply(rb):
     err = _enemy(rb)
     _toy_kick(rb)
     _stage(rb)
+    fires = _fires(rb)
+    _stage22(rb)
+    _free(rb, ("free_cc_type37",))        # (the Gurorin replaced set 8 archive $32: sb1_enemies.apply)
     reg = rb.regions["c5"]
     runs, syms = asar.assemble_into(rb.d, ASM, {
         "C5": f"${reg.cursor:06X}", "STAGE": f"${MAGNET_STAGE:02X}", "SMDIR": f"${SMDIR:06X}", "COUNT": str(len(MAGNETS)),
@@ -286,7 +467,9 @@ def apply(rb):
         "WAYS": ",".join(str(w) for _, _, w in MAGNETS),
         "GATETIME": f"${GATE_TIME:06X}", "GATEWAIT": str(GATE_WAIT), "GATEMID": str(GATE_MID),
         "GATECELL": f"${16 * GATE[1] + GATE[0]:02X}", "GATECELLS": ",".join(f"${c:02X}" for c in gate_cells()),
-        "GATEIDS": ",".join(str(i) for i in GATE_IDS)})
+        "GATEIDS": ",".join(str(i) for i in GATE_IDS + HATCH_IDS), "STAGE2": f"${HATCH_STAGE:02X}",
+        "HREQ": f"${HATCH_REQ:06X}", "HMADE": f"${HATCH_MADE:06X}", "GATESTEP": str(HATCH_STEP), "HWAIT": str(HATCH_WAIT), "HSTEP": str(HATCH_STEP),
+        "HLOAD": str(HATCH_LOAD), "HPASS": str(HATCH_PASS)})
     start, end = reg.cursor, syms["end"]
     out = bytearray(rb.d)
     for o, d in runs:
@@ -299,8 +482,8 @@ def apply(rb):
     rb.patch(0xC30FB8, bytes.fromhex("A9 FB 3D A2 15 9D A2 15"), b"\xEA" * 8,"bomb enemy: still immune while it comes back")
     rb.patch(0xC30FE0, bytes.fromhex("A9 02 9D DD 1E"), b"\x22" + rb.le24(syms["w2_back"]) + b"\xEA",
              "bomb enemy: back, vulnerable again (asm/world2.asm w2_back)")
-    SYMS["start"], SYMS["gate"] = syms["w2_magnets_start"], syms["w2_gate_start"]
-    return dict(err=err)
+    SYMS["start"], SYMS["gate"], SYMS["hatch"] = syms["w2_magnets_start"], syms["w2_gate_start"], syms["w2_hatch_start"]
+    return dict(err=err, fires=fires)
 
 
 def stage_enemies(stage):

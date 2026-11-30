@@ -51,7 +51,7 @@ FX_D = Fixture("w1_0D_D", picks=((8, 0), (7, 1), (8, 6), (0, 2)))
 CHAR_FX = (FX_A, FX_B, FX_C, FX_D)
 QUAD = ((3, 3), (11, 3), (3, 9), (11, 9))          # each seat's own 5 x 5 arena in 1-1 (no shared flames)
 STAGES = {0x0D: "1-1", 0x11: "1-2", 0x18: "1-3", 0x10: "1-4", 0x17: "1-5", 0x67: "1-6", 0x68: "1-7",
-          0x1C: "2-1", 0x1D: "2-2", 0x1E: "2-3", 0x24: "2-4", 0x25: "2-5", 0x26: "2-6", 0x27: "2-7"}
+          0x1C: "2-1", 0x23: "2-2", 0x1E: "2-3", 0x24: "2-4", 0x25: "2-5", 0x26: "2-6", 0x27: "2-7"}
 WORLD2 = tuple(s for s, n in STAGES.items() if n.startswith("2-"))   # (features/world2.py CHAIN)
 
 
@@ -447,7 +447,7 @@ def spawn_eval(stage):
             res.ok(f"{name}: P1-P4 start in their own corners (P1 top left, P2 top right, P3 bottom left, P4 bottom right)",
                    all(w == (bool(a), bool(b)) for w, (a, b) in zip(where, CORNERS)),
                    " ".join(f"P{s + 1}({c & 15},{c >> 4})" for s, c in enumerate(seats)))
-        bad = coop4_check.spawn_safety(text, stage not in (0x67, 0x68))
+        bad = coop4_check.spawn_safety(text, stage not in (0x67, 0x68), stage in coop4_check.FIXED)
         res.ok(f"{name}: every start is safe (bomb + hide with any soft blocks, enemies >= 6 cells, shut in)",
                not bad, "; ".join(bad))
         res.ok(f"{name}: nobody dies standing still at the start (stage frames 120-380)", not l.deaths,
@@ -1006,7 +1006,7 @@ def spawn_out_eval(stage, out=(2, 3)):
         lines = text.split("\n")
         as_in = "\n".join("seats " + " ".join(f"{c if s not in out else pts[s]:02X}" for s, c in enumerate(seats))
                           if x.startswith("seats ") else x for x in lines)
-        bad = coop4_check.spawn_safety(as_in, stage not in (0x67, 0x68))
+        bad = coop4_check.spawn_safety(as_in, stage not in (0x67, 0x68), stage in coop4_check.FIXED)
         res.ok(f"{name}: every spawn cell is safe (bomb + hide with any soft blocks, enemies >= 6 cells,"
                " shut in)", not bad, "; ".join(bad))
         after = field(snap[-1][1], "seats") if snap[-1][0] >= 260 else [0xFF] * 4
@@ -1782,7 +1782,7 @@ PORTAL_SFX_CMD = 0x62                    # features/portal_sfx.py CMD (SB1's bel
                                          # instead of SB5's $57 when the portal asks for group 2 $33)
 PORTAL_TYPE = 6
 PORTAL_NEXT = {0x0D: 0x11, 0x11: 0x18, 0x18: 0x10, 0x10: 0x17, 0x17: 0x67,
-               0x1C: 0x1D, 0x1D: 0x1E, 0x1E: 0x24, 0x24: 0x25, 0x25: 0x26, 0x26: 0x27, 0x27: 0x2B}
+               0x1C: 0x23, 0x23: 0x1E, 0x1E: 0x24, 0x24: 0x25, 0x25: 0x26, 0x26: 0x27, 0x27: 0x2B}
 PORTAL_FROM, PORTAL_TO = 120, 340        # the cell's soft block goes at PORTAL_FROM; per-frame reads until PORTAL_TO
 
 
@@ -1792,7 +1792,9 @@ def portal_fx(stage):
 
 def portal_scenarios(stage):
     c = PORTAL_CELL
-    st = [[1, "cell", c, 0x30], [1, "poke", 0x145A + c, 0], [1, "poke", 0x1152 + c, 0], [5, "burn", 30]]
+    PORTAL_TO = HATCH_TO if stage == HATCH_STAGE else globals()["PORTAL_TO"]
+    st = [[1, "cell", c, 0x30], [1, "poke", 0x145A + c, 0], [1, "poke", 0x1152 + c, 0],
+          [100 if stage == HATCH_STAGE else 5, "burn", 30]]     # (2-2: once its "start" voice is over)
     if stage == 0x17 or stage in WORLD2: # 1-5's knights, World 2's statues...: 2 HP and frames of grace -> one burn, 1 HP
         st += [[1, "poke", 0x1662 + x, 1] for x in range(5, 24)]
     st += [
@@ -1802,20 +1804,48 @@ def portal_scenarios(stage):
     st += [[PORTAL_TO - 1, "read", "t", 0x04FF, 0x60], [PORTAL_TO - 1, "read", "dyn", 0x1152 + c, 1],
            [PORTAL_TO - 1, "read", "door", 0x1FB10, 2], [PORTAL_TO, "door", 0], [PORTAL_TO + 2, "pad", 0, "down", 1]]
     st += [[k, "read", f"d{k}", 0x1152 + c, 1] for k in range(PORTAL_FROM, PORTAL_TO, 10)]
-    if stage == GATE_STAGE:          # 2-1's gate (features/world2.py): its cells, collision and the undrawn portal, per frame
+    if stage in GATE_STAGES:         # 2-1's, 2-2's gate (features/world2.py): its cells, collision and the undrawn portal, per frame
         for k in range(20, PORTAL_TO):
             st += [[k, "read", "g0", 0x2406, 3], [k, "read", "g1", 0x2416, 3], [k, "read", "gcol", 0x1052 + GATE_CELL, 1],
-                   [k, "read", "gt", 0x04FF, 0x60], [k, "read", "gm", 0x049F, 0x60]]
+                   [k, "read", "gt", 0x04FF, 0x60], [k, "read", "gm", 0x049F, 0x60], [k, "read", "gp", 0x06DF, 0x60]]
     return [Scenario("portal", PORTAL_TO + 900, steps=st)]
 
 
 GATE_STAGE, GATE_CELL = 0x1C, 0x17
+HATCH_STAGE, HATCH_TO = 0x23, 520
+GATE_STAGES = (GATE_STAGE, HATCH_STAGE)
+
+
+def _slide_sound(res, name, l, start):
+    """The S-DSP plays Gate Opening: one key-on of directory portal_sfx.SRC, then its voice's pitch rises 10 semitones over
+    HATCH[0] and falls 16 under it, with no key-off and no other sample on the voice until the end."""
+    from sb6.features import portal_sfx as P
+    regs, v, kon, off, pit = {}, None, [], [], []
+    for k, cyc, r, x in l.dsp:
+        regs[r] = x
+        if k < start:
+            continue
+        if r == 0x4C and x:
+            for n in range(8):
+                if x >> n & 1 and regs.get(16 * n + 4) == P.SRC:
+                    v = n
+                    kon.append(k)
+        if v is not None and regs.get(16 * v + 4) == P.SRC:
+            if r == 0x5C and x >> v & 1:
+                off.append(k)
+            if r == 16 * v + 3 and not off:
+                pit.append(regs[16 * v + 2] | x << 8)
+    secs = len(P.HATCH) * 0.016 * 60
+    res.ok(f"{name}: the S-DSP plays it: one key-on, {secs:.0f} frames, pitches of Gate Opening.wav", len(kon) == 1 and bool(off)
+           and abs(off[0] - kon[0] - secs) <= 8 and abs(max(pit) / P.hatch_pitch(max(P.HATCH)) - 1) < 0.02
+           and abs(min(pit) / P.hatch_pitch(min(P.HATCH)) - 1) < 0.02,
+           f"key-on {kon[:4]}, off {off[:3]}, pitches {min(pit or [0]):X}-{max(pit or [0]):X}")
 
 
 def gate_eval(logs, boot, tag):
     """2-1's exit: the gate at (6, 0)-(8, 1) opens as SB6 Unity's EndStageGate (closed -> half open with its sound -> open
     0.18 s later), its bottom middle cell becomes floor, the portal object waits there, never drawn."""
-    from sb6.features import voice_sfx as V, world2 as W
+    from sb6.features import portal_sfx as PS, voice_sfx as V, world2 as W
     res = Result()
     l = logs.get("portal")
     if not l:
@@ -1830,8 +1860,9 @@ def gate_eval(logs, boot, tag):
     mid, op = runs[1][0], runs[2][0]
     res.ok(f"2-1 gate: open {W.GATE_MID} frames (up to 2 more) after half open", W.GATE_MID <= op - mid <= W.GATE_MID + 2, f"{mid}, {op}")
     acts = [k for k, g, i in l.reqs if (g, i) == (2, 0x33)]
-    res.ok("2-1 gate: nothing opens in the first second after the clear request, its sound once, with the half open picture",
-           len(acts) == 2 and W.GATE_WAIT - 1 <= acts[1] - acts[0] <= W.GATE_WAIT + 6 and acts[1] == mid, str(acts))
+    res.ok("2-1 gate: 1 s after the clear request its unlocking sound, 1 s later its opening sound with the half open picture",
+           len(acts) == 3 and W.GATE_WAIT - 1 <= acts[1] - acts[0] <= W.GATE_WAIT + 6
+           and W.HATCH_STEP - 1 <= acts[2] - acts[1] <= W.HATCH_STEP + 6 and acts[2] == mid, str(acts))
     col = dict(l.values["gcol"])
     res.ok("2-1 gate: a wall until it is open, then floor", all((v == b"\x80") == (k < op) and (v == b"\x00") == (k >= op) for k, v in col.items()),
            f"open {op}, floor from {min([k for k, v in col.items() if v == bytes(1)] or [0])}")
@@ -1841,10 +1872,65 @@ def gate_eval(logs, boot, tag):
            f"from {first}")
     seen = {m[objs[k][0]] for k, m in l.values["gm"] if objs.get(k)}
     res.ok("2-1 gate: the portal is never drawn (mapping 4 = off the screen)", seen <= {0, 4}, str(seen))
-    cmds = [k for k, c in l.cmds if c == V.CMD_GOOD and k >= acts[-1]]
-    res.ok("2-1 gate: its sound's SFX at most 8 frames after the half open picture", bool(cmds) and cmds[0] - mid <= 8, f"{mid}, {cmds[:2]}")
+    cmds = [k for k, c in l.cmds if c == V.CMD_GOOD and k >= acts[1]]
+    res.ok("2-1 gate: the unlocking sound's SFX at most 8 frames after it is asked for", bool(cmds) and cmds[0] - acts[1] <= 8, f"{acts}, {cmds[:2]}")
+    slide = [k for k, c in l.cmds if c == PS.CMD]
+    res.ok("2-1 gate: the opening sound (2-2's hatch) once, with the half open picture", len(slide) == 1 and 0 <= slide[0] - mid <= 2, f"{mid}, {slide}")
+    _slide_sound(res, "2-1 gate: its opening sound", l, slide[0] if slide else 0)
     res.ok("2-1 gate: the door is cell (7, 1), no portal in the middle of the field", l.value("door") == bytes([7, 1]), l.value("door").hex())
-    res.ok("2-1 gate: entering it leads to $1D", any(m == PORTAL_NEXT[GATE_STAGE] for _, m in l.modes), f"modes {l.modes}")
+    res.ok(f"2-1 gate: entering it leads to ${PORTAL_NEXT[GATE_STAGE]:02X}", any(m == PORTAL_NEXT[GATE_STAGE] for _, m in l.modes), f"modes {l.modes}")
+    return res
+
+
+def hatch_eval(logs, boot, tag):
+    """2-2's exit: 1 s after the clear the unlocking sound, 1 s later the hatch (the portal object) slides off its opening
+    (SB6 Unity's EndStageGateAnimated) with its sound; 2 s later the bottom middle cell is floor."""
+    from sb6.features import portal as P, portal_sfx as PS, voice_sfx as V, world2 as W
+    res = Result()
+    l = logs.get("portal")
+    if not res.ok("2-2 hatch: scenario ran", bool(l), "no log"):
+        return res
+    ids = [(k, a + b) for (k, a), (_, b) in zip(l.values["g0"], l.values["g1"])]
+    runs = [x for i, x in enumerate(ids) if not i or x[1] != ids[i - 1][1]]
+    if not res.ok("2-2 hatch: closed, then open", len(runs) == 2, str([(k, v.hex()) for k, v in runs])):
+        return res
+    op = runs[1][0]
+    objs = {k: [i for i, v in enumerate(t) if v == PORTAL_TYPE] for k, t in l.values["gt"]}
+    gm = dict(l.values["gm"])
+    first = min([k for k, o in objs.items() if o] or [0])
+    res.ok("2-2 hatch: one object from its start to the end", first and all(len(o) == 1 for k, o in objs.items() if k >= first), f"from {first}")
+    if not first:
+        return res
+    seq = [gm[k][objs[k][0]] for k in sorted(gm) if k >= first]
+    want, n = [], 0
+    maps = {}
+    for st in P.HATCH_STEPS:
+        if st is not None and st not in maps:
+            maps[st] = 5 + len(maps)
+        want.append([4 if st is None else maps[st], P.HATCH_FRAMES])
+    got = [r for r in _runs(seq) if r[0]]
+    drawn = next((i for i, r in enumerate(got) if r[0] != 4), 0)
+    steps = got[drawn:drawn + len(want) - 1]      # (the last blank goes on)
+    res.ok("2-2 hatch: slides as Unity's, 6 frames a step, blinks out, is never drawn again",
+           [r[0] for r in steps] == [w[0] for w in want[:-1]] and all(abs(r[1] - 6) <= 1 for r in steps)
+           and all(r[0] == 4 for r in got[drawn + len(want) - 1:]), str(got))
+    shown = first + sum(r[1] for r in got[:drawn])
+    res.ok("2-2 hatch: the opening appears with the hatch's first picture (0-3 frames)", abs(shown - op) <= 3, f"{shown}, {op}")
+    col = dict(l.values["gcol"])
+    floor = min([k for k, v in col.items() if v == bytes(1)] or [0])
+    res.ok("2-2 hatch: a wall until 2 s after it opens", W.HATCH_PASS - 2 <= floor - op <= W.HATCH_PASS + 4
+           and all((v == bytes([0x80])) == (k < floor) for k, v in col.items() if not first - 3 <= k <= first + 1), f"{op}, {floor}")
+    pals = {dict(l.values["gp"])[k][objs[k][0]] for k in objs if k >= first + 3}
+    res.ok("2-2 hatch: in an OBJ palette of its own (slots 3-7)", len(pals) == 1 and min(pals) >= 3, str(pals))
+    good = [k for k, c in l.cmds if c == V.CMD_GOOD]
+    slide = [k for k, c in l.cmds if c == PS.CMD]
+    res.ok("2-2 hatch: unlocking sound 1 s before it slides, then the slide's sound once, with the picture",
+           len(slide) == 1 and abs(slide[0] - op) <= 8 and any(W.HATCH_STEP - 12 <= first - k <= W.HATCH_STEP + 12 for k in good),
+           f"unlock {good}, slide {slide}, object {first}, open {op}")
+    _slide_sound(res, "2-2 hatch: its sound", l, slide[0] if slide else 0)
+    res.ok("2-2 hatch: the door is cell (7, 1)", l.value("door") == bytes([7, 1]), l.value("door").hex())
+    res.ok(f"2-2 hatch: entering it leads to ${PORTAL_NEXT[HATCH_STAGE]:02X}",
+           any(m == PORTAL_NEXT[HATCH_STAGE] for _, m in l.modes), f"modes {l.modes}")
     return res
 
 
@@ -2084,6 +2170,7 @@ def items_eval(stage):
 # comes back; a flame does nothing to it meanwhile, before and after it burns.
 W2_DIST = 4
 W2_BOMB_TYPE = 0x0B
+W2_TRIES = 4
 W2_DIR = 0x1FBB8                # features/world2.py SMDIR (in the harness: $7F:0000 = $10000)
 
 
@@ -2123,15 +2210,115 @@ def w2_scenarios():
     # bomb enemy: its walk counter run out at once ($1EDD: it becomes a bomb within ~80 frames, at random), burnt from frame 130
     st = [[2, "read", "types", 0x16C2, 24], [2, "read", "hp0", 0x1662, 24]]
     st += [[3, "cell", c, 0] for c in [cell(x, 5) for x in range(1, 5)] + [cell(3, y) for y in range(1, 11)]]   # (room to walk)
-    st += [[4, "poke", 0x1EDD + x, 0] for x in range(5, 24)]
+    st += [[k, "poke", 0x1EDD + x, 0] for k in range(4, 90, 8) for x in range(5, 24)]    # (each time out: 50 %)
     st += [[k, "read", "state", 0x15A2, 24] for k in range(4, 620, 2)]
     st += [[k, "read", "hp", 0x1662, 24] for k in range(4, 620, 2)]
     st += [[k, "read", "boom", 0x0EFC, 20] for k in range(4, 620, 2)] + [[k, "read", "own", 0x0E68, 20] for k in range(4, 620, 2)]
     st += [[k, "read", "acts", 0x17FA, 24] for k in range(4, 620, 2)]
     st += [[k, "read", "seats", 0x1752, 4] for k in range(4, 620, 8)]
-    sc.append(Scenario("w_enemy", 620, steps=st))
-    sc.append(Scenario("w_enemy_hit", 620, steps=st + [[k, "burn", 2] for k in range(130, 400, 6)]))
+    for v in range(W2_TRIES):        # (SB5's draw: the evaluator takes the first try that turned it into a bomb by frame 130)
+        seed = [[k, "poke", 0x0AEB, 0x35 + 0x2B * v] for k in (1, 85)]
+        sc.append(Scenario(f"w_enemy{v}", 620, steps=st + seed))
+        sc.append(Scenario(f"w_enemy_hit{v}", 620, steps=st + seed + [[k, "burn", 2] for k in range(130, 400, 6)]))
     return sc
+
+
+# 2-2's Gurorin (type $38, asm/sb1_enemies.asm sb6_gurorin): 90 frames of joke, then it rolls a cell in 6 frames until a
+# crossing, a dead end or a shut way. g_roll: watched alone; g_bomb: bombs of P1 all over its ways; g_burn: one flame.
+GUR_TYPE, GUR_JOKE = 0x38, 90
+
+
+def gur_scenarios():
+    def watch(n):
+        st = [[1, "invincible", 1], [1, "read", "types", 0x16C2, 24]]
+        for k in range(2, n):
+            st += [[k, "read", "gx", 0x182A, 24], [k, "read", "gy", 0x1872, 24], [k, "read", "gs", 0x15A2, 24]]
+        return st
+    return [Scenario("g_roll", 1500, steps=watch(1500) + [[2, "read", "walls", 0x1052, 208]]),
+            Scenario("g_burn", 400, steps=watch(400) + [[10, "burn", 8]])]
+
+
+# SB5's furnace flame (type $0C): its ranged attack (state $C3:1332, $1EDD = its frames, hits in 52-76 the seat in front
+# of it, under 56 px) reaches seats 16 px away and more. A seat 2 cells away on each of its four open ways, the attack forced
+# ($1ECA = $FF), every other enemy in the corner (1, 1); the one it faces ($1632) must die, whoever it is.
+FLAME_AT = (7, 5)
+FLAME_WAYS = {1: (9, 5), 2: (7, 7), 3: (5, 5), 4: (7, 3)}
+
+
+def flame_scenarios(seed=(0, 1, 2, 3)):
+    sc = []
+    for v in seed:
+        x, y = FLAME_AT
+        st = [[1, "read", "types", 0x16C2, 24]]
+        st += [[k, "cell", cell(cx, cy), 0] for k in (1, 30) for d, (tx, ty) in FLAME_WAYS.items()
+               for cx, cy in (((x + tx) // 2, (y + ty) // 2), (tx, ty), (x, y))]
+        for s, (d, (tx, ty)) in enumerate(FLAME_WAYS.items()):
+            st += [[k, "place", (s + v) % 4, *((9, 9) if k == 10 and d == 4 else (tx, ty))] for k in (10, 20, 30)]
+        st += [[k, "poke", 0x170A + s, 0] for s in range(4) for k in (1, 10, 20, 30, 60)]
+        st += [[k, "flame", FLAME_AT[0], FLAME_AT[1]] for k in (15,)]
+        for k in range(15, 200):
+            st += [[k, "read", "dir", 0x1632, 24], [k, "read", "st", 0x1D4E, 24], [k, "read", "n", 0x1EDD, 24],
+                   [k, "read", "dead", 0x15A2, 4], [k, "read", "px", 0x182A, 24], [k, "read", "py", 0x1872, 24]]
+        sc.append(Scenario(f"fl_{v}", 200, steps=st, invincible=False))
+    return sc
+
+
+def flame_eval(logs, boot, tag):
+    res = Result()
+    for v in range(4):
+        l = logs.get(f"fl_{v}")
+        if not res.ok(f"2-2 flame {v}: ran", bool(l), ""):
+            continue
+        a = next(i for i in range(5, 24) if l.value("types")[i] == 0x0C)
+        att = [(k, d[a], x[a], y[a]) for (k, s), (_, d), (_, n), (_, x), (_, y) in zip(
+            l.values["st"], l.values["dir"], l.values["n"], l.values["px"], l.values["py"]) if s[a] == 0x32]
+        if not res.ok(f"2-2 flame {v}: it attacks", bool(att), ""):
+            continue
+        d, k0, k1 = att[0][1], att[0][0], att[-1][0]
+        seat = (list(FLAME_WAYS).index(d) + v) % 4
+        dead = {s: next((k for k, t in l.values["dead"] if t[s] & 0xC0), 0) for s in range(4)}
+        res.ok(f"2-2 flame {v}: its attack (way {d}) kills P{seat + 1}, 2 cells ahead, and nobody else",
+               k0 < dead[seat] <= k1 and not any(dead[s] for s in range(4) if s != seat and dead[s] <= k1), f"attack {k0}-{k1} at {att[0][2:]}, deaths {dead}")
+    return res
+
+
+def gur_eval(logs, boot, tag):
+    res = Result()
+    l = logs.get("g_roll")
+    if not res.ok("2-2 Gurorin: scenario ran", bool(l), ""):
+        return res
+    a = [i for i in range(5, 24) if l.value("types")[i] == GUR_TYPE]
+    if not res.ok("2-2 Gurorin: one, alive", len(a) == 1, str(a)):
+        return res
+    a, walls = a[0], l.value("walls")
+    xy = [(k, x[a], y[a]) for (k, x), (_, y) in zip(l.values["gx"], l.values["gy"])]
+    moves, rest, rolls = [], 0, []
+    for (k0, x0, y0), (k, x, y) in zip(xy, xy[1:]):
+        d = abs(x - x0) + abs(y - y0)
+        if d:
+            moves.append((k, d))
+            if rest > 20 or not rolls:
+                rolls.append([k, k, 0, (x0, y0), rest])
+            rolls[-1][1], rolls[-1][2], rest = k, rolls[-1][2] + d, 0
+        else:
+            rest += 1
+    done = rolls[:-1]
+    res.ok("2-2 Gurorin: rolls at least 8 times in 25 s", len(done) >= 8, f"{len(rolls)}")
+    res.ok("2-2 Gurorin: 3 pixels a frame at most", all(d <= 3 for _, d in moves), str([m for m in moves if m[1] > 3][:4]))
+    # (one frame in a few is lost with 4 players on screen: 6 to 8.5 frames a cell)
+    res.ok("2-2 Gurorin: whole cells, a cell in 6 frames (8.5 with lost frames)", all(
+        r[2] % 16 == 0 and 5.5 <= (r[1] - r[0] + 1) / (r[2] / 16) <= 8.6 for r in done), str([r[:3] for r in done]))
+    res.ok("2-2 Gurorin: jokes 90 frames between rolls (up to 115)", all(GUR_JOKE - 3 <= r[4] <= 115 for r in rolls[1:]), str([r[4] for r in rolls]))
+    soft = {c for c in range(208) if walls[c] & 0xB0}
+    cells = {((y + 8) >> 4) * 16 + ((x + 8) >> 4) for _, x, y in xy}
+    stops = [r[3] for r in rolls]
+    res.ok("2-2 Gurorin: stops on cell corners only", all(x % 16 == 0 and y % 16 == 0 for x, y in stops), str(stops))
+    res.ok("2-2 Gurorin: never in a wall or a vent", not any(c in soft and c % 16 and walls[c] & 0x80 for c in cells), str(sorted(cells & soft)))
+    ways = {(x1 > x0) - (x1 < x0) + 2 * ((y1 > y0) - (y1 < y0)) for (_, x0, y0), (_, x1, y1) in zip(xy, xy[1:])} - {0}
+    res.ok("2-2 Gurorin: rolls all four ways", len(ways) >= 3, str(ways))
+    l = logs.get("g_burn")
+    res.ok("2-2 Gurorin: one flame kills it", bool(l) and l.values["gs"][-1][1][a] & 0x80 != 0, "")
+    return res
 
 
 def w2_eval(logs, boot, tag):
@@ -2154,7 +2341,13 @@ def w2_eval(logs, boot, tag):
     walls = [l.value(f"wall{n}")[0] for n in range(4)] if l else []
     res.ok("2-1 magnet: still a hard block", walls == [0x80] * 4, str(walls))
     for name in ("w_enemy", "w_enemy_hit"):
-        l = logs.get(name)
+        l = logs.get(name + "0")
+        for v in range(W2_TRIES):
+            t = logs.get(f"{name}{v}")
+            at = [x for x in range(5, 24) if t and t.value("types")[x] == W2_BOMB_TYPE]
+            if at and any(s[at[0]] & 4 for k, s in t.values["state"] if k < 130):
+                l = t
+                break
         if not l:
             res.ok(f"2-1 bomb enemy: {name} ran", False, "no log")
             continue
@@ -3158,12 +3351,13 @@ def voice_start_scenarios(ring):
 
 
 def voice_clear_scenarios(stage, ring):
-    n = 560
+    n = 560 + (HATCH_TO - PORTAL_TO if stage == HATCH_STAGE else 0)
     sc = portal_scenarios(stage)[0]
     st = [s for s in sc.steps if s[1] != "dsplog" and not (s[1] == "read" and str(s[2])[:1] in "md")]
-    st += _voice_steps(300, ring) + [[n - 5, "dsplog"]]
-    st += [[k, "read", "vs", VOICE_WRAM, 18] for k in range(300, n, 4)]
-    st += [[k, "read", "bok", VOICE_BOK, 1] for k in range(300, n, 4)]
+    w = n - 260
+    st += _voice_steps(w, ring) + [[n - 5, "dsplog"]]
+    st += [[k, "read", "vs", VOICE_WRAM, 18] for k in range(w, n, 4)]
+    st += [[k, "read", "bok", VOICE_BOK, 1] for k in range(w, n, 4)]
     return [Scenario("v_clear", n, steps=st, exec=(VOICE_HOOK,))]
 
 

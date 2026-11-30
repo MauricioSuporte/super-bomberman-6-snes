@@ -8,7 +8,7 @@ stage that has the portal (1-1 to 1-5 play SB1 songs that use sample $06, featur
 sound costs no sample bytes: its track goes in each of those songs' upload lists (sb1_music.build, `portal`), and
 a list per stage (`entries`: SFX pointer, instrument INST, directory entry SRC = that stage's bell, tuning) is sent
 by asm/game_sfx.asm after every set or song upload while the stage is one of them (game_sfx's PORTAL table,
-filled by sb1_music.apply); the priority goes in game_sfx's own patch list (the stage SFX sets rewrite it).
+filled by sb1_music.apply); on 2-2 ($23) the same SFX is its hatch's sound (HATCH); the priority goes in game_sfx's own patch list (the stage SFX sets rewrite it).
 """
 import struct
 
@@ -26,7 +26,19 @@ SB1_PITCH = 0x1000          # the bell's pitch in SB1's SFX
 NOTE0 = 48                  # Hudson note that plays SB1_PITCH (tuning MULT)
 SFX_PITCH24, BASE_MULT = 1011.0, 0x040C   # SFX note 24 with tuning "04 0C 00 CE" (game_sfx.hudson_pitch)
 MULT = round(BASE_MULT * SB1_PITCH / (SFX_PITCH24 * 2 ** ((NOTE0 - 24) / 12)))
-STAGES = (0x0D, 0x11, 0x18, 0x10, 0x17)
+HATCH_STAGES = (0x1C, 0x23)             # 2-1 (its gate opens) and 2-2: one sequence and tone in the ROM for both songs
+STAGES = (0x0D, 0x11, 0x18, 0x10, 0x17) + HATCH_STAGES
+# 2-1's gate and 2-2's hatch (asm/world2.asm): SB6 Unity's Sounds/Gate Opening.wav is a sine playing chromatic notes of 16.7 ms (measured:
+# zero crossings), louder up to 0.4 s and quieter from 1.2 s on. Here: a 64-sample sine (36 bytes of BRR, looped), one
+# key-on, then a tied note every HATCH_STEP ticks (16 ms), the middle trill a loop (E0 n ... E1): MIDI note of each
+# step
+HATCH = [58, 58, 58, 57, 58, 59, 60, 59, 60, 61, 61, 62, 63, 64, 63, 63, 65, 66, 65, 66, 67, 68, 67, 68, 62, 63, 62,
+         63, 62, 63, 62, 63, 62, 63, 62, 63, 62, 63, 62, 63, 62, 63, 62, 63, 62, 63, 62, 63, 62, 63, 62, 63, 62, 63,
+         62, 63, 62, 63, 62, 63, 62, 63, 62, 63, 62, 63, 62, 63, 62, 63, 62, 63, 61, 62, 60, 61, 59, 60, 58, 59, 57,
+         58, 56, 57, 55, 56, 55, 54, 54, 53, 53, 52, 52, 50, 51, 49, 50, 48, 49, 47, 48, 46, 47, 45, 46, 44, 45, 43,
+         44, 42]
+HATCH_STEP = 1
+HATCH_NOTE0 = 36                        # Hudson note that plays HATCH[0] (tuning hatch_mult)
 # (semitones, ticks) of one figure, and SB1's S-DSP volume of each repeat
 FIGURE = [(0, 3), (7, 9)]
 ECHO_VOLS = [0x7E, 0x4F, 0x2C, 0x18]
@@ -59,12 +71,81 @@ def sequence(addr):
     return bytes([CHANNEL, (addr + 3) & 0xFF, (addr + 3) >> 8]) + bytes(t)
 
 
-def entries(seq_addr, bell_dir):
+def tone():
+    """One period of a sine: 64 samples, looped, filter 0 everywhere (nothing depends on what was played before)."""
+    import math
+    out = bytearray()
+    for b in range(4):
+        x = [round(7.49 * math.sin(2 * math.pi * (16 * b + i + 0.5) / 64)) for i in range(16)]
+        out += bytes([0xB0 | (3 if b == 3 else 0)])          # (scale 2^11 / 2: 7 = $3800)
+        out += bytes((x[i] & 15) << 4 | x[i + 1] & 15 for i in range(0, 16, 2))
+    return bytes(out)
+
+
+def hatch_pitch(note):
+    return round(0x1000 * 440 * 2 ** ((note - 69) / 12) * 64 / 32000)
+
+
+def hatch_vol(k):
+    """Hudson volume of step k: the recording's (RMS 3300 -> 4600 at 0.4 s, from 1.2 s on down to 1400 at 1.85 s)."""
+    t = k * HATCH_STEP * 0.016
+    rms = 3300 + 1300 * min(1, t / 0.4) if t < 1.2 else 4600 - 3200 * (t - 1.2) / 0.65
+    return hudson_vol(rms / 4600 * 0x58)
+
+
+def hatch_sequence(addr):
+    """Notes of one tick (default length 1: one byte each), all tied (D5): the driver keys off instead of on a one-tick
+    note that no tie follows ($2F33)."""
+    t = bytearray([0xD1, HATCH_STEP, 0xDD, INST, 0xD8, PAN])
+    vol, octave = None, None
+
+    def step(k):
+        nonlocal vol, octave
+        if k:
+            t.append(0xD5)
+        if hatch_vol(k) != vol:
+            vol = hatch_vol(k)
+            t.extend([0xD6, vol])
+        o, n = _note(HATCH[k] - HATCH[0] + HATCH_NOTE0)
+        if o != octave:
+            t.extend([0xD2, o] if octave is None or abs(o - octave) != 1 else [0xD3 if o > octave else 0xD4])
+            octave = o
+        t.append(n << 4)
+
+    k = 0
+    while k < len(HATCH):
+        n = 0                                 # the same two steps at the same volume, n times
+        while k and HATCH[k + 2 * n:k + 2 * n + 2] == HATCH[k:k + 2] and k + 2 * n + 2 < len(HATCH) and                 hatch_vol(k + 2 * n + 1) == hatch_vol(k):
+            n += 1
+        if n > 2:
+            step(k)                           # (sets the volume and the octave, then the loop only repeats)
+            step(k + 1)
+            if _note(HATCH[k] - HATCH[0] + HATCH_NOTE0)[0] == octave:
+                t += bytes([0xE0, n - 1])
+                step(k)
+                step(k + 1)
+                t.append(0xE1)
+                k += 2 * n
+            else:
+                k += 2
+            continue
+        step(k)
+        k += 1
+    t.append(0xD0)
+    return bytes([CHANNEL, (addr + 3) & 0xFF, (addr + 3) >> 8]) + bytes(t)
+
+
+def hatch_mult():
+    """Tuning with which the key-on's note (octave 2 note 12 = 36) plays HATCH[0] (HATCH_NOTE0)."""
+    return round(BASE_MULT * hatch_pitch(HATCH[0]) / (SFX_PITCH24 * 2))
+
+
+def entries(seq_addr, bell_dir, stage=0):
     """Upload list blocks of one stage: bell_dir = the bell's directory entry there (start, loop)."""
     return [(0x4410 + 2 * (CMD - 0x21), struct.pack("<H", seq_addr)),
-            (0x44D0 + 4 * INST, bytes([SRC]) + bytes(ADSR)),
+            (0x44D0 + 4 * INST, bytes([SRC]) + bytes((0xFF, 0xE0, 0x9E) if stage in HATCH_STAGES else ADSR)),
             (0xFD00 + 4 * SRC, bytes(bell_dir)),
-            (0xFE00 + 4 * SRC, struct.pack(">H", MULT) + bytes([0x00, 0xCE]))]
+            (0xFE00 + 4 * SRC, struct.pack(">H", hatch_mult() if stage in HATCH_STAGES else MULT) + bytes([0x00, 0xCE]))]
 
 
 def prio():

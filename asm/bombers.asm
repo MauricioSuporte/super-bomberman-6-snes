@@ -405,16 +405,21 @@ stream_clear:
 if !ENMAP != 0
 ; SB1 enemies (features/sb1_enemies.py): type 7 objects with mapping ids from !ENMAPFIRST / animations
 ; from !ENANIMFIRST read new tables (bank !ENMAP / !ENANIM; the bases are moved down so that the stock
-; index 2 * (id - 1) lands on their first entry; objects with animations from !ENANIM2 / !ENANIM3 use the
-; mapping table of page 1 / 2, same ids). Carry set = done. Y = object; keeps X, Y.
+; index 2 * (id - 1) lands on their first entry; objects with animations from !ENANIM2 / 3 / 4 use the
+; mapping table of page 1 / 2 / 3, same ids). Carry set = done. Y = object; keeps X, Y.
 enemy_map:
     LDA $04FF,Y
     CMP #$07
     BNE .egg
     LDA $049F,Y
     CMP #!ENMAPFIRST
-    BCC .no
-    LDA $079F,Y                 ; animations from !ENANIM3 / !ENANIM2: the third / second table (same ids)
+    BCS +
+    CLC
+    RTS
++
+    LDA $079F,Y                 ; animations from !ENANIM4 / 3 / 2: the other tables (same ids)
+    CMP #!ENANIM4
+    BCS .four
     CMP #!ENANIM3
     BCS .three
     CMP #!ENANIM2
@@ -432,6 +437,15 @@ enemy_map:
     STA $5D
     REP #$20
     LDA #!ENMAPBASE2
+    STA $5B
+    SEP #$20
+    SEC
+    RTS
+.four
+    LDA #!ENMAP4
+    STA $5D
+    REP #$20
+    LDA #!ENMAPBASE4
     STA $5B
     SEP #$20
     SEC
@@ -471,7 +485,7 @@ if !PORTALANIM != 0
     LDA $079F,Y
     SEC
     SBC #!PORTALANIM
-    CMP #$04
+    CMP #$05
     BCS .no
     LDA #!PORTALMAP
     STA $5D
@@ -526,7 +540,7 @@ if !PORTALANIM != 0
     LDA $079F,Y
     SEC
     SBC #!PORTALANIM
-    CMP #$04
+    CMP #$05
     BCS .no
     LDA #!PORTALANIMB
     STA 3,S

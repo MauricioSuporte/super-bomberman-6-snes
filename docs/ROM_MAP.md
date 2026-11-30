@@ -393,7 +393,8 @@ script accumulator (`61` = add).
   `E2 n` transpose add, `E3`/`E4` echo on / off, `E5 a16` jump, `E8 lo hi
   len` raw pitch (needs a note played before on that channel), `E9 n len`
   raw pitch add. Pitch of a note = table(note + 12 * octave + tuning byte
-  2 + transpose) scaled by tuning bytes 0-1, + detune.
+  2 + transpose) scaled by tuning bytes 0-1, + detune. A note (or `E8` / `E9`) keys on again
+  unless `D5` comes before it; a 1-tick one with no `D5` after it is keyed off instead (`$2F33`: never heard).
 * Hack, SB6 menu SFX (`tools/sb6/features/title_music.py`): the three
   recordings are BRR samples at ARAM `$B900-$DCFF` (directory / tuning
   entries `$39-$3B`, instruments 28-30 at `$4540`); SFX 1/3/4 become
@@ -1449,11 +1450,11 @@ script accumulator (`61` = add).
 
 ## World 2 (`tools/sb6/features/world2.py`, `asm/world2.asm`)
 
-* Chain (`world2.CHAIN`, wired by `world1.chain`: doors, portal, numbers 2000 + n): `$1C $1D $1E $24 $25 $26 $27` = 2-1..2-7,
-  then `$2B`. The middle stages are SB5's for now; zone 2's furnace stages (`$20-$23`) are left out: `$20` / `$21` place
-  their soft blocks from a fixed list (`$0E24` set, no random scatter), and P3 / P4 have no safe start on any of the four.
+* Chain (`world2.CHAIN`, wired by `world1.chain`: doors, portal, numbers 2000 + n): `$1C $23 $1E $24 $25 $26 $27` = 2-1..2-7,
+  then `$2B`. 2-3 to 2-7 are SB5's for now; zone 2's other furnace stages (`$20-$22`) are left out: `$20` / `$21` place
+  their soft blocks from a fixed list (`$0E24` set, no random scatter), and P3 / P4 have no safe start on any of them.
   ZONE2's markers (`$C21070` index 1) list only these seven.
-* Enemies placed by `world2.ENEMIES` (`A2 x y type`): `$1C-$1E`, `$24`, `$25` (SB5's had starts within 6 cells of a corner).
+* Enemies placed by `world2.ENEMIES` (`A2 x y type`): `$1C`, `$23`, `$1E`, `$24`, `$25` (SB5's had starts within 6 cells of a corner).
 * Magnets (2-1): theme 7's ids 28-31 (collision `$80`, hard) = facing right / down / left / up, tiles `$165-$174` of set 4
   archive 7, palette 5, SB6 Unity's 2-1 tiles 155, 156, 157, 154 (`assets/world2/magnet.png`, its ten colors are the palette's). A resting bomb on the side a magnet faces, in its row / column, 2+ cells away, with a clear way,
   gets SB5's kick toward it (`sm_pull`, from `mg_rest`). A flame reaching a magnet turns it a quarter clockwise
@@ -1472,8 +1473,9 @@ script accumulator (`61` = add).
   `sb1m_song` uploads the list. The map driver (`world_map.sound`) reads the samples it shares from the list. Net ROM about
   13.4 KB; the WAV streamed at 12 kHz would be 660 KB (no bar repeats in the recording) and would take the SFX driver.
 * 2-1's exit (no portal drawn): cells (6, 0)-(8, 1) are SB6 Unity's Door2-1 (`assets/world2/door.png`, palette 6, tiles after
-  the magnets', theme 7 ids `$20`+, collision `$80`). The clear op starts `w2_gate` (`asm/world2.asm`): 60 frames, half open +
-  sound, 11 frames, open and cell (7, 1) floor, as Unity's EndStageGate; `portal_task`'s door is that cell, it makes the
+  the magnets', theme 7 ids `$20`+, collision `$80`). The clear op starts `w2_gate` (`asm/world2.asm`): 60 frames, Exit Open,
+  60 frames, half open + Gate Opening (2-2's slide sound, below), 11 frames, open and cell (7, 1) floor (EndStageGate, with the
+  two sounds of 2-2 as the owner asked); `portal_task`'s door is that cell, it makes the
   portal there with the kind `GATEKIND` (type 6 animations `$72/$73`, one piece off the screen). The sound (Exit Open.mp3) is
   clip 5 of 2-1's voice record (`voice_sfx.GATE`, `vs_gate`), asked as group 2 `$33` with `$7F:FB14` = 3 (load) / 2 (play).
 * 2-1's voices ("start", "good"): ring `$C998`, 552 blocks with part B, every clip whole.
@@ -1483,6 +1485,26 @@ script accumulator (`61` = add).
   enemy every frame, each kick's sound (an SPC handshake) cost 15 fps.
 * Toy stages (`$24-$26`): SB5's kicked soft block (Yellow Louie; `$80:C21C` = `18 2B 2D`) takes a 32-color OBJ palette (two
   free slots; with 4 players and a Louie none, so no kick); now `13 2B 2D` and set 4 palette `$2B` = its second row only.
+* 2-2 = SB5's 2-8 (`$23`, map `$17`, theme 8, set 4 archive 8). Its soft blocks are list 3 of `FF F1` / `FF F4` (pointer
+  table `$C2:39D6`, entry 3 `$C2:39DF`: cells, 0 = end; map id `$4F`, the vents that rekindle; at most 32, `FF F4`'s slots):
+  `world2.VENTS` shuts the four corners in, `MAP2` opens P3's / P4's. `coop4_check.FIXED` judges its starts on the map itself.
+* 2-2's OBJ palettes: SB5's ember (type `$0B`'s record in type `$10`'s slot, tiles in set 8 archive `$12`) and flame (`$0C`,
+  archive `$0E`) in one (set 8 palette `$0C`, 18 colors merged to 15, `world2._fires`); the Gurorin and the boiler's door
+  (object kind 6 = `$C0:CE12`, T 3 mappings 3, 2, `$21`, `$22` = the first 4 pictures of set 4 archive `$2C`) in the other (set 8
+  palette `$32`): the door's pictures go first in the Gurorin's archive `$32` (`sb1_enemies.PRE`, 16 tiles) and `w1_kind` gives
+  stage `$23`'s kind 6 its own record (`BOILERKIND`: set 8, archive / palette `$32`).
+* Gurorin (type `$38`, `asm/sb1_enemies.asm` `sb6_gurorin`; T 7 animations of a fourth mapping page, `!ENMAP4`): 90 frames of
+  joke, then a random open way (`$C3:456E`: `$1FEC` = direction, C = open) at 3, 3, 2 pixels (10 cells a second, as Unity's) until a
+  cell with 3 ways or more (`$C3:4610` -> `$A5`), a dead end or a shut way; a bomb put ahead in the first half of a step
+  turns it back.
+* 2-2's exit (cells (6, 0)-(8, 1), as 2-1's; `assets/world2/hatch_door.png` / `hatch.png`, BG palette 5, theme 8 ids 86+, tiles in
+  archive 8's unused ones and `$1F1+`): `w2_hatch` (`asm/world2.asm`): 60 frames, unlocking sound (the gate's clip), 60 frames, then
+  `portal_task` (`HATCH_REQ`) makes the portal object of kind `HATCHKIND` (type 6 animation `$74`, set 7 archive / palette 2): it is
+  the hatch, sliding as EndStageGateAnimated moves it (`portal.HATCH_STEPS`), once an OBJ slot is free. 9 frames later the open picture and the
+  slide's sound (SFX `$62` with a tone of its own, `portal_sfx.HATCH`, in 2-1's and 2-2's songs, its bytes once in the ROM, asked as `$33` with `$7F:FB14` = 4), 120 frames later the floor.
+* SB5's Yellow Louie kicks no soft block in stages `$20-$23` (`$C4:577D`: the vents are the furnace's): kept on 2-2.
+* 2-2's music (`w22m`): the owner's stage-2.mid is SB2's own song of its furnace stage; the notes come from a DSP log of SB2
+  (`sb2_w22_song.txt`, `tools/midi_song.py` `exact`), samples of `sb2_world_map.bin`; levels x 1.3 (`gain`: as loud as 2-1's).
 * World 2's portal sound is SB5's `$33` (`gs_sound` sends SB1's bell only below stage `$1C`: it lives in the SB1 songs).
 
 ## SB1 2-8's clown (Super Bomberman (USA), HiROM, file offset = address & `$3FFFFF`)
@@ -1818,8 +1840,10 @@ player has P1 (and P2's spawn) in SB5's middle cell (7,9), 5 cells below
 * `$C3:46CC` (distances from enemy X to seat Y into the `$0110+` arrays, 4 seats x every enemy x every
   frame) -> `c3_near`: while `$7F:F76F` = 1 a seat 16 px or more away on either axis keeps `$FF`. Set
   around `$C3:4B7B` by the SB1 enemies (`sb1w`) and by SB5's walker `$C3:4B5A` (`c3_walk`), whose moves
-  (`$C3:4DA2`, `$C3:4610`) never read the arrays; only the contact test `$C3:47C9` (< 8 px) does. The
-  chasers' nearest-seat routine `$C3:4641` (callers `$C3:0DAB` .. `$C3:41CA`) is never under the flag.
+  (`$C3:4DA2`, `$C3:4610`) never read the arrays; only the contact test `$C3:47C9` (< 8 px) does. The states
+  that read them (called by `$C3:4B7B` itself through `$C3:4CC6`, or after it) run `c3_full` first (every seat's full
+  distances): the ranged attacks `$C3:1126`, `$C3:1332` (2-2's flame, type `$0C`: frames 52-76 of `$1EDD`, seat ahead under 56 px and
+  4 px aside gets `$15A2` bit 6), `$C3:2C18` and the chasers' nearest seat `$C3:4641`. Until 2026-11-30 they saw `$FF` (no hit) past 16 px.
   1-2 with 4 players dropping bombs: 35 -> 50-60 fps. 1-3's chameleons set it around their change (`$C3:4C13`,
   `changing` in `asm/chameleon.asm`): 4 players on Louies with the chameleons went from 48 to 54 fps at worst
   (the full distances were ~6% of the frame; measured with `Scenario.profile`).

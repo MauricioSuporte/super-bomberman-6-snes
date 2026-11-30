@@ -42,6 +42,11 @@ MAPS = {
     # SB1's boss song (2-8's clown, 1-7): khinsider's boss-battle.mid fitted to SB1's (sb1_boss_song.txt, a DSP
     # log of SB1 2-8 from its song command $8A)
     "bossm": dict(midi="SB1 midi/boss-battle.mid", ref="sb1_boss_song.txt", auto=True),
+    # 2-2 (w22m): the owner's stage-2.mid fitted to SB2's own song of its stage $20 (2-1; a DSP log of SB2, enemies
+    # moved away so that the player lives through a whole loop), samples of assets/sound/sb2_world_map.bin. The MIDI
+    # is that song note by note (its tracks 2 and 11 double 1 and 5, its drums are other instruments): `exact` writes
+    # SB2's notes (sample, pitch, volumes, lengths) of the MIDI's beats and reports the ones the MIDI does not have
+    "w22m": dict(midi="SB2 midi/stage-2.mid", ref="sb2_w22_song.txt", auto=True, exact=True, drums=10, gain=1.3),
 }
 DRUM_NOTES = 6          # a track with at most this many different notes is fitted note by note (drums)
 OFFSETS = range(-48, 49)
@@ -157,6 +162,19 @@ def fit(m):
             notes += [(round(r * 24), lengths[(round(r * 24), s, pitch)], s, pitch, vl, vr)
                       for r, x, pitch, vl, vr in mine]
             report.append(f"sample {s:02X}: SB1's {len(mine)} notes (not in the MIDI)")
+    if m.get("exact"):
+        # the MIDI's melodic notes (within a 32nd) that SB2 plays, over the part of the MIDI the song loops
+        mine = {}
+        for k, ns in enumerate(tracks):
+            for t, n, _ in ns if k != m["drums"] else ():
+                r = round(t / tpr) + off0
+                if r * 24 < end:
+                    mine[(k, r, n)] = any(round(x - n) == tr for (s, tr) in pairs
+                                          for e in (-1, 0, 1) for x, *_ in at[s].get(r + e, ()))
+        print(f"{m['midi']}: {sum(mine.values())} of {len(mine)} melodic notes are the reference's")
+        # (SB2 releases a note a tick or two before the next: up to the quarter row, one event in Hudson's track)
+        return [(round(r * 24), -(-lengths[(round(r * 24), s, p)] // 6) * 6, s, p, vl, vr) for s, l in ref.items()
+                for r, _, p, vl, vr in l if round(r * 24) < end], loop, end, meta["row"], inst
     notes = limit_voices(notes, os.path.join(SOUND, m["ref"]))
     print(f"{m['midi']}: {tpr} ticks a row, offset {off0} rows; " + "; ".join(report))
     return notes, loop, end, meta["row"], inst
@@ -395,6 +413,7 @@ def convert(name):
         out += [inst[s] for s in used]
         out += [f"row {row}", f"loop {loop + shift}", f"end {end + shift}"]
         for t, d, srcn, pitch, vl, vr in sorted(notes, key=lambda x: (x[0], x[2], -x[3])):
+            vl, vr = (min(0x7F, round(v * m.get("gain", 1))) for v in (vl, vr))     # (gain: as loud as the other stages)
             out.append(f"{t + shift} {d} {srcn:02X} {pitch:04X} {vl:02X} {vr:02X} 0")
         path = os.path.join(SOUND, f"sb1_{name}_song.txt")
         open(path, "w", encoding="utf-8", newline="\n").write("\n".join(out) + "\n")

@@ -192,7 +192,7 @@ def main():
           f"{it['colors']} colors + the blinking border, mean error {it['error']:.1f} (Lab; build/items_preview.png)")
     w2 = world2.apply(rb)
     print(f"world 2: 2-1's magnets at {world2.MAGNETS}, SB5's bomb enemy in the statues' palette (mean error "
-          f"{w2['err']:.1f}, 5-bit squared)")
+          f"{w2['err']:.1f}, 5-bit squared); 2-2's fires: {w2['fires'][1]} colors merged to 15 (mean error {w2['fires'][0]:.1f})")
     mag = magnet.apply(rb)
     sit = stage_items.apply(rb)
     print("magnet bomb: item $0F (SB5's mine, freed) -> SB6's magnet bomb (kicked toward an enemy in its row / "

@@ -49,6 +49,13 @@ SB1_CELL = (32, 64, 8, 28)
 # first again 3 frames (SB1's right animation $C6:3E8F leaves that last entry out)
 
 
+PRE = {}        # pictures put before a kind's own (KINDS "pre"): name -> [16 x 16 arrays of BGR words, 0 = clear]
+
+
+def _joke(c):
+    return [(c, 7), (c + 1, 8), (c + 2, 7), (c + 3, 8 + 30), (c, 7), (c + 1, 8), (c + 2, 7), (c + 3, 240)]
+
+
 def _horn_side(h):
     return [(h, 16)] + [(h + i, 3) for i in range(1, 5)] + [(h + 5, 16)] + [(h + i, 3) for i in range(4, -1, -1)]       # tools/sb1_enemy_frames.py: SB1 piece (dx, dy) -> SB5 piece (dx, dy - 1)
 # page 1: a second mapping table, ids from MAP_FIRST again, for the kinds whose animations come after every
@@ -86,9 +93,15 @@ KINDS = {
     # charges; type 04 = SB5's tank (only in stage $10), its archive 6 rewritten
     "horn": dict(type=0x04, sheet="sb1_4-2_horn", routine="sb1_horn", cell=(64, 64, 24, 28), fit=True, page=2,
                  pal="w14", anims=[_horn_side(3)[:-1], _horn_side(9), _horn_side(15), [(0, 2), (1, 2), (2, 2), (1, 2)]]),
+    # 2-2: SB6 Unity's Gurorin (Sprites/Enemies/Gurorin.png, cells 4-7 = mirrored; GurorinMovementController as an SB5
+    # actor: asm/sb1_enemies.asm gurorin). Type $38 (placed by no SB5 stage; its own archive $32 / palette $32). Animations:
+    # joke facing left (4 x 0.125 s, 0.5 s held, again, held), roll left, roll right, joke facing right
+    "gurorin": dict(type=0x38, sheet="sb6_gurorin", routine="sb6_gurorin", cell=(32, 48, 8, 28), fit=True, page=3,
+                    pre="boiler",                          # (2-2's boiler door: world2.capture, same OBJ palette)
+                    anims=[_joke(0), [(0, 60)], [(4, 60)], _joke(4)]),
 }
 ORDER = sorted(KINDS, key=lambda n: KINDS[n].get("page", 0))   # page 0 kinds first (stable)
-PAGES = 3
+PAGES = 4
 # 1-7's boss = SB1 2-8's clown mask (tools/sb1_clown_frames.py): CLOWN_PICS pictures of CLOWN_W x CLOWN_H (row 0;
 # row 1 = the same in SB1's red flash palette), its center (SB1 obj x, y - 32) at CLOWN_CENTER; drawn on BG2
 # (asm/sb1_enemies.asm clown) in BG palettes CLOWN_PALS of the 1-7 arena (features/sb1_stages.py "sb1_4-8")
@@ -149,8 +162,7 @@ def _blocks(cell, ox, oy, lut):
 
 
 def _group_colors(group):
-    """Colors of every sheet of palette group `group`, merged to 15: the cheapest pair (pixels of the rarer one x
-    distance) becomes the more used one until 15 are left. Returns (colors, lut: each sheet color -> 1-15)."""
+    """Colors of every sheet of palette group `group`, merged to 15 (_merge)."""
     count = {}
     for k in KINDS.values():
         if k.get("pal") == group:
@@ -159,6 +171,12 @@ def _group_colors(group):
                 if px[3]:
                     c = _bgr(px)
                     count[c] = count.get(c, 0) + 1
+    return _merge(count, group)
+
+
+def _merge(count, group):
+    """Colors {BGR: pixels} merged to 15: the cheapest pair (pixels of the rarer one x distance) becomes the more used
+    one until 15 are left. Returns (colors, lut: each color -> 1-15)."""
     rgb = {c: (c & 31, c >> 5 & 31, c >> 10 & 31) for c in count}
     left, into = dict(count), {c: c for c in count}
     while len(left) > 15:
@@ -248,8 +266,13 @@ def _kind_big(name, k, cells, lut, map_id, budget=64):
                 drawn = sum(bool(img[yy:yy + 8, xx:xx + 8].any()) for yy in (0, 8) for xx in (0, 8))
                 gain[canon(img)] = gain.get(canon(img), 0) + (drawn - 1) * shown[i]
 
+    pre = []
+    for a in PRE.get(k.get("pre"), []):
+        img = np.array([[lut[int(p)] if p else 0 for p in row] for row in a], np.uint8)
+        pre += [encode_4bpp(img[y:y + 8, x:x + 8]) for x in (0, 8) for y in (0, 8)]
+
     def build(keep):
-        tiles, known, known16 = [], {}, {}
+        tiles, known, known16 = list(pre), {}, {}
         split = []
         for cv in covers:
             out = []
@@ -321,6 +344,11 @@ def _kind(rb, name, k, map_id):
     lut = {c: i + 1 for i, c in enumerate(colors)}
     if k.get("pal"):
         colors, lut = _group_colors(k["pal"])
+    if k.get("pre"):
+        count = {}
+        for p in [_bgr(p) for c in cells for p in c.reshape(-1, 4) if p[3]] + [int(p) for a in PRE[k["pre"]] for p in a.flat if p]:
+            count[p] = count.get(p, 0) + 1
+        colors, lut = _merge(count, name)
     if k.get("fit"):
         tiles, maps = _kind_big(name, k, cells, lut, map_id)
         if len(tiles) > 64:
@@ -614,7 +642,7 @@ def code(rb, bg):
                                                 "ASPRING": f"${anims['spring']:02X}", "APOT": f"${anims['pot']:02X}",
                                                 "AFACE": f"${anims['clown']:02X}",
                                                 "AUFO": f"${anims['ufo']:02X}", "ABOT": f"${anims['robot']:02X}",
-                                                "AHORN": f"${anims['horn']:02X}",
+                                                "AHORN": f"${anims['horn']:02X}", "AGUR": f"${anims['gurorin']:02X}",
                                                 "CLOWN_TYPE": f"${KINDS['clownbody']['type']:02X}",
                                                 "CTAB": f"${bg['table']:06X}", "CPAL": f"${bg['pal']:06X}",
                                                 "CTILES": f"${bg['tiles'] & 0xFFFF:04X}", "CSINK": str(CLOWN_SINK),

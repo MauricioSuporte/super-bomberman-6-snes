@@ -736,6 +736,7 @@ c3_fill:
     plp
     phy
     ldy #$02
+.seats:
 -   cpy !roster
     bcs +
     lda $15A2,y
@@ -746,6 +747,45 @@ c3_fill:
     bra -
 +   ply
     rts
+.all:
+    phy
+    ldy #$00
+    bra .seats
+
+; every seat's full distances (what c3_near left out), for the routines that read them: the ranged attacks
+; ($C3:1126, the furnace flame's $C3:1332, $C3:2C18) and the chasers' nearest seat $C3:4641. Keeps A, X, Y
+c3_full:
+    pha
+    lda.l $7FF76F
+    pha
+    lda #$00
+    sta.l $7FF76F
+    jsr c3_fill_all
+    pla
+    sta.l $7FF76F
+    pla
+    rts
+c3_chase:                           ; $C3:4641 (PHY / STA $9F / LDY #$00)
+    jsr c3_full
+    phy
+    sta $9F
+    ldy #$00
+    jmp $4646
+c3_atk1:                            ; $C3:1133, $C3:1340, $C3:2C28 (PHY / LDY #$00)
+    jsr c3_full
+    phy
+    ldy #$00
+    jmp $1136
+c3_atk2:
+    jsr c3_full
+    phy
+    ldy #$00
+    jmp $1343
+c3_atk3:
+    jsr c3_full
+    phy
+    ldy #$00
+    jmp $2C2B
 
 ; $C3:46CC (STA $9F / LDA $1842,X: distances from enemy X to seat Y, into
 ; $0110+ seat arrays, 4 seats x every enemy x every frame): while an SB1 enemy
@@ -779,7 +819,7 @@ c3_near:
 
 ; $C3:4B5A (STZ $1FF2 / JSR $4B7B: SB5's walker, contact and flames): its
 ; moves ($C3:4DA2, $C3:4610) never read the seat distances, so c3_near may skip
-; far seats for it too. C = died, as $C3:4B7B.
+; far seats for it too; the states that do read them call c3_full first. C = died, as $C3:4B7B.
 c3_walk:
     stz $1FF2
     lda #$01
@@ -1503,6 +1543,10 @@ print "SYM c3_fill ", hex(c3_fill)
 print "SYM c3_record ", hex(c3_record)
 print "SYM c3_near ", hex(c3_near)
 print "SYM c3_walk ", hex(c3_walk)
+print "SYM c3_chase ", hex(c3_chase)
+print "SYM c3_atk1 ", hex(c3_atk1)
+print "SYM c3_atk2 ", hex(c3_atk2)
+print "SYM c3_atk3 ", hex(c3_atk3)
 print "SYM c3_spawn ", hex(c3_spawn)
 print "SYM c5_reserve ", hex(c5_reserve)
 print "SYM e4_reserve ", hex(e4_reserve)
