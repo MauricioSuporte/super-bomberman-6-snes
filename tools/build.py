@@ -97,8 +97,8 @@ def main():
                                        gsfx["voice_table"], gsfx["corner_table"])
     # world map music: SB1's / SB2's own drivers and songs (switched by title_music's sound hook); after
     # sb1_music: SB1's map samples are read from its songs' copies
-    maps = world_map.sound(rb, os.path.join(ROOT, "assets", "sound"), [["sb1_f3", "sb1_f4"], ["stream_ef"],
-                                                                         ["wmap_f5"]], os.path.join(args.out, "cache"))
+    maps = world_map.sound(rb, os.path.join(ROOT, "assets", "sound"), [["sb1_f3", "sb1_f4"], ["stream_ef"]],
+                              os.path.join(args.out, "cache"))
     maps["defs"].update(sb1m_defs, SB1M_SONG=gsfx["sb1m_song"])
     for m in sb1m:
         print(f"stage ${m['stage']:02X} music (SB1 {m['name']}, Hudson song): {m['notes']} notes, sequence "

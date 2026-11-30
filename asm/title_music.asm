@@ -768,22 +768,14 @@ fd_sound:
     rts
 .sfx:
     lda.l !fdon
-    cmp #$03                ; driver 3 (the SPC waits in the IPL ROM): dropped
-    beq .eat
-    lda $07,s
-    cmp #$04
-    bne +
-    lda.l !fdon             ; accept: SB1's own SFX 1 plays SB6's recording
-    cmp #$02                ; (tools/sb6/features/world_map.py _sb1_accept); SB2's
-    beq .accept             ; driver gives way to driver 3
-+   lda.l !fdon
     jsr fd_x                ; X = table offset
     lda $07,s
     cmp #$01
     beq +
     cmp #$04
     bne .eat
-    inx
+    inx                     ; accept: the driver's own SFX plays SB6's recording, so the
+                            ; song goes on (world_map.py _sb1_accept / _sb2_accept)
 +   lda.l fd_table+10,x     ; the driver's own SFX
     sta.l !fdtmp
     lda.l !fdon
@@ -809,17 +801,6 @@ fd_sound:
 -   cmp.l APUIO0
     bne -
 .eat:
-    sec
-    rts
-.accept:                    ; accept on ZONE2 (a stage is chosen): SB6's recording, played
-    lda.l !fdreq            ; by driver 3 (one voice, then the IPL ROM: the sample
-    pha                     ; keeps playing until the next request brings Hudson's
-    lda #$03                ; driver back); the map's driver stays !fdreq for L/R
-    sta.l !fdreq
-    jsr fd_leave
-    jsr fd_upload
-    pla
-    sta.l !fdreq
     sec
     rts
 
@@ -983,8 +964,6 @@ fd_leave:
     php
     sep #$30
     lda.l !fdon
-    cmp #$03                ; driver 3 is already back in the IPL ROM
-    beq ++
     cmp #$02
     beq +
     lda.l !fdcmd            ; SB1 (1, stage drivers 4+): port 0 command $37

@@ -3453,7 +3453,10 @@ def wmap_eval(stage):
 # when its ENVX > 0); frames from the map's Start (WMAP_MAP; the song starts ~300 frames later).
 WMUS_SB1 = (0xA3, {2, 4, 7}, 6)       # (DIR, samples the song sounds, the move SFX's sample on voice 0)
 WMUS_SB2 = (0x58, {2, 3, 5, 0x0A, 0x0B}, 8)     # (its song starts ~400 frames after R: $0A at ~+700)
-WMUS_SFX1, WMUS_R, WMUS_SFX2, WMUS_END = 400, 450, 1300, 1350
+WMUS_SFX1, WMUS_R, WMUS_SFX2, WMUS_ACC, WMUS_END = 400, 450, 1300, 1350, 1650
+# A on ZONE2 (WMUS_ACC) chooses a stage: SFX $52 = SB6's recording (sample $13, voice 0) to its end over the map song,
+# which sounds in every sample until the driver leaves (the stage's load)
+WMUS_ACC_SAMPLE, WMUS_ACC_FRAMES = 0x13, 41      # the recording: 0.70 s
 
 
 def wmap_music_scenarios():
@@ -3463,8 +3466,10 @@ def wmap_music_scenarios():
           [p + 80, "pad", 0, "down", 3], [p + 100, "pad", 0, "start", 3], [m + WMUS_SFX1, "apu", 1, 0x80],
           [m + WMUS_SFX2, "apu", 0, 0xD1]]
     st += [[m + WMUS_R + 30 * i, "pad", 0, "r", 4] for i in range(3)]
+    st += [[m + WMUS_ACC, "pad", 0, "a", 4]]
     st += [[k, "dspread", "dsp"] for k in range(m + 200, m + WMUS_END, 4)]
     st += [[k, "read", "z", 0x1036, 1] for k in range(m, m + WMUS_END, 20)]
+    st += [[k, "read", "wmode", 0x1031, 1] for k in range(m, m + WMUS_END, 4)]
     return [Scenario("wmap_music", m + WMUS_END, steps=st)]
 
 
@@ -3485,4 +3490,12 @@ def wmap_music_eval(logs, boot, tag):
                f"missing {sorted(song - got)}, sounding {sorted(got)}")
         hit = [k for k, r in win if at <= k < at + 40 and r[0x5D] == d and r[4] == sfx and r[8]]
         res.ok(f"world map {name}: the move SFX plays (voice 0, sample {sfx})", bool(hit), f"frames {hit[:3]}")
+    acc = [(k, r) for k, r in regs if k >= m + WMUS_ACC]
+    heard = [k for k, r in acc if r[0x5D] == 0x58 and r[4] == WMUS_ACC_SAMPLE and r[8]]
+    res.ok("world map ZONE2: a stage is chosen: the accept recording plays to its end (voice 0)",
+           bool(heard) and abs(heard[-1] - heard[0] - WMUS_ACC_FRAMES) <= 8, f"frames {heard[:1]} - {heard[-1:]}")
+    load = next((k for k, r in acc if r[0x5D] != 0x58 or r[0x6C] & 0xC0), m + WMUS_END)   # (the driver leaves: FLG $E0)
+    gaps = [k for k, r in acc if k < load and not any(r[16 * v + 8] for v in range(1, 8))]
+    res.ok("world map ZONE2: the map song goes on until the stage loads", load > m + WMUS_ACC + WMUS_ACC_FRAMES
+           and len(gaps) < 4, f"driver left at +{load - m - WMUS_ACC}, silent {gaps[:6]}")
     return res

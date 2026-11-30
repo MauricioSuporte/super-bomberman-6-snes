@@ -109,8 +109,8 @@ IPL_ROM = bytes.fromhex("CD EF BD E8 00 C6 1D D0 FC 8F AA F4 8F BB F5 78 CC F4 D
 # what is left out: nothing but silent voices' BRR fetches): SB1 = driver code and
 # tables $0800-$231F, samples 2, 4 (song), 6 (move), 7 (song), SFX data, the map song (read $9DDE-$9EE3),
 # song / instrument / sample maps, SB6's instrument 6 + directory + accept recording ($A200 on); SB2 = driver
-# code and the map song ($32C0-$3DA9), directory $5800, samples 2-13 ($640E-$A9BB), data read at $BC8E,
-# sample $13 (SFX $52). dir / samples: the sample directory and its entries (pieces are cut at their
+# code and the map song ($32C0-$3DA9), directory $5800, samples 2-13 ($640E-$A9BB), data read at $BC8E, SB6's
+# accept recording (SFX $52) at $A9BC, over samples $0E / $0F (_sb2_accept; only its length is uploaded). dir / samples: the sample directory and its entries (pieces are cut at their
 # samples, found in the ROM whole).
 DRIVERS = [
     dict(name="SB1", image="sb1_world_map.bin", extra=(), entry=0x0812, ready=(0x68, 0x09), song=0x87,
@@ -119,13 +119,8 @@ DRIVERS = [
                (0x9D00, 0xA1BC), (0xA200, 0x10000)]),
     dict(name="SB2", image="sb2_world_map.bin", extra=((0xFF00, "sb2_world_map_ff00.bin"), (0xFFC0, IPL_ROM)), entry=0x0800,
          ready=(0xAA, 0xAA), song=0x02, echo=0x80, sfx=(0x51, 0x52), dir=0x5800, samples=0x14,
-         keep=[(0x0800, 0x3E00), (0x5800, 0x5A00), (0x640E, 0xA9BC), (0xBC80, 0xBCB0), (0xE42A, 0xE460)]),
+         keep=[(0x0800, 0x3E00), (0x5800, 0x5A00), (0x640E, 0xA9BC), (0xA9BC, None), (0xBC80, 0xBCB0)]),
 ]
-# driver 3: SB6's menu accept recording when a stage is chosen on ZONE2 (asm/title_music.asm
-# fd_sound .accept): one S-DSP voice, then back to the IPL ROM, whose $AA on port 0 is the "echo"
-ACCEPT = dict(name="accept SFX", extra=(), entry=0x0800, ready=(0x53, 0x36), song=0x00, echo=0xAA, sfx=(0, 0))
-ACCEPT_DIR = 0x0900       # S-DSP sample directory page; the sample follows its one entry
-ACCEPT_MVOL, ACCEPT_VOL = 0x60, 0x7F   # as the stream driver plays the menu SFX
 DRV_ENTRY = 12            # bytes per driver in the table (asm/title_music.asm)
 
 
@@ -198,20 +193,52 @@ def _sb1_accept(image, sound_dir, cache_dir):
     return bytes(img)
 
 
-def _accept_image(sound_dir, cache_dir):
-    """SPC program at $0800 + directory + BRR: keys SB6's accept recording on voice 0 (pitch and
-    sample as asm/spc/stream.asm plays it), sets the ready ports and jumps to the IPL ROM."""
+# SB2's sound RAM: SFX n (port 0 $41 + n) = word $2206 + 2 * n -> mask of SFX voices, a sequence pointer each (voice 0
+# is not the map song's); D1 fixed length (0: a byte per note), DD instrument ($2A72 + 4 * n: sample, ADSR, spare),
+# D8 pan, D6 volume, D2 octave, DA detune (added to the S-DSP pitch), note << 4 + length in ticks, D0 end. Per
+# sample $5900 + 4 * n: pitch multiplier (0 = none), transpose, fine.
+SB2_ACCEPT_SFX, SB2_ACCEPT_SEQ, SB2_ACCEPT_INST, SB2_ACCEPT_SAMPLE = 0x254C, 0x2551, 5, 0x13
+SB2_ACCEPT_AT = 0xA9BC
+SB2_PITCHES = (0x1023, 0x102F)         # low / high bytes of octave 5's pitches
+SB2_PAN = 0x1048                       # voice volume = [SB2_PAN + pan] / [SB2_PAN + $1E - pan] * volume / 256
+SB2_ACCEPT_PAN = 0x79                  # past the table (it is too quiet in the middle, $55): $EE / $EF
+SB2_ACCEPT_VOL = 0x8A                  # -> voice volume $7F, as the stream driver plays the menu SFX
+
+
+def _sb2_accept(image, sound_dir, cache_dir):
+    """SB2's accept SFX (port 0 $52) plays SB6's recording on voice 0, so the map song goes on: one note of
+    instrument 5 (used by that SFX alone), whose sample $13 is the recording at SB2_ACCEPT_AT."""
     brr, pitch = _accept_sample(sound_dir, cache_dir)
-    dsp = [(0x5C, 0xFF), (0x6C, 0x20), (0x0C, ACCEPT_MVOL), (0x1C, ACCEPT_MVOL), (0x2C, 0), (0x3C, 0),
-           (0x4D, 0), (0x3D, 0), (0x2D, 0), (0x5D, ACCEPT_DIR >> 8),
-           (0x00, ACCEPT_VOL), (0x01, ACCEPT_VOL), (0x02, pitch & 0xFF), (0x03, pitch >> 8), (0x04, 0),
-           (0x05, 0xFF), (0x06, 0xE0), (0x5C, 0x00), (0x4C, 0x01)]
-    code = b"".join(bytes([0x8F, r, 0xF2, 0x8F, v, 0xF3]) for r, v in dsp)
-    code += bytes([0x8F, ACCEPT["ready"][0], 0xF6, 0x8F, ACCEPT["ready"][1], 0xF7, 0x5F, 0xC0, 0xFF])
-    if 0x0800 + len(code) > ACCEPT_DIR:
-        raise BuildError("world map: accept SFX program too long")
-    start = ACCEPT_DIR + 16
-    return code.ljust(ACCEPT_DIR - 0x0800, b"\x00") + struct.pack("<HH", start, start).ljust(16, b"\x00") + brr
+    img = bytearray(image)
+
+    def put(a, b, expect):
+        o = a - 0x0800
+        if bytes(img[o:o + len(expect)]) != bytes(expect):
+            raise BuildError(f"world map: SB2's sound RAM at ${a:04X} is not as expected")
+        img[o:o + len(b)] = b
+
+    if SB2_ACCEPT_AT + len(brr) > 0xBC80:
+        raise BuildError("world map: SB2's accept recording reaches $BC80")
+    lo, hi = (img[a - 0x0800:a - 0x0800 + 12] for a in SB2_PITCHES)
+    octave, note, base = min(((o, n, (lo[n] | hi[n] << 8) >> (5 - o)) for o in range(1, 6) for n in range(12)),
+                             key=lambda t: abs(t[2] - pitch))
+    if abs(pitch - base) > 127:
+        raise BuildError("world map: SB2's driver cannot play the accept recording's pitch")
+    put(SB2_PAN + SB2_ACCEPT_PAN, [0xEE], [0xEE])
+    put(SB2_PAN + (0x1E - SB2_ACCEPT_PAN & 0xFF), [0xEF], [0xEF])
+    put(SB2_ACCEPT_SFX, struct.pack("<BH", 1, SB2_ACCEPT_SEQ), bytes.fromhex("03 51 25 73 25"))
+    seq = bytes([0xD1, 0x00, 0xDD, SB2_ACCEPT_INST, 0xD8, SB2_ACCEPT_PAN, 0xD6, SB2_ACCEPT_VOL, 0xD2, octave,
+                 0xDA, pitch - base & 0xFF, note + 1 << 4, 0xFF, 0xD0])
+    put(SB2_ACCEPT_SEQ, seq, bytes.fromhex("D1 01 DD 05 D8 12 D6 64 DE 07 D2 04"))
+    put(0x2A72 + 4 * SB2_ACCEPT_INST, bytes([SB2_ACCEPT_SAMPLE, 0xFF, 0xE0]), [SB2_ACCEPT_SAMPLE, 0x8F, 0xE0])
+    put(0x5900 + 4 * SB2_ACCEPT_SAMPLE, bytes(4), bytes.fromhex("03 00 00 0A"))
+    put(0x5800 + 4 * SB2_ACCEPT_SAMPLE, struct.pack("<HH", SB2_ACCEPT_AT, SB2_ACCEPT_AT),
+        struct.pack("<HH", 0xE42A, 0xE445))
+    for i in (0x0E, 0x0F):             # their samples are overwritten: the recording too (nothing plays them)
+        struct.pack_into("<HH", img, 0x5000 + 4 * i, SB2_ACCEPT_AT, SB2_ACCEPT_AT)
+    o = SB2_ACCEPT_AT - 0x0800
+    img[o:o + len(brr)] = brr
+    return bytes(img)
 
 
 def _bgr(c):
@@ -285,7 +312,7 @@ def _pieces(image, keep, dir_at, samples):
     directory at dir_at (its first `samples` entries: so that a sample stored elsewhere in the ROM is found
     whole)."""
     end = 0x0800 + len(image)
-    cuts = set()
+    cuts, ends = set(), {}
     for i in range(samples):
         s = struct.unpack_from("<H", image, dir_at - 0x0800 + 4 * i)[0]
         if not 0x0800 <= s < end:
@@ -293,10 +320,11 @@ def _pieces(image, keep, dir_at, samples):
         e = s
         while e + 9 <= end and not image[e - 0x0800] & 1:
             e += 9
-        cuts |= {s, min(e + 9, end)}
+        ends[s] = min(e + 9, end)
+        cuts |= {s, ends[s]}
     out = []
     for a, b in keep:
-        b = min(b, end)
+        b = ends[a] if b is None else min(b, end)     # None: the sample that starts there
         for c in sorted(x for x in cuts if a < x < b) + [b]:
             out.append((a, c))
             a = c
@@ -361,14 +389,11 @@ def sound(rb, snd_dir, regions, cache_dir):
                    struct.pack("<H", STUB_AT))
     stub_at = rb.alloc("bulk", l_stub, "map music: upload list = IPL stub at $1100 + JMP over Hudson's loader RET")
     entries, info = {}, {}
-    drivers = list(zip(DRIVERS + [ACCEPT], regions))
-    for drv, regs in drivers[-1:] + drivers[:-1]:     # the accept recording first: SB1's list reads it there
-        image = (open(os.path.join(snd_dir, drv["image"]), "rb").read() if "image" in drv
-                 else _accept_image(snd_dir, cache_dir))
-        if drv["name"] == "SB1":
-            image = _sb1_accept(image, snd_dir, cache_dir)
-        drv = dict(drv, keep=drv.get("keep", [(0x0800, 0x10000)]), dir=drv.get("dir", ACCEPT_DIR),
-                   samples=drv.get("samples", 1))
+    drivers = list(zip(DRIVERS, regions))
+    for drv, regs in drivers:          # SB1 first: SB2's list reads the accept recording in its parts
+        with open(os.path.join(snd_dir, drv["image"]), "rb") as f:
+            image = f.read()
+        image = (_sb1_accept if drv["name"] == "SB1" else _sb2_accept)(image, snd_dir, cache_dir)
         segs, own, shared = _segments(rb, drv, image, regs)
         blocks = [(LOADER_AT, _loader([(a, n) for _, a, n in segs], drv["entry"]))]
         blocks += [(a, f if isinstance(f, bytes) else open(os.path.join(snd_dir, f), "rb").read())

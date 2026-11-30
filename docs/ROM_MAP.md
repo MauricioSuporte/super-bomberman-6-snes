@@ -1729,10 +1729,19 @@ script accumulator (`61` = add).
   `$33`), so the hack uploads a copy of the IPL ROM to RAM `$FFC0` (with the
   `$FF00-$FF38` PCALL routines). Image: ARAM `$0800-$E6DF` taken on the map
   (`tools/extract_world_map.py zone2`, `tools/mesen/sb2_world_map.lua`);
-  uploaded (32 KB): `$0800-$3DFF` (driver, map song `$32C0-$3DA9`),
+  uploaded (36 KB): `$0800-$3DFF` (driver, map song `$32C0-$3DA9`),
   directory `$5800-$59FF`, samples 2-13 `$640E-$A9BB`, `$BC80-$BCAF`,
-  sample `$13` (SFX `$52`); samples 0, 1, `$0E-$12` and `$3E00-$57FF` are
+  SB6's accept recording at `$A9BC`; samples 0, 1, `$10-$13` and `$3E00-$57FF` are
   not read in 120 s of the song + SFX `$51` / `$52`.
+* SFX n (port 0 `$41` + n): word `$2206 + 2n` -> mask of SFX voices (0-3 = S-DSP 0-3; the map song plays on 1-7),
+  a sequence pointer each. Notes `< $D0`: high nibble = note (0 rest), low = length in units of `D1`'s value, or the
+  next byte is the length (`D1 00`); `D0` end, `D2` octave, `D5` tie, `D6` volume, `D8` pan, `DA` detune (raw S-DSP
+  pitch), `DD` instrument (`$2A72 + 4n`: sample, ADSR1, ADSR2), `E0 n`..`E1` loop, `E5` jump. Pitch = note table
+  `$1023`/`$102F` (octave 5) x the sample's multiplier (`$5900 + 4n`: 8.8, 0 = none; transpose; fine); volume = pan
+  table `$1048` (its middle is `$55`) x volume. Priorities `$2AD6 + n` (move and accept 3).
+* Hack (`world_map._sb2_accept`): SFX `$52` = one note on voice 0 of instrument 5, whose sample `$13` is SB6's accept
+  recording at `$A9BC` (over samples `$0E` / `$0F`), 1:1 pitch, pan `$79` (code bytes `$EE` / `$EF` past the pan
+  table) so that its voice volume is `$7F`.
 * Hack: `asm/title_music.asm` `fd_*` handles both foreign drivers through a
   table per driver (`world_map.sound`, 12 bytes): upload list, part list
   (ROM address, triples; the loader's segment table has the same ARAM
@@ -1741,11 +1750,9 @@ script accumulator (`61` = add).
   (SB1 <-> SB2 directly through the IPL ROM, ~0.6-0.9 s; back to Hudson's via
   `$C0:0CCF` and SB5's map song request). Accept (SFX 4, a stage is
   chosen): on ZONE1 SB1's own SFX 1, which the build makes play SB6's
-  recording (below), so the map song goes on; on ZONE2 it uploads "driver 3" (`ACCEPT` in `world_map.sound`, ~4 KB,
-  ~7 frames): a program at `$0800` keys SB6's accept recording on voice 0
-  (directory `$0900`), sets ports 2/3 = `$53`/`$36` and jumps to the IPL ROM;
-  the voice plays on until the stage's set request brings Hudson's driver
-  back (`$C0:0CCF`). Reloading Hudson's driver there instead blocks ~2 s and
+  recording (above), so the map song goes on; on ZONE2 SB2's SFX `$52` does (`_sb2_accept`: until 2026-11-29 a
+  "driver 3" replaced SB2's there and cut the song).
+  Reloading Hudson's driver there instead blocks ~2 s and
   its SFX 4 does not sound before a set/song is loaded. Move stays the
   foreign driver's own SFX.
 
