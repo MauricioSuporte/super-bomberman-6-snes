@@ -1447,6 +1447,44 @@ script accumulator (`61` = add).
   the stage it leads to in `$1046` (`stage_last`, `$C5:3ADC`), so the map
   (and a reloaded save) opens 1-7 after 1-6.
 
+## World 2 (`tools/sb6/features/world2.py`, `asm/world2.asm`)
+
+* Chain (`world2.CHAIN`, wired by `world1.chain`: doors, portal, numbers 2000 + n): `$1C $1D $1E $24 $25 $26 $27` = 2-1..2-7,
+  then `$2B`. The middle stages are SB5's for now; zone 2's furnace stages (`$20-$23`) are left out: `$20` / `$21` place
+  their soft blocks from a fixed list (`$0E24` set, no random scatter), and P3 / P4 have no safe start on any of the four.
+  ZONE2's markers (`$C21070` index 1) list only these seven.
+* Enemies placed by `world2.ENEMIES` (`A2 x y type`): `$1C-$1E`, `$24`, `$25` (SB5's had starts within 6 cells of a corner).
+* Magnets (2-1): theme 7's ids 28-31 (collision `$80`, hard) = facing right / down / left / up, tiles `$165-$174` of set 4
+  archive 7, palette 5, SB6 Unity's 2-1 tiles 155, 156, 157, 154 (`assets/world2/magnet.png`, its ten colors are the palette's). A resting bomb on the side a magnet faces, in its row / column, 2+ cells away, with a clear way,
+  gets SB5's kick toward it (`sm_pull`, from `mg_rest`). A flame reaching a magnet turns it a quarter clockwise
+  (`w2_magnets`, a task started by the stage's `FF 1A F6 08`; a blast's arm ORs 3 into a hard cell's `$1052` and SB5 never
+  clears it: the task does, and counts one turn per blast, 40 frames); the metatile is redrawn with `$C0:420A` and kept in
+  `$7E:2400/$2500`.
+* Bomb enemy (type `$0B` = SB5's type `$02` of its 1-3: record, tiles and colors captured by `world2.capture` before the SB1
+  enemies replace them; tiles redrawn with the statues' palette, set 8 palette 9): `$C3:0F09` walk timer over, 50% ->
+  `$0F1E` transformation (animation `$0A`), `$0F4B` bomb (animation 9, fuse `$40`), `$0F7C` explosion (`$C5:197A`, fire 4,
+  owner = its actor), `$0FA3` hidden until its cell has no flame, `$0FC7` back (animation `$0B`). `$15A2` bit 2 = no flame
+  test (`$C3:4BB2`): `w2_safe` sets it at `$0F1E`, `w2_back` clears it at `$0FE0` (SB5: from the bomb to `$0FB8`, where the
+  last flame of its own explosion killed it).
+* 2-1's music (`sb1_music.STAGES` `w21m`, `sb1_w21m_song.txt` made by `tools/midi_song.py` `TABLE` from
+  `assets/SB2 midi/stage-1.mid`): samples of `sb2_world_map.bin` (directory `$5800`), levels and decays fitted to SB6 Unity's
+  Stage_2-1Intro / Loop.wav (44 bars, 107.4 bpm). Its scripts load / play music id 6 instead of 7 (`ZONE2_SCRIPTS`), so that
+  `sb1m_song` uploads the list. The map driver (`world_map.sound`) reads the samples it shares from the list. Net ROM about
+  13.4 KB; the WAV streamed at 12 kHz would be 660 KB (no bar repeats in the recording) and would take the SFX driver.
+* 2-1's exit (no portal drawn): cells (6, 0)-(8, 1) are SB6 Unity's Door2-1 (`assets/world2/door.png`, palette 6, tiles after
+  the magnets', theme 7 ids `$20`+, collision `$80`). The clear op starts `w2_gate` (`asm/world2.asm`): 60 frames, half open +
+  sound, 11 frames, open and cell (7, 1) floor, as Unity's EndStageGate; `portal_task`'s door is that cell, it makes the
+  portal there with the kind `GATEKIND` (type 6 animations `$72/$73`, one piece off the screen). The sound (Exit Open.mp3) is
+  clip 5 of 2-1's voice record (`voice_sfx.GATE`, `vs_gate`), asked as group 2 `$33` with `$7F:FB14` = 3 (load) / 2 (play).
+* 2-1's voices ("start", "good"): ring `$C998`, 552 blocks with part B, every clip whole.
+* SB5's stage `$1C` grows side crosses on an explosion's arms (a seat's bomb too, same in the build before World 2's
+  changes): SB5's own, kept.
+* A resting bomb's pull has a 45 frame wait (`$7F:FB2C`, low 7 bits) and none into a cell someone stands on: kicked into an
+  enemy every frame, each kick's sound (an SPC handshake) cost 15 fps.
+* Toy stages (`$24-$26`): SB5's kicked soft block (Yellow Louie; `$80:C21C` = `18 2B 2D`) takes a 32-color OBJ palette (two
+  free slots; with 4 players and a Louie none, so no kick); now `13 2B 2D` and set 4 palette `$2B` = its second row only.
+* World 2's portal sound is SB5's `$33` (`gs_sound` sends SB1's bell only below stage `$1C`: it lives in the SB1 songs).
+
 ## SB1 2-8's clown (Super Bomberman (USA), HiROM, file offset = address & `$3FFFFF`)
 
 * Object `$1000`, created at `$C7:3CDA`: x `$88`, y `$5E` (obj; the face's
@@ -1673,6 +1711,14 @@ script accumulator (`61` = add).
   2 `$04`, 3 `$06`, 4 `$0B`, 5 `$14`, 6 `$08`. Boss stages send `$3E` (cold
   restart, new upload) and then `$0A` (1-8, 2-8), `$17` (3-8), `$18` (4-8),
   `$19` (5-8), `$1A` (6-8) from the uploaded set.
+
+## Super Bomberman 2's stages (reference)
+
+* Scene `$1A` (word): `world << 4 | stage - 1` (`$10-$15` = 1-1..1-6, `$16` = 1-7's rival, `$17` its boss; worlds 1-5; next
+  scene `$C1:27B1`, ending `$60`); time table `$C1:CED6`. Holding it from frame 1170 to 1600 (Start at 300 and 1150) plays any.
+* Objects `$7E:8000 + $100*n` (0-3 players): +4 flags (`$C000` = hidden under a block), +`$10` x, +`$18` y, +`$7E` kind.
+  Stages n-2 / n-5 are two pages wide (240 pixels apart), n-3 / n-6 two pages tall. Field = BG2 (world 5: sub screen, dark).
+* `tools/mesen/sb2_stages.lua`; output in `build/sb2_stages/` (SB5's own zone 2, `$1C-$2A`, `$68`, `$69`: `build/sb5_zone2/`).
 
 ## Super Bomberman 2's sound driver (ZONE2 map music)
 

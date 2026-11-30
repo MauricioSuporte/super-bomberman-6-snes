@@ -28,6 +28,7 @@ SHEET = os.path.join(ROOT, "assets", "portal", "sb1_portal.png")
 SET = 7                               # archive / palette set (null in SB5)
 PAL_SET_TABLE, ARC_SET_TABLE = 0xC00379, 0xC01C96
 PORTAL_APPEAR, PORTAL_OPEN = 0x70, 0x71
+GATE_WAIT, GATE_OPEN = 0x72, 0x73     # 2-1's gate: the portal on its opening, never drawn (asm/world1.asm GATEKIND)
 ON_FRAMES = OFF_FRAMES = 3
 X0, Y0 = 0, -17                       # 16 x 16 piece relative to the object (as SB5 portal's 16 x 16 piece)
 STOCK_SCRIPT = 0xD51A                 # SB5 portal's object script ($80:D51A): wait for the animation's end,
@@ -80,7 +81,8 @@ def open_script():
 def mappings():
     piece = lambda t: bytes([1]) + struct.pack("<hhHB", X0, Y0, t, 0x21)
     # hidden = a blank 16 x 16 (a piece left out of the OAM makes SB5's builder show the change late)
-    return [piece(0), piece(2), piece(4)]
+    # (2-1's gate: a blank off the screen, for its tiles come a few frames after the object)
+    return [piece(0), piece(2), piece(4), bytes([1]) + struct.pack("<hhHB", -250, Y0, 4, 0x21)]
 
 
 def apply(rb):
@@ -102,8 +104,8 @@ def apply(rb):
     rb.patch(ARC_SET_TABLE + 2 * SET, b"\x00\x00", rb.le16(arc & 0xFFFF), "archive set 7 -> World 1 portal")
     rb.patch(PAL_SET_TABLE + 2 * SET, b"\x00\x00", rb.le16(pa & 0xFFFF), "palette set 7 -> World 1 portal")
 
-    mt = _table(rb, mappings(), "World 1 portal: type 6 mappings (off, on, hidden)")
-    at = _table(rb, [appear_script(), open_script()], "World 1 portal: type 6 animations (appear, open)")
+    mt = _table(rb, mappings(), "World 1 portal: type 6 mappings (off, on, hidden, off the screen)")
+    at = _table(rb, [appear_script(), open_script(), bytes([4, 1, 4, 0xFF]), bytes([4, 30, 1, 0])], "World 1 portal: type 6 animations (appear, open)")
 
     # object script (bank $80): SB5's with the open animation id; then the kind (bank $80, read by $C2:265C)
     stock = bytes(rb.d[STOCK_SCRIPT:STOCK_SCRIPT + 11])
@@ -113,8 +115,10 @@ def apply(rb):
     sa = rb.alloc("c0_hi", script, "World 1 portal: object script (SB5's $80:D51A, open animation)")
     kind = bytes([0x48, SET, 0xF8, 1, 1, 0x26, PORTAL_APPEAR, 0, sa & 0xFF, sa >> 8 & 0xFF])
     ka = rb.alloc("c0_hi", kind, "World 1 portal: object kind (set 7, palette / archive 1, slots 3-7, type 6)")
+    gs = rb.alloc("c0_hi", script[:6] + bytes([GATE_OPEN]) + script[7:], "2-1's gate: object script (the portal's, not drawn)")
+    gk = rb.alloc("c0_hi", kind[:6] + bytes([GATE_WAIT, 0, gs & 0xFF, gs >> 8 & 0xFF]), "2-1's gate: object kind")
     return ({"PORTALANIM": f"${PORTAL_APPEAR:02X}", "PORTALMAP": f"${mt >> 16:02X}",
              "PORTALMAPBASE": f"${mt & 0xFFFF:04X}", "PORTALANIMB": f"${at >> 16:02X}",
              "PORTALANIMBASE": f"${(at - 2 * (PORTAL_APPEAR - 1)) & 0xFFFF:04X}"},
-            {"PORTALKIND": f"${ka & 0xFFFF:04X}"},
+            {"PORTALKIND": f"${ka & 0xFFFF:04X}", "GATEKIND": f"${gk & 0xFFFF:04X}"},
             {"colors": len(colors), "bytes": len(data)})

@@ -471,7 +471,7 @@ if !PORTALANIM != 0
     LDA $079F,Y
     SEC
     SBC #!PORTALANIM
-    CMP #$02
+    CMP #$04
     BCS .no
     LDA #!PORTALMAP
     STA $5D
@@ -526,7 +526,7 @@ if !PORTALANIM != 0
     LDA $079F,Y
     SEC
     SBC #!PORTALANIM
-    CMP #$02
+    CMP #$04
     BCS .no
     LDA #!PORTALANIMB
     STA 3,S

@@ -25,6 +25,7 @@
 ;          boss's (asm/sb1_enemies.asm clown_start)
 ;   n = 6  (1-4, 1-5, 1-6, type 04) start the animated tiles' task (asm/stage_anim.asm)
 ;   n = 7  (1-6's duels, type 04) the rival walks in (intro_task, below)
+;   n = 8  (2-1, type 04) the magnets' task (asm/world2.asm w2_magnets_start)
 ;   n = 2  (type 0C) players on the door: like op $12 ($C2:0C67), the sum
 ;          of seat + 1 of the live bombers on the cell -> $0373, JSL $C174D1;
 ;          the seat SB5 saw stepping on the portal ($1CC8 = seat | $80,
@@ -85,6 +86,11 @@ endif
     jsr intro_start             ; 7: 1-6's rival walks in
     plp
     rtl
++   dec a
+    bne +
+    jsl !MAGSTART               ; 8: 2-1's magnets (asm/world2.asm)
+    plp
+    rtl
 +   lda #$00                    ; 3: forget, start the picking task
     sta.l !DX
     rep #$10                    ; and clear the SB1 enemies' state (asm/sb1_enemies.asm $7F:F700-$7F:F77F,
@@ -119,7 +125,11 @@ if !PORTALKIND
     sta.l !PROOT+1
     lda $037E
     sta.l !PROOT+2
-    jsl $C020A1                 ; SB1's portal (features/portal.py): portal_task, every frame until made
+    lda.l $7E1031
+    cmp #!GATESTAGE
+    bne +
+    jsl !GATESTART              ; 2-1: its gate opens (asm/world2.asm), portal_task waits for it
++   jsl $C020A1                 ; SB1's portal (features/portal.py): portal_task, every frame until made
     dl portal_task
     db $60                      ; (skipped: $C020A1 returns one byte past the dl)
 else
@@ -145,6 +155,13 @@ endif
 center:
     lda #$07
     sta.l !DX
+    lda.l $7E1031               ; 2-1: its gate's opening (a wall until it opens)
+    cmp #!GATESTAGE
+    bne +
+    lda #!GATEROW
+    sta.l !DY
+    rts
++
     lda #$06
     sta.l !DY
     lda.l $7E1052+$67
@@ -220,6 +237,9 @@ portal_task:
     sta $05BF,x
     lda $1D2B
     sta $05C0,x
+    lda.l $7E1031
+    cmp #!GATESTAGE
+    beq +                       ; (2-1: the gate's sound played when it opened)
     lda #$02                    ; group 2 $33 (SB5's portal sound) with PKIND = 2: asm/game_sfx.asm, which
     sta.l !PKIND                ; mutes that id (a dead enemy's score), plays the portal's SFX $62 instead
     xba
@@ -227,7 +247,7 @@ portal_task:
     jsl $C00CED
     lda #$00
     sta.l !PKIND
-    jsl $C021CE                 ; end this task
++   jsl $C021CE                 ; end this task
 .wait2:
     plp
     rtl
@@ -247,6 +267,13 @@ w1_kind:
     lda.b #!PORTALKIND&$FF
     sta $C9
     lda.b #(!PORTALKIND>>8)&$FF
+    sta $CA
+    lda.l $7E1031
+    cmp #!GATESTAGE             ; 2-1: the same, never drawn (its gate is the picture)
+    bne +
+    lda.b #!GATEKIND&$FF
+    sta $C9
+    lda.b #(!GATEKIND>>8)&$FF
     sta $CA
 +   rtl
 endif

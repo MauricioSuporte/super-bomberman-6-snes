@@ -11,6 +11,7 @@ import os
 from .. import asar
 from ..rombuild import BuildError
 from ..romlib import off
+from . import world2
 
 ASM = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "asm", "magnet.asm")
 ITEM = 0x0F                 # SB5's mine item
@@ -28,7 +29,10 @@ def _jsr(a):
 
 def apply(rb):
     reg = rb.regions["c5"]
-    runs, syms = asar.assemble_into(rb.d, ASM, {"C5": f"${reg.cursor:06X}"})
+    runs, syms = asar.assemble_into(rb.d, ASM, {
+        "C5": f"${reg.cursor:06X}", "SMSTAGE": f"${world2.MAGNET_STAGE:02X}", "SMCOUNT": str(len(world2.MAGNETS)),
+        "SMCELLS": ",".join(f"${16 * y + x:02X}" for x, y, _ in world2.MAGNETS),
+        "SMDIR": f"${world2.SMDIR:06X}"})
     start, end = reg.cursor, syms["end_c5"]
     out = bytearray(rb.d)
     for o, d in runs:

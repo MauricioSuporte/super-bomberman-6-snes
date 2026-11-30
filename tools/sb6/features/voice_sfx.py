@@ -34,13 +34,18 @@ from . import title_music as tm
 # World 1 stages with voices: 1-1, 1-3 to 1-5 (their SB1 songs keep the cornered sound's part B free), 1-2 ("good"
 # only, from its piano's ARAM: sb1_music.GOOD_RING), 1-6 (its first duel: the start jingle plays once, the next duels follow on without it and no clear
 # jingle ends one)
-STAGES = (0x0D, 0x11, 0x18, 0x10, 0x17, 0x67)
+# 2-1 ($1C): its song leaves 3.6 KB below part B, so its ring holds every clip whole, "start" at full rate
+STAGES = (0x0D, 0x11, 0x18, 0x10, 0x17, 0x67, 0x1C)
 # the boss stages' end (1-6 after its Golden duel, 1-7): their boss's death asks for SB5's boss victory music (id $0F =
 # set $35 + song END_SONG), which takes the SB1 song's ARAM; a "good" plays with the boss clear jingle (0/$22) from
 # a ring in what that song leaves of the sequence area (END_LO: after its sequences, up to the SFX tables at
 # $4400). Their record: stage byte END_KEY, found by vs_reset when gs_song = END_SONG on these stages
 END_SONG, END_SET, END_KEY, END_STAGES = 0x0E, 0x35, 0xFE, (0x67, 0x68)   # ($1031 = $67 the whole tournament)
 CLIPS = [("start", 0.5), ("good1", 0.5), ("good2", 0.5), ("good3", 1.0)]   # Unity's volumes
+# 2-1's gate (features/world2.py): the fan game's Sounds/Exit Open.mp3 as clip GATE_CLIP, played like a good one when
+# the gate opens (group 2 $33 with $7F:FB14 = 2 in that stage; 3 = loads it into the ring before: asm/game_sfx.asm vs_gate)
+GATE, GATE_STAGES, GATE_CLIP = ("exit_open", 1.0), (0x1C,), 5      # (4 = part B)
+K_OFF = 41                  # K in a VOICE_TAB record (after 6 clips)
 CMD, CMD_GOOD = 0x63, 0x64  # Hudson SFX (pointer table entries $42-$43: SB5 points $63-$66 at a dummy)
 # "start" keys on START_DELAY main-loop passes after the start jingle's request: in 1-1 (measured in Mesen) the
 # jingle's last note keys on ~84 frames in, the stage music (request (0, 6)) comes ~178 frames in, so "start"
@@ -73,7 +78,7 @@ CH, AHEAD, BEHIND, TAIL, WAIT = 28, 24, 30, 30, 180
 BEHIND_START = 12            # ("start" keys on ~1 frame after LAT, a good one ~2)
 LAT = 2                     # frames from the SFX command to the S-DSP key-on (measured: 3) not counted as played
 VSTART, VACK, VEND = 185, 195, 200
-REC = 38                    # VOICE_TAB record: stage, entries list, head list, ring, NR, 5 x (clip, blocks), K of
+REC = 44                    # VOICE_TAB record: stage, entries list, head list, ring, NR, 6 x (clip, blocks), K of
 #                             start (word; the good ones: K)
 FPS = 60.0988
 CACHE = os.path.join(tm.ROOT, "build", "cache")
@@ -110,8 +115,8 @@ def k_of(steps):
 _memo = {}
 
 
-def _raw(sound_dir, name, vol, to, end=QUIET):
-    rate, x = tm.read_wav(os.path.join(sound_dir, f"voice_{name}.wav"))
+def _raw(sound_dir, name, vol, to, end=QUIET, file=None):
+    rate, x = tm.read_wav(os.path.join(sound_dir, file or f"voice_{name}.wav"))
     loud = np.flatnonzero(np.abs(x) > QUIET * np.abs(x).max())
     x = x.astype(np.float64)
     w = 256                                 # the end: the last 256-sample window over `end` (RMS)
@@ -146,6 +151,15 @@ def clips(sound_dir, steps=0):
         out[0] = (_brr(y, gain, f"voice_{name}_low{steps}e"), len(y) / rate(steps))
     _memo[(sound_dir, steps)] = out
     return out
+
+
+def gate(sound_dir):
+    """The gate's sound (GATE), at RATE with the voices' gain."""
+    name, vol = GATE
+    gain = PEAK * 32767 / max(np.abs(_raw(sound_dir, n, v, RATE)).max() for n, v in CLIPS)
+    y = _raw(sound_dir, name, vol, RATE, file=f"{name}.wav")
+    y *= min(1.0, PEAK * 32767 / (gain * np.abs(y).max()))
+    return _brr(y, gain, f"voice_{name}")
 
 
 def ring_image(data, nr):
@@ -220,7 +234,7 @@ def fill(rb, table, stage_infos, sound_dir=None):
         rb.d[r] = stage
         rb.d[r + 1:r + 4] = el.to_bytes(3, "little")
         struct.pack_into("<HH", rb.d, r + 7, ring, nr)
-        struct.pack_into("<H", rb.d, r + 36, k_of(steps))
+        struct.pack_into("<H", rb.d, r + K_OFF, k_of(steps))
         _pending.append((rec, ring, nr, shared, steps, head))
         PLAN.append((stage, ring, nr, shared, steps, src, head is not None))
     # the end record: its sequences at the start of the free range, the ring after them; its head list = the
@@ -242,7 +256,7 @@ def fill(rb, table, stage_infos, sound_dir=None):
     rb.d[r] = END_KEY
     rb.d[r + 1:r + 4] = el.to_bytes(3, "little")
     struct.pack_into("<HH", rb.d, r + 7, ring, nr)
-    struct.pack_into("<H", rb.d, r + 36, k_of(0))
+    struct.pack_into("<H", rb.d, r + K_OFF, k_of(0))
     _pending.append((rec, ring, nr, False, 0, seqs))
     PLAN.append((END_KEY, ring, nr, False, 0, SRC, True))
 
@@ -270,6 +284,16 @@ def late(rb, sound_dir, part_b):
                 images["b"] = rb.alloc(REGIONS, bytes(part_b), "voice SFX: the cornered sound's part B (back in rings)")
                 total += len(part_b)
             imgs.append((images["b"], len(part_b) // 9))
+        else:
+            imgs.append((0, 0))
+        if rb.d[rec & 0x3FFFFF] in GATE_STAGES:
+            g = gate(sound_dir)
+            if len(g) > 9 * nr or len(g) > max(len(d) for d, _ in cl[1:]):   # (its SFX = a good one's: a note as long)
+                raise BuildError("voice SFX: the gate's sound is longer than its ring or a good one")
+            if "gate" not in images:
+                images["gate"] = rb.alloc(REGIONS, ring_image(g, 1 << 20), "voice SFX: 2-1's gate (BRR)")
+                total += len(g)
+            imgs.append((images["gate"], len(g) // 9))
         else:
             imgs.append((0, 0))
         if head_blocks is not None:

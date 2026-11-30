@@ -45,9 +45,11 @@ Suites (tools/qa/suites.py has the scenarios and the ids they look for):
   portal   World 1's exit portal (1-1 to 1-5): none while the middle cell holds a soft block, then SB1's portal
            there once every enemy is dead: appears (off / blank 3 frames x5, off 30), blinks on 3 / off 3, SB5's
            portal sound once, the cell becomes a portal, a player on it leads to the next stage; 1-1's clock still
-           running at the portal: 1-2's enemies animate
+           running at the portal: 1-2's enemies animate; 2-1's gate (world2.py) instead of a portal
   items    1-1 to 1-5 hide their items (features/stage_items.py); the magnet bomb (item $0F): pulled toward a frozen
            enemy 4 cells away in each direction (not through a soft block), the item gives ability $20 and its picture
+  w2       2-1's magnets (a bomb rolls to each from its open sides, not through a soft block) and bomb enemy (burnt,
+           it becomes a lit bomb of no seat and leaves)
   louies   every Louie's Y (features/louie_abilities.py): Red stuns an enemy ahead 180 frames (its routine ours, then
            SB5's again; one punch sound) and still stuns a player; Green dashes, Pink jumps, type 4 throws the bomb ahead,
            type 5 drops one; Yellow: a row of bombs rolls together, takes a resting bomb along, stops at a soft block and
@@ -133,20 +135,21 @@ def _jobs():
     out["wmap"] = [(S.stage_fx(st), S.wmap_scenarios(st), S.wmap_eval(st), f"s{st:02X}_4p_wmap")
                    for st in S.PAUSE_STAGES]
     out["wmap"].append((S.stage_fx(0x0D), S.wmap_music_scenarios(), S.wmap_music_eval, "s0D_wmap_music"))
-    out["portal"] = [(S.portal_fx(st), S.portal_scenarios(st), S.portal_eval(st), f"s{st:02X}_portal")
+    out["portal"] = [(S.portal_fx(st), S.portal_scenarios(st), S.gate_eval if st == S.GATE_STAGE else S.portal_eval(st), f"s{st:02X}_portal")
                      for st in S.PORTAL_NEXT]
     out["portal"].append((S.portal_fx(0x0D), S.clock_carry_scenarios(), S.clock_carry_eval, "s0D_clock_carry"))
     out["spawn"].append((S.SHIELD_FX, S.shield_scenarios(), S.shield_eval, "s0D_shield"))
     out["spawn"].append((S.out_fx(0x0D), S.shield_rejoin_scenarios(), S.shield_rejoin_eval, "s0D_shield_rejoin"))
     out["items"] = [(S.stage_fx(st), S.items_scenarios(), S.items_eval(st), f"s{st:02X}_4p_items")
-                    for st in S.PORTAL_NEXT]
+                    for st in S.PORTAL_NEXT if st not in S.WORLD2]     # (World 2 keeps SB5's lists for now)
+    out["w2"] = [(S.portal_fx(0x1C), S.w2_scenarios(), S.w2_eval, "s1C_w2")]
     out["items"].append((S.FX_A, S.magnet_scenarios(), S.magnet_eval(S.FX_A), f"{S.FX_A.name}_magnet"))
     out["items"].append((S.LA_FX, S.magnet_louie_scenarios(), S.magnet_louie_eval, "s0D_la_magnet"))
     out["louies"] = [(S.LA_FX, S.louie_scenarios_a(), S.louie_eval("a")), (S.LB_FX, S.louie_scenarios_b(), S.louie_eval("b")),
                      (S.FX_A, S.louie_egg_scenarios(), S.louie_egg_eval(), f"{S.FX_A.name}_louie_egg")]
     out["louies"].append((S.LR_FX, S.louie_rival_scenarios(), S.louie_rival_eval(None), "s67_louie_rival"))
     out["louies"].append((S.LA_FX, S.louie_battle_scenarios(), S.louie_rival_eval(None), "s0D_louie_battle"))
-    out["louies"] += [(S.yellow_kick_fx(st), S.yellow_kick_scenarios(), S.yellow_kick_eval(st), f"s{st:02X}_yellow_kick")
+    out["louies"] += [(S.yellow_kick_fx(st), S.yellow_kick_scenarios(st), S.yellow_kick_eval(st), f"s{st:02X}_yellow_kick")
                       for st in S.PORTAL_NEXT]
     from sb6.features import voice_sfx, crowd
     b_lo = crowd.HIGH_LO - len(S._part_b())

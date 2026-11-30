@@ -182,7 +182,14 @@ gs_sound:
     bne .no                 ; gs_enemy played the death sound at the hit
     lda.l $7FFB14           ; 2: World 1's portal asks for the same id ($33 = SB5's portal sound;
     cmp #$02                ; asm/world1.asm portal_task, docs/FREE_SPACE.md): SB1's bell echo instead
-    bne +                   ; (features/portal_sfx.py), SB5's when R is not in ARAM
+    bcc +                   ; (features/portal_sfx.py), SB5's when R is not in ARAM or on World 2's stages
+    pha
+    lda.l $7E1031           ; ($1C up: no SB1 song, so no bell)
+    cmp #!GATE_STAGE
+    beq .gate
+    cmp #$1C
+    pla
+    bcs .no
     lda #!CMD_PORTAL
     jsr play
     bcs .yes
@@ -191,6 +198,11 @@ gs_sound:
     lda.l !gs_valid
     beq .no
     bra .yes
+.gate:                      ; 2-1's gate: 3 its sound goes into the ring, 2 it plays (else SB5's portal sound)
+    pla
+    jsr vs_gate
+    bcs .yes
+    bra .no
 .stream:
     xba
     cmp #$01                ; SB5's death voice: never streamed (its set is R now)
@@ -490,6 +502,46 @@ vs_ask:
     pla
     rts
 
+; 2-1's gate (A = 3 load its clip into the ring, 2 play it); C = 1 handled
+vs_gate:
+    xba
+    lda.l !vs_on
+    cmp #$A5
+    beq +
+    xba
+    cmp #$03                ; (no ring: nothing to load, SB5's sound at the opening)
+    rts
++   lda #$00                ; B's ARAM goes to the clip
+    sta.l !vs_bok
+    xba
+    cmp #$03
+    beq .load
+    lda #!VS_GATE
+    sta.l !vs_want
+    lda #!VS_WAIT
+    sta.l !vs_wait
+    lda.l !vs_play
+    cmp #$02
+    bne .done
+    lda #$00
+    sta.l !vs_play
+.done:
+    sec
+    rts
+.load:
+    lda.l !vs_play
+    cmp #$01                ; (a voice plays: its blocks stay)
+    beq .done
+    lda #!VS_GATE
+    sta.l !vs_clip
+    lda #$00
+    sta.l !vs_play
+    sta.l !vs_sent
+    sta.l !vs_sent+1
+    sta.l !vs_pos
+    sta.l !vs_pos+1
+    bra .done
+
 ; A = 1-3 (M 8-bit)
 vs_pick:
     lda.l $000068
@@ -742,7 +794,7 @@ vs_run:
     lda.w #!VS_K
     bra .kadd
 .kstart:
-    lda.w !VOICE_TAB+36,x
+    lda.w !VOICE_TAB+!VS_KOFF,x
 .kadd:
     clc
     adc.l !vs_acc

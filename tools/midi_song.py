@@ -287,7 +287,105 @@ def pitch_for(srcn, note, pitches):
     return round(known[best] * 2 ** ((note - best) / 12))
 
 
+# 2-1 (w21m): the owner's stage-1.mid, no reference song: its instruments were fitted to SB6 Unity's Stage_2-1Loop.wav
+# (spectrograms of every track with every sample of assets/sound/sb2_world_map.bin, whose directory $5800 entries 2-$0D
+# the world map's driver already keeps in the ROM; NNLS gains a side). Beats 0-4 = the intro (Unity's Intro.wav), 4-180
+# the loop (44 bars; the MIDI plays it twice). track: (entry, samples a period at pitch $1000 or None = drum,
+# transpose / drum pitch, gain L, gain R). Entries over $1F = the same sample with another ADSR.
+TABLE = {
+    "w21m": dict(
+        midi="SB2 midi/stage-1.mid", row=4335412 / 44100 / 176 / 4 * 1000, level=0x148, beats=(0, 4, 180),
+        inst={0x0E: (0xFF, 0xE0), 0x21: (0xFF, 0xF2, 0x0E), 0x05: (0xFF, 0xEC), 0x0A: (0xFF, 0xF6),
+              0x06: (0xFF, 0xF2), 0x15: (0xFF, 0xF4), 0x09: (0xFF, 0xE0), 0x0B: (0xFF, 0xE0), 0x02: (0xFF, 0xE0),
+              0x16: (0xFF, 0xF2), 0x1B: (0xFF, 0xF8)}, release=0xBA,
+        # highest priority first (8 voices: a note that finds none free is left out)
+        tracks=[(9, 0x09, 191.2, 0, .086, .081), ((10, 40), 0x02, None, 1.018, .119, .123),
+                ((10, 27), 0x0B, None, .36, .103, .094), (3, 0x05, 48, 0, .075, .078), (5, 0x0A, 48.4, 0, .026, .095),
+                (8, 0x15, 48, 0, .032, .107), (6, 0x06, 64, -18, .122, .121), (7, 0x06, 64, -8, .076, .147),
+                (11, 0x16, 48, 0, .082, .014), (4, 0x21, 48, 0, .040, .021), (1, 0x0E, 48, 0, .045, .022),
+                (2, 0x0E, 48, 0, .049, .012), ((10, 42), 0x02, None, 2.42, .160, .048), (13, 0x1B, 48, 0, .054, .009),
+                (12, 0x21, 48, 0, .026, .024)]),
+}
+
+
+def midi_levels(path):
+    """[{(tick, note): velocity x volume x expression, 0-1} a track]"""
+    d, i, out = open(path, "rb").read(), 14, []
+    while i < len(d):
+        ln = struct.unpack(">I", d[i + 4:i + 8])[0]
+        i += 8
+        end, t, run, v, vol, ex = i + ln, 0, 0, {}, 100, 127
+        while i < end:
+            dt, i = _vlq(d, i)
+            t += dt
+            if d[i] in (0xFF, 0xF0, 0xF7):
+                n, j = _vlq(d, i + (2 if d[i] == 0xFF else 1))
+                i = j + n
+                continue
+            if d[i] & 0x80:
+                run = d[i]
+                i += 1
+            if run & 0xF0 in (0xC0, 0xD0):
+                i += 1
+                continue
+            a, b = d[i], d[i + 1]
+            i += 2
+            if run & 0xF0 == 0xB0 and a in (7, 11):
+                vol, ex = (b, ex) if a == 7 else (vol, b)
+            if run & 0xF0 == 0x90 and b:
+                v[(t, a)] = b * vol * ex / 127 ** 3
+        out.append(v)
+        i = end
+    return out
+
+
+def convert_table(name):
+    m = TABLE[name]
+    path = os.path.join(ROOT, "assets", m["midi"])
+    div, tracks, _ = read_midi(path)
+    lev = midi_levels(path)
+    b0, b1, b2 = m["beats"]
+    unit = lambda t: round((t - b0 * div) * 96 / div)
+    busy, voices, out, dropped = [], [], [], {}
+    for prio, (key, srcn, per, tr, gl, gr) in enumerate(m["tracks"]):
+        k, drum = key if isinstance(key, tuple) else (key, None)
+        for t, n, d in tracks[k]:
+            if not b0 * div <= t < b2 * div or drum is not None and n != drum:
+                continue
+            u, du = unit(t), max(8, round(d * 96 / div))
+            pitch = round(0x1000 * (tr if per is None else 440 * 2 ** ((n + tr - 69) / 12) * per / 32000))
+            v = round(lev[k][(t, n)] * 8) / 8 or 1 / 8       # (few levels: each change costs sequence bytes)
+            vl, vr = (max(1, min(0x7F, round(g * m["level"] * v))) for g in (gl, gr))
+            over = [x for x in out if x[0] < u + du and u < x[0] + x[1]]
+            steps = sorted({u, *(x[0] for x in over if u < x[0] < u + du)})
+            for q in steps:
+                if sum(1 for x in over if x[0] <= q < x[0] + x[1]) >= 8:
+                    if q - u >= 8:
+                        du = q - u          # cut where the voices run out
+                    else:
+                        du = 0
+                    break
+            if du:
+                out.append((u, du, srcn, pitch, vl, vr))
+            else:
+                dropped[key] = dropped.get(key, 0) + 1
+    txt = [f"# {name}: from assets/{m['midi']} by tools/midi_song.py (TABLE; samples of sb2_world_map.bin)"]
+    used = {x[2] for x in out}
+    for s, (a1, a2, *al) in m["inst"].items():
+        if s in used:
+            txt.append(f"inst {s:02X} {a1:02X} {a2:02X} {m['release']:02X}" + (f" {al[0]:02X}" if al else ""))
+    txt += [f"row {m['row']:.4f}", f"loop {unit(b1 * div)}", f"end {unit(b2 * div)}"]
+    for x in sorted(out, key=lambda x: (x[0], x[2], -x[3])):
+        txt.append("%d %d %02X %04X %02X %02X 0" % x)
+    path = os.path.join(SOUND, f"sb1_{name}_song.txt")
+    open(path, "w", encoding="utf-8", newline="\n").write("\n".join(txt) + "\n")
+    print(f"{path}: {len(out)} notes, {len(used)} entries, left out {dropped}")
+
+
 def convert(name):
+    if name in TABLE:
+        convert_table(name)
+        return
     m = MAPS[name]
     if m.get("auto"):
         notes, loop, end, row, inst = fit(m)
@@ -334,5 +432,5 @@ def convert(name):
 
 
 if __name__ == "__main__":
-    for name in sys.argv[1:] or MAPS:
+    for name in sys.argv[1:] or [*MAPS, *TABLE]:
         convert(name)

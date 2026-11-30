@@ -19,6 +19,7 @@ hirom
 !RANGE = 12
 !WAIT = 60
 !AGAIN = 4
+!SMWAIT = 45            ; 2-1: frames at rest between two pulls of a bomb
 
 org !C5
 
@@ -63,7 +64,11 @@ mg_rest:
     dec
     sta.l !MAG,x
 .out:
-    jmp $2058
+    lda.l $7E1031               ; 2-1's magnets (features/world2.py) pull every bomb at rest
+    cmp #!SMSTAGE
+    bne +
+    jsr sm_pull
++   jmp $2058
 .look:
     lda $0F38,x                 ; (between two cells: not now)
     and #$0F
@@ -71,6 +76,17 @@ mg_rest:
     jsr mg_find
     bcc .none
     sta $B2
+    jsr mg_kick
+    lda #$80|!WAIT
+    sta.l !MAG,x
+    jmp $2058
+.none:
+    lda #$80|!AGAIN
+    sta.l !MAG,x
+    jmp $2058
+
+; SB5's kick of bomb X toward way $B2 (1 right, 2 down, 3 left, 4 up): rolling, speed 2, its sound
+mg_kick:
     lda $0E90,x                 ; SB5's kick ($C5:22E6): rolling, that direction, speed 2
     and #$E0
     ora #$10
@@ -87,13 +103,141 @@ mg_rest:
     xba
     lda #$07                    ; SB5's kick sound
     jsl $C00CED
-    lda #$80|!WAIT
+    rts
+
+; 2-1's magnets (hard blocks at the cells sm_cells, facing !SMDIR: asm/world2.asm): bomb X, at rest, on the side a
+; magnet faces, in its row or column, 2 or more cells away with a clear way (mg_clear) is kicked toward it and rolls until something stops it.
+sm_pull:
+    lda.l !MAG,x
+    bmi .magnetbomb             ; (its own wait is counted by mg_rest)
+    beq .every
+    dec
+    sta.l !MAG,x                ; pulled a moment ago: no new pull (a kick into something that stops it at once would
+    rts                         ; be repeated every frame, and each kick's sound waits for the SPC)
+.magnetbomb:
+    and #$7F
+    beq .look
+.magnetbomb_no:
+    rts
+.every:
+    lda $0E40,x                 ; (every 4th frame of its fuse: the frame's cost; a remote bomb's $FF: always)
+    and #$03
+    cmp #$03
+    bne .magnetbomb_no
+.look:
+    lda $0F38,x                 ; (between two cells: not now)
+    and #$0F
+    bne .magnetbomb_no
+    lda $0EE0,x                 ; (a bomb SB5's kick refuses, $C5:22DB)
+    bit #$40
+    bne .magnetbomb_no
+    ldy #!SMCOUNT-1
+.magnet:
+    lda $0E7C,x
+    sta $B1
+    phx
+    tyx
+    lda.l sm_cells,x
+    plx
+    sta $9F                     ; the magnet's cell
+    eor $B1
+    bit #$F0
+    beq .row
+    bit #$0F
+    beq .col
+    jmp .next
+.col:
+    lda $9F                     ; same column: rows between them
+    lsr
+    lsr
+    lsr
+    lsr
+    sta $A1
+    lda $B1
+    lsr
+    lsr
+    lsr
+    lsr
+    sec
+    sbc $A1
+    bcs .up
+    eor #$FF
+    inc
+    sta $A6                     ; magnet below: way 2 (index 1)
+    lda #$01
+    bra .have
+.up:
+    sta $A8
+    lda #$03
+    bra .have
+.row:
+    lda $9F
+    and #$0F
+    sta $A1
+    lda $B1
+    and #$0F
+    sec
+    sbc $A1
+    bcs .left
+    eor #$FF
+    inc
+    sta $A5                     ; magnet to the right: way 1 (index 0)
+    lda #$00
+    bra .have
+.left:
+    sta $A7
+    lda #$02
+.have:
+    sta $B4                     ; the bomb's way to the magnet: it must face the opposite one (2 steps around)
+    phx
+    tyx
+    lda.l !SMDIR,x
+    plx
+    eor $B4
+    cmp #$02
+    bne .next
+    lda $B4
+    phx
+    phy
+    ldx $B4
+    lda $A5,x
+    cmp #$02                    ; next to it already
+    bcc .shut
+    jsr mg_clear
+    bcc .shut
+    lda $B1                     ; someone on the next cell (an enemy): SB5 would stop it there at once and it would
+    clc                         ; be kicked again every frame (each kick's sound waits for the SPC)
+    adc $A1
+    tax
+    lda $1152,x
+    and #$18
+    cmp #$01                    ; (carry set: taken)
+    bcc .free
+    clc
+    bra .shut
+.free:
+    sec
+.shut:
+    ply
+    plx
+    bcc .next
+    lda $B4
+    inc
+    sta $B2
+    lda.l !MAG,x
+    and #$80
+    ora #!SMWAIT
     sta.l !MAG,x
-    jmp $2058
-.none:
-    lda #$80|!AGAIN
-    sta.l !MAG,x
-    jmp $2058
+    jmp mg_kick
+.next:
+    dey
+    bmi .no
+    jmp .magnet
+.no:
+    rts
+
+sm_cells:
+    db !SMCELLS
 
 ; Direction (1 right, 2 down, 3 left, 4 up; carry set) of the nearest enemy in view 2-12 cells away, else carry
 ; clear. X = bomb (kept). Scratch (SB5's bomb code temporaries): $9F, $A1, $A5-$A8 (nearest enemy each way),

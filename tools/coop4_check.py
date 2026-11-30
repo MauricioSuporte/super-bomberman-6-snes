@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Every World 1 stage with 4 players and Louies (the SB6 Normal Game target), in Mesen 2 headless.
+"""Every World 1 and World 2 stage with 4 players and Louies (the SB6 Normal Game target), in Mesen 2 headless.
 
-    python tools/coop4_check.py [STAGE_HEX ...]          (default: the whole World 1 chain)
+    python tools/coop4_check.py [STAGE_HEX ...]          (default: the whole World 1 and 2 chains)
     PLAYERS=3 python tools/coop4_check.py 18            (2-4 players; default 4)
 
 Runs tools/mesen/stage_test.lua with tools/mesen/coop4_check.lua on build/Super Bomberman 6.sfc (4 seats, nobody
@@ -29,7 +29,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
-from sb6.features.world1 import BOSSES, CHAIN  # noqa: E402
+from sb6.features.world1 import BOSSES, CHAIN as CHAIN1  # noqa: E402
+from sb6.features.world2 import CHAIN as CHAIN2  # noqa: E402
 
 MESEN = os.environ.get("MESEN", "D:/sb6-tools/mesen/Mesen.exe")
 ROM = os.path.join(ROOT, "build", "Super Bomberman 6.sfc")
@@ -38,7 +39,8 @@ MIN_FPS = 50                     # (SB5's own 1-1 measures 53-60 under this load
 ESC_STEPS = 5                    # cells to the bomb spot, then to the hiding spot (a bomb burns in ~2.5 s)
 MIN_ENEMY_STEPS = 6              # (SB5's 1-1 for 2 players: 6)
 STEPS = (1, -1, 16, -16)
-NAMES = {s: f"1-{n}" for s, n, _ in CHAIN}
+CHAIN = CHAIN1 + CHAIN2         # World 1 (its bosses apart) and World 2
+NAMES = {s: f"{w}-{n}" for w, c in ((1, CHAIN1), (2, CHAIN2)) for s, n, _ in c}
 NAMES.update({0x67: "1-6a", 0x69: "1-6b", 0x6B: "1-6c", 0x68: "1-7"})
 
 

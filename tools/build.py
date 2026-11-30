@@ -15,7 +15,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from sb6.rombuild import RomBuild, BuildError  # noqa: E402
-from sb6.features import bomberman_sprites, bombers, bombs, boot_logo, coop, eggs, explosions, game_sfx, hud, items, louie_abilities, louies, menu_bg, options, start_shield, pause, picker, portal, magnet, sb1_enemies, sb1_music, sb1_stages, stage_items, title, title_music, voice_sfx, world1, world_map  # noqa: E402
+from sb6.features import bomberman_sprites, bombers, bombs, boot_logo, coop, eggs, explosions, game_sfx, hud, items, louie_abilities, louies, menu_bg, options, start_shield, pause, picker, portal, magnet, sb1_enemies, sb1_music, sb1_stages, stage_items, title, title_music, voice_sfx, world1, world2, world_map  # noqa: E402
 from sb6 import bomber as sprite_bomber  # noqa: E402
 from sb6.objsheets import ObjSheets  # noqa: E402
 
@@ -40,6 +40,7 @@ def main():
     with open(args.base, "rb") as fh:
         base_rom = fh.read()
     rb = RomBuild(base_rom)
+    world2.capture(rb)               # (SB5's 1-3 enemy, before SB1's replace it)
 
     # Free space (verified to be unused $FF in the base ROM).
     rb.add_region("bulk", 0xE40000, 0xE50000, "hack code, scripts and small data (E4); streamed audio from $E5")
@@ -189,6 +190,9 @@ def main():
     print(f"explosions: SB6 flame tiles ({fx['lz']} bytes LZ), fire colors (set 6 palette 2); "
           f"items: {it['tiles'] // 128} SB6 icons ({it['lz']} bytes LZ) in "
           f"{it['colors']} colors + the blinking border, mean error {it['error']:.1f} (Lab; build/items_preview.png)")
+    w2 = world2.apply(rb)
+    print(f"world 2: 2-1's magnets at {world2.MAGNETS}, SB5's bomb enemy in the statues' palette (mean error "
+          f"{w2['err']:.1f}, 5-bit squared)")
     mag = magnet.apply(rb)
     sit = stage_items.apply(rb)
     print("magnet bomb: item $0F (SB5's mine, freed) -> SB6's magnet bomb (kicked toward an enemy in its row / "

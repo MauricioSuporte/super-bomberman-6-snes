@@ -32,8 +32,8 @@ import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
-from sb6.features.world1 import BOSSES, CHAIN  # noqa: E402
-from coop4_check import MESEN, NAMES, ROM  # noqa: E402
+from sb6.features.world1 import BOSSES  # noqa: E402
+from coop4_check import CHAIN, MESEN, NAMES, ROM  # noqa: E402
 from sb6.features import explosions  # noqa: E402
 
 ROM = os.environ.get("SB6_ROM", ROM)

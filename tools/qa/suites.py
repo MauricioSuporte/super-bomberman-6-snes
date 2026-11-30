@@ -50,7 +50,9 @@ FX_C = Fixture("w1_0D_C", picks=((7, 30), (1, 0), (7, 3), (2, 5)))
 FX_D = Fixture("w1_0D_D", picks=((8, 0), (7, 1), (8, 6), (0, 2)))
 CHAR_FX = (FX_A, FX_B, FX_C, FX_D)
 QUAD = ((3, 3), (11, 3), (3, 9), (11, 9))          # each seat's own 5 x 5 arena in 1-1 (no shared flames)
-STAGES = {0x0D: "1-1", 0x11: "1-2", 0x18: "1-3", 0x10: "1-4", 0x17: "1-5", 0x67: "1-6", 0x68: "1-7"}
+STAGES = {0x0D: "1-1", 0x11: "1-2", 0x18: "1-3", 0x10: "1-4", 0x17: "1-5", 0x67: "1-6", 0x68: "1-7",
+          0x1C: "2-1", 0x1D: "2-2", 0x1E: "2-3", 0x24: "2-4", 0x25: "2-5", 0x26: "2-6", 0x27: "2-7"}
+WORLD2 = tuple(s for s, n in STAGES.items() if n.startswith("2-"))   # (features/world2.py CHAIN)
 
 
 def stage_fx(stage):
@@ -1779,7 +1781,8 @@ PORTAL_CELL = 0x67
 PORTAL_SFX_CMD = 0x62                    # features/portal_sfx.py CMD (SB1's bell echo; asm/game_sfx.asm sends it
                                          # instead of SB5's $57 when the portal asks for group 2 $33)
 PORTAL_TYPE = 6
-PORTAL_NEXT = {0x0D: 0x11, 0x11: 0x18, 0x18: 0x10, 0x10: 0x17, 0x17: 0x67}
+PORTAL_NEXT = {0x0D: 0x11, 0x11: 0x18, 0x18: 0x10, 0x10: 0x17, 0x17: 0x67,
+               0x1C: 0x1D, 0x1D: 0x1E, 0x1E: 0x24, 0x24: 0x25, 0x25: 0x26, 0x26: 0x27, 0x27: 0x2B}
 PORTAL_FROM, PORTAL_TO = 120, 340        # the cell's soft block goes at PORTAL_FROM; per-frame reads until PORTAL_TO
 
 
@@ -1790,7 +1793,7 @@ def portal_fx(stage):
 def portal_scenarios(stage):
     c = PORTAL_CELL
     st = [[1, "cell", c, 0x30], [1, "poke", 0x145A + c, 0], [1, "poke", 0x1152 + c, 0], [5, "burn", 30]]
-    if stage == 0x17:                    # 1-5's knights: 2 HP and 180 frames of grace after a hit -> one burn, 1 HP
+    if stage == 0x17 or stage in WORLD2: # 1-5's knights, World 2's statues...: 2 HP and frames of grace -> one burn, 1 HP
         st += [[1, "poke", 0x1662 + x, 1] for x in range(5, 24)]
     st += [
           [100, "read", "t100", 0x04FF, 0x60], [PORTAL_FROM, "cell", c, 0]]
@@ -1799,7 +1802,50 @@ def portal_scenarios(stage):
     st += [[PORTAL_TO - 1, "read", "t", 0x04FF, 0x60], [PORTAL_TO - 1, "read", "dyn", 0x1152 + c, 1],
            [PORTAL_TO - 1, "read", "door", 0x1FB10, 2], [PORTAL_TO, "door", 0], [PORTAL_TO + 2, "pad", 0, "down", 1]]
     st += [[k, "read", f"d{k}", 0x1152 + c, 1] for k in range(PORTAL_FROM, PORTAL_TO, 10)]
+    if stage == GATE_STAGE:          # 2-1's gate (features/world2.py): its cells, collision and the undrawn portal, per frame
+        for k in range(20, PORTAL_TO):
+            st += [[k, "read", "g0", 0x2406, 3], [k, "read", "g1", 0x2416, 3], [k, "read", "gcol", 0x1052 + GATE_CELL, 1],
+                   [k, "read", "gt", 0x04FF, 0x60], [k, "read", "gm", 0x049F, 0x60]]
     return [Scenario("portal", PORTAL_TO + 900, steps=st)]
+
+
+GATE_STAGE, GATE_CELL = 0x1C, 0x17
+
+
+def gate_eval(logs, boot, tag):
+    """2-1's exit: the gate at (6, 0)-(8, 1) opens as SB6 Unity's EndStageGate (closed -> half open with its sound -> open
+    0.18 s later), its bottom middle cell becomes floor, the portal object waits there, never drawn."""
+    from sb6.features import voice_sfx as V, world2 as W
+    res = Result()
+    l = logs.get("portal")
+    if not l:
+        res.ok("2-1 gate: scenario ran", False, "no log")
+        return res
+    ids = [(k, a + b) for (k, a), (_, b) in zip(l.values["g0"], l.values["g1"])]
+    runs = [x for i, x in enumerate(ids) if not i or x[1] != ids[i - 1][1]]
+    res.ok("2-1 gate: closed, half open, open (three different pictures)", len({x[1] for x in runs}) == 3 and len(runs) == 3,
+           str([(k, v.hex()) for k, v in runs]))
+    if len(runs) != 3:
+        return res
+    mid, op = runs[1][0], runs[2][0]
+    res.ok(f"2-1 gate: open {W.GATE_MID} frames (up to 2 more) after half open", W.GATE_MID <= op - mid <= W.GATE_MID + 2, f"{mid}, {op}")
+    acts = [k for k, g, i in l.reqs if (g, i) == (2, 0x33)]
+    res.ok("2-1 gate: nothing opens in the first second after the clear request, its sound once, with the half open picture",
+           len(acts) == 2 and W.GATE_WAIT - 1 <= acts[1] - acts[0] <= W.GATE_WAIT + 6 and acts[1] == mid, str(acts))
+    col = dict(l.values["gcol"])
+    res.ok("2-1 gate: a wall until it is open, then floor", all((v == b"\x80") == (k < op) and (v == b"\x00") == (k >= op) for k, v in col.items()),
+           f"open {op}, floor from {min([k for k, v in col.items() if v == bytes(1)] or [0])}")
+    objs = {k: [i for i, v in enumerate(t) if v == PORTAL_TYPE] for k, t in l.values["gt"]}
+    first = min([k for k, o in objs.items() if o] or [0])
+    res.ok("2-1 gate: one portal object, once it is open", op <= first <= op + 10 and all(len(o) == 1 for k, o in objs.items() if k >= first),
+           f"from {first}")
+    seen = {m[objs[k][0]] for k, m in l.values["gm"] if objs.get(k)}
+    res.ok("2-1 gate: the portal is never drawn (mapping 4 = off the screen)", seen <= {0, 4}, str(seen))
+    cmds = [k for k, c in l.cmds if c == V.CMD_GOOD and k >= acts[-1]]
+    res.ok("2-1 gate: its sound's SFX at most 8 frames after the half open picture", bool(cmds) and cmds[0] - mid <= 8, f"{mid}, {cmds[:2]}")
+    res.ok("2-1 gate: the door is cell (7, 1), no portal in the middle of the field", l.value("door") == bytes([7, 1]), l.value("door").hex())
+    res.ok("2-1 gate: entering it leads to $1D", any(m == PORTAL_NEXT[GATE_STAGE] for _, m in l.modes), f"modes {l.modes}")
+    return res
 
 
 # A stop watch (1-1's clock item: $0E20/$0E21 = $03C0) still running when the seats take 1-1's portal: 1-2's
@@ -1980,6 +2026,12 @@ def portal_eval(stage):
         snd = [k for k, g, i in l.reqs if (g, i) == (2, 0x33)]
         res.ok(f"{name}: portal sound once (group 2 $33), after the block", len(snd) == 1 and snd[0] >= PORTAL_FROM,
                f"at {snd}")
+        if stage in WORLD2:              # (no SB1 song, no bell: SB5's sound $33 goes through)
+            res.ok(f"{name}: entering it leads to ${PORTAL_NEXT[stage]:02X}",
+                   any(m == PORTAL_NEXT[stage] for _, m in l.modes), f"modes {l.modes}")
+            res.ok(f"{name}: SB5's portal sound plays, not SB1's bell", not any(c == PORTAL_SFX_CMD for _, c in l.cmds)
+                   and any(c for k, c in l.cmds if snd and snd[0] <= k <= snd[0] + 2), f"commands {[(k, hex(c)) for k, c in l.cmds if k >= PORTAL_FROM][:6]}")
+            return res
         sent = [k for k, c in l.cmds if c == PORTAL_SFX_CMD and snd and snd[0] <= k <= snd[0] + 1]
         res.ok(f"{name}: its sound reaches the SPC (command ${PORTAL_SFX_CMD:02X}; asm/game_sfx.asm mutes $33 "
                "otherwise)", len(sent) == 1, f"commands {[(k, hex(c)) for k, c in l.cmds if k >= PORTAL_FROM][:6]}")
@@ -2023,6 +2075,116 @@ def items_eval(stage):
                " ".join(f"{v:02X}" for v in got))
         return res
     return ev
+
+
+# ---------------------------------------------------------------- 2-1's magnets and bomb enemy (features/world2.py)
+# Magnets: hard cells that pull a bomb at rest on the side they face (SMDIR: 0 right 1 down 2 left 3 up), over a clear
+# way; a flame on one turns it a quarter clockwise. P1 drops a normal bomb W2_DIST cells from a magnet, the cells
+# between cleared. Bomb enemy (type $0B = SB5's 1-3 one): walks, becomes a bomb, explodes (an explosion of no seat),
+# comes back; a flame does nothing to it meanwhile, before and after it burns.
+W2_DIST = 4
+W2_BOMB_TYPE = 0x0B
+W2_DIR = 0x1FBB8                # features/world2.py SMDIR (in the harness: $7F:0000 = $10000)
+
+
+def _w2_lanes():
+    """[(name, magnet, way it must face, start cell, cells the bomb must pass)]"""
+    return [("right", 0, 2, cell(1, 5), [cell(x, 5) for x in range(1, 5)]),
+            ("left", 0, 0, cell(9, 5), [cell(x, 5) for x in (9, 8, 7, 6)]),
+            ("up", 0, 1, cell(5, 9), [cell(5, y) for y in (9, 8, 7, 6)]),
+            ("down", 1, 3, cell(9, 3), [cell(9, y) for y in (3, 4, 5, 6)])]
+
+
+def _w2_burn_all():              # (the statues have 2 HP)
+    return [[1, "poke", 0x1662 + x, 1] for x in range(5, 24)] + [[2, "burn", 20], [150, "burn", 20]]
+
+
+def w2_scenarios():
+    sc = []
+    for name, m, way, start, path in _w2_lanes():
+        for kind in ("pull", "soft", "away"):
+            st = _w2_burn_all() + [[k, "cell", c, 0] for c in path for k in (2, 250)]
+            if kind == "soft":
+                st.append([251, "cell", path[2], 0x30])
+            # (the other magnet faces away from this lane)
+            st += [[251, "poke", W2_DIR + m, way if kind != "away" else (way + 1) & 3],
+                   [251, "poke", W2_DIR + 1 - m, (way + 1) & 3]]
+            st += [[252, "place", 0, start & 15, start >> 4], [256, "pad", 0, "a", 3]] + _bomb_reads(258, 350)
+            sc.append(Scenario(f"w_{kind}_{name}", 350, steps=st))
+    # a bomb beside magnet 0 (its arm reaches it), 4 times: it turns a quarter each time
+    st = _w2_burn_all() + [[k, "cell", c, 0] for c in (cell(6, 5), cell(7, 5), cell(8, 5), cell(7, 6), cell(7, 7)) for k in (2, 250)]
+    for n in range(4):
+        k = 260 + 230 * n
+        st += [[k, "cell", c, 0] for c in (cell(6, 5), cell(7, 5), cell(8, 5))]
+        st += [[k, "place", 0, 6, 5], [k + 4, "pad", 0, "a", 3], [k + 12, "place", 0, 13, 11],
+               [k + 225, "read", f"way{n}", W2_DIR, 2], [k + 225, "read", f"id{n}", 0x2400 + cell(5, 5), 1],
+               [k + 225, "read", f"wall{n}", 0x1052 + cell(5, 5), 1]]
+    sc.append(Scenario("w_turn", 260 + 230 * 4, steps=st))
+    # bomb enemy: its walk counter run out at once ($1EDD: it becomes a bomb within ~80 frames, at random), burnt from frame 130
+    st = [[2, "read", "types", 0x16C2, 24], [2, "read", "hp0", 0x1662, 24]]
+    st += [[3, "cell", c, 0] for c in [cell(x, 5) for x in range(1, 5)] + [cell(3, y) for y in range(1, 11)]]   # (room to walk)
+    st += [[4, "poke", 0x1EDD + x, 0] for x in range(5, 24)]
+    st += [[k, "read", "state", 0x15A2, 24] for k in range(4, 620, 2)]
+    st += [[k, "read", "hp", 0x1662, 24] for k in range(4, 620, 2)]
+    st += [[k, "read", "boom", 0x0EFC, 20] for k in range(4, 620, 2)] + [[k, "read", "own", 0x0E68, 20] for k in range(4, 620, 2)]
+    st += [[k, "read", "acts", 0x17FA, 24] for k in range(4, 620, 2)]
+    st += [[k, "read", "seats", 0x1752, 4] for k in range(4, 620, 8)]
+    sc.append(Scenario("w_enemy", 620, steps=st))
+    sc.append(Scenario("w_enemy_hit", 620, steps=st + [[k, "burn", 2] for k in range(130, 400, 6)]))
+    return sc
+
+
+def w2_eval(logs, boot, tag):
+    from sb6.features import world2 as W
+    res = Result()
+    for name, m, way, start, path in _w2_lanes():
+        for kind in ("pull", "soft", "away"):
+            l = logs.get(f"w_{kind}_{name}")
+            got = _path(l) if l else []
+            want = path if kind == "pull" else path[:1]
+            what = {"pull": f"facing it, a bomb {W2_DIST} cells away rolls to it and stops next to it",
+                    "soft": "a soft block in the way: the bomb stays", "away": "facing another way: the bomb stays"}[kind]
+            res.ok(f"2-1 magnet {name}: {what}", got == want,
+                   " ".join(f"{c:02X}" for c in got) + f" (want {' '.join(f'{c:02X}' for c in want)})")
+    l = logs.get("w_turn")
+    ways = [l.value(f"way{n}")[0] for n in range(4)] if l else []
+    res.ok("2-1 magnet: each explosion that reaches it turns it a quarter clockwise", ways == [1, 2, 3, 0], str(ways))
+    ids = [l.value(f"id{n}")[0] for n in range(4)] if l else []
+    res.ok("2-1 magnet: its metatile on the field is the way it faces", ids == [W.MAGNET_ID + w for w in ways], str(ids))
+    walls = [l.value(f"wall{n}")[0] for n in range(4)] if l else []
+    res.ok("2-1 magnet: still a hard block", walls == [0x80] * 4, str(walls))
+    for name in ("w_enemy", "w_enemy_hit"):
+        l = logs.get(name)
+        if not l:
+            res.ok(f"2-1 bomb enemy: {name} ran", False, "no log")
+            continue
+        ty = l.value("types")
+        act = [x for x in range(5, 24) if ty[x] == W2_BOMB_TYPE]
+        res.ok("2-1 bomb enemy: exactly one (type $0B)", len(act) == 1, ty.hex())
+        if len(act) != 1:
+            continue
+        a = act[0]
+        state = [(k, v[a]) for k, v in l.values["state"]]
+        safe = [k for k, v in state if v & 4]
+        booms = [k for (k, b), (_, o) in zip(l.values["boom"], l.values["own"]) if any(b[i] and o[i] == a for i in range(20))]
+        gone = [k for k, v in l.values["acts"] if v[a] == 0xFF]
+        res.ok("2-1 bomb enemy: it becomes a bomb, explodes by itself (an explosion of its own)", bool(booms),
+               f"immune {safe[0] if safe else '-'}-{safe[-1] if safe else '-'}, explosion {booms[:1]}")
+        if name == "w_enemy":
+            res.ok("2-1 bomb enemy: immune from the transformation to the last flame, then not",
+                   bool(safe and booms) and safe[0] < booms[0] - 40 and safe[-1] >= booms[-1] - 4 and safe[-1] < state[-1][0],
+                   f"immune {safe[:1]}-{safe[-1:]}, explosion {booms[:1]}-{booms[-1:]}")
+            res.ok("2-1 bomb enemy: it comes back and nobody's bomb count changes",
+                   not gone and all(not any(v) for _, v in l.values["seats"]), f"gone {gone[:1]}")
+        else:
+            hp = dict((k, v[a]) for k, v in l.values["hp"])
+            h0 = l.value("hp0")[a]
+            hit = [k for k in safe if hp[k] != h0]
+            res.ok("2-1 bomb enemy: burnt all along while it is a bomb: no HP lost",
+                   bool(safe) and not hit and not any(k < safe[-1] for k in gone), f"HP {h0}, lost at {hit[:2]}, gone {gone[:1]}")
+            res.ok("2-1 bomb enemy: burnt before / after, it dies", bool(gone) or any(hp[k] != h0 for k in hp if not safe or k > safe[-1]),
+                   f"gone {gone[:1]}")
+    return res
 
 
 def _bomb_reads(k0, k1, every=2):
@@ -2734,9 +2896,12 @@ def yellow_kick_fx(stage):
     return Fixture(f"s{stage:02X}_4p_la", stage=stage, ready=200, mounts=(RED, GREEN, YELLOW, BLACK))
 
 
-def yellow_kick_scenarios():
-    st = [[1, "burn", 20]] + _row(k=YK0)
+def yellow_kick_scenarios(stage):
+    st = [[1, "poke", 0x1662 + x, 1] for x in range(5, 24)] if stage in WORLD2 else []
+    st += [[1, "burn", 20]] + _row(k=YK0)
     st += [[YK0, "cell", cell(x, y), 0x80] for x in range(1, 14) for y in (ROW - 1, ROW + 1)]
+    if stage in WORLD2:              # (special floor of SB5's zone 2 stops the block: $7E:2700 bit 6, $7E:1152)
+        st += [[YK0, "poke", b + 16 * ROW + x, 0] for b in (0x2700, 0x1152) for x in range(1, 14)]
     st += [[YK0, "evict", ROW + 1], [YK0 + 1, "place", 2, 2, ROW], [YK0 + 2, "poke", 0x1632 + 2, 1],
            [YK0 + 2, "cell", cell(3, ROW), 0x30], [YK0 + 6, "pad", 2, "y", 2]]
     st += [[k, "read", "row", 0x1052 + 16 * ROW, 16] for k in range(YK0 + 4, YK_END + 1)]
@@ -2857,6 +3022,8 @@ def yellow_kick_eval(stage):
             o, p = _kicked_piece(d)
             if o is None or d.wram[0x049F + o] == 0:
                 continue                      # (stopped already)
+            if p is None and d.wram[0x055F + o] == 16 * 4:
+                continue                      # (just made, at its start: the OAM is built a frame behind)
             seen += 1
             if p is None:
                 bad.append(f"{k}: no piece")
