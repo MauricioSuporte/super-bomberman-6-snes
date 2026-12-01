@@ -195,7 +195,8 @@ def _song_gap(rom, song, b2):
 
 
 def _sets(rom):
-    """Per set id 0-255: 1 when its upload writes into R."""
+    """Per set id 0-255: 1 when its upload writes into R or the mounts' sounds."""
+    from . import poyo_sfx
     out = bytearray(256)
     for s in range(256):
         t = off(tm.SET_TABLE + 3 * s)
@@ -208,7 +209,7 @@ def _sets(rom):
         except Exception:
             out[s] = 1
             continue
-        if any(a < R_END and a + len(d) > R_BASE for a, d in blocks):
+        if any(a < hi and a + len(d) > lo for a, d in blocks for lo, hi in [(R_BASE, R_END)] + poyo_sfx.AREAS):
             out[s] = 1
     return bytes(out)
 
@@ -269,7 +270,9 @@ def build(rom, sound_dir, cache_dir):
     b1 = ECHO - len(part_b)
     b2 = MENU_SFX - len(part_b)
 
-    l_r = tm._list([(R_BASE, bytes(blob))])
+    from . import poyo_sfx
+    mounts, mount_entries = poyo_sfx.place(sound_dir)   # the mounts' sounds: kept as R is (its first block: set $48)
+    l_r = tm._list([(R_BASE, bytes(blob))] + mounts)
     patch = [(0x4410 + 2 * (c - 0x21), struct.pack("<H", seqs[c])) for c in (CMD_CORNER, CMD_ENEMY, CMD_DEATH)]
     patch += [(0x4550 + (CMD_CORNER - 0x21), bytes([PRIO[CMD_CORNER], PRIO[CMD_ENEMY], PRIO[CMD_DEATH]]))]
     from . import portal_sfx
@@ -280,7 +283,7 @@ def build(rom, sound_dir, cache_dir):
               (0xFD00 + 4 * SRC_DEATH, struct.pack("<HHHH", death_at, death_at, enemy_at, enemy_at)),
               (0xFE00 + 4 * SRC_DEATH, SFX_TUNING * 2),
               (0xFE00 + 4 * SRC_CORNER, SFX_TUNING)]
-    l_patch = tm._list(patch)
+    l_patch = tm._list(patch + mount_entries)
 
     def dir_list(loop):
         return tm._list([(0xFD00 + 4 * SRC_CORNER, struct.pack("<HH", corner_at, loop))])
@@ -319,13 +322,13 @@ def apply(rb, sound_dir, cache_dir):
     defs.update(CORNER_TAB=f"${ctab:06X}", VS_HEAD=voice_sfx.HEAD, VS_LAT=voice_sfx.LAT, VS_BEHIND_START=voice_sfx.BEHIND_START, VS_BCLIP=len(voice_sfx.CLIPS))
     defs.update(VOICE_TAB=f"${vtab:06X}", VS_REC=voice_sfx.REC, VS_CMD=f"${voice_sfx.CMD:02X}", VS_CMD_GOOD=f"${voice_sfx.CMD_GOOD:02X}",
                 VS_DELAY=voice_sfx.START_DELAY, VS_K=voice_sfx.K, VS_KOFF=voice_sfx.K_OFF,
-                VS_GATE=voice_sfx.GATE_CLIP, GATE_STAGE=f"${voice_sfx.GATE_STAGES[0]:02X}", GATE_STAGE2=f"${voice_sfx.GATE_STAGES[1]:02X}",
+                VS_GATE=voice_sfx.GATE_CLIP, GATE_STAGE=f"${voice_sfx.GATE_STAGES[0]:02X}", GATE_STAGE2=f"${voice_sfx.GATE_STAGES[1]:02X}", GATE_STAGE3=f"${voice_sfx.GATE_STAGES[2]:02X}",
                 VS_END_SONG=f"${voice_sfx.END_SONG:02X}", VS_END_KEY=f"${voice_sfx.END_KEY:02X}",
                 VS_END_ST1=f"${voice_sfx.END_STAGES[0]:02X}", VS_END_ST2=f"${voice_sfx.END_STAGES[1]:02X}",
                 VS_AHEAD=voice_sfx.AHEAD, VS_BEHIND=voice_sfx.BEHIND, VS_TAIL=voice_sfx.TAIL, VS_CH=voice_sfx.CH,
                 VS_VSTART=voice_sfx.VSTART, VS_VACK=voice_sfx.VACK, VS_VEND=voice_sfx.VEND, VS_WAIT=voice_sfx.WAIT)
     for name, data in lists.items():
-        defs[name] = f"${rb.alloc('bulk', data, f'game SFX: upload list {name}'):06X}"
+        defs[name] = f"${rb.alloc(['obj_f8', 'obj_f7', 'bulk'] if name == 'L_R' else 'bulk', data, f'game SFX: upload list {name}'):06X}"
     defs["SONGS"] = f"${rb.alloc('bulk', songs, 'game SFX: per song (R ok, B1, B2)'):06X}"
     defs["SETS"] = f"${rb.alloc('bulk', sets, 'game SFX: sets that write into R'):06X}"
     region = rb.regions["bulk"]

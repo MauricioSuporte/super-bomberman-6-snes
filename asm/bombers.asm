@@ -83,10 +83,13 @@ bomber_ours:
 bomber_map:
 if !ENMAP != 0
     JSR enemy_map
-    BCS .stock
+    BCS .stock0
 endif
     JSR bomber_ours
-    BCC .stock
+    BCS +
+.stock0
+    JMP .stock
++
     PHX
     JSR bomber_stream
     PLX
@@ -97,10 +100,75 @@ endif
     LDA.l !CHARMAP,X
     STA $5B
     SEP #$20
+    LDA $079F,Y                     ; the mine cart poses ($23-$26) on a Tank / a Mole (asm/poyo.asm): higher
+    SEC
+    SBC #$23
+    CMP #$04
+    BCS .stock
+    PHX
+    PHA
+    LDA.l !SSEAT
+    TAX
+    LDA $1782,X
+    BPL .low
+    TXA
+    CLC
+    ADC $0128
+    TAX
+    LDA $16C2,X
+    CMP #$07
+    BCC .low
+    CMP #$09
+    BCS .low
+    CMP #$08
+    BCS .tank
+    LDA.l !SSEAT                    ; a Mole digging: lower while it drills, then hidden
+    TAX
+    LDA.l !MDIG,X
+    BEQ .mole
+    CMP #!DIGSINK+1
+    BCS .drill
+    PLA
+    PLX
+    LDA #$78
+    BRA .ride
+.drill
+    PLA
+    PLX
+    CLC
+    ADC #$50
+    BRA .sum
+.tank
+    PLA
+    PLX
+    CLC
+    ADC #$28
+    BRA .sum
+.mole
+    PLA
+    PLX
+.sum
+    CLC
+    ADC.l .four,X                   ; (X = 3 * character)
+.ride
+    PHA
+    REP #$20
+    LDA.w #!RIDEMAP
+    STA $5B
+    SEP #$20
+    LDA.b #!RIDEMAP>>16
+    STA $5D
+    PLA
+    RTL
+.low
+    PLA
+    PLX
 .stock
     LDA $049F,Y
     DEC A
     RTL
+.four
+    db 0,0,0,4,0,0,8,0,0,12,0,0,16,0,0,20,0,0,24,0,0,28,0,0,32,0,0,36
 
 ; Mapping of seat bomber Y just resolved (X = 3 * character, seat in !SSEAT):
 ; a streamed pose goes to the other half of the page. M/X 8-bit; keeps Y.
@@ -418,6 +486,8 @@ enemy_map:
     RTS
 +
     LDA $079F,Y                 ; animations from !ENANIM4 / 3 / 2: the other tables (same ids)
+    CMP #!ENANIM5
+    BCS .five
     CMP #!ENANIM4
     BCS .four
     CMP #!ENANIM3
@@ -437,6 +507,15 @@ enemy_map:
     STA $5D
     REP #$20
     LDA #!ENMAPBASE2
+    STA $5B
+    SEP #$20
+    SEC
+    RTS
+.five
+    LDA #!ENMAP5
+    STA $5D
+    REP #$20
+    LDA #!ENMAPBASE5
     STA $5B
     SEP #$20
     SEC

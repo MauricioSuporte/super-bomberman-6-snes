@@ -47,6 +47,10 @@ MAPS = {
     # is that song note by note (its tracks 2 and 11 double 1 and 5, its drums are other instruments): `exact` writes
     # SB2's notes (sample, pitch, volumes, lengths) of the MIDI's beats and reports the ones the MIDI does not have
     "w22m": dict(midi="SB2 midi/stage-2.mid", ref="sb2_w22_song.txt", auto=True, exact=True, drums=10, gain=1.3),
+    # 2-3 (w23m): the owner's stage-3.mid is SB2's own song of its stage $30 (3-1, the springs), as w22m's: 104 beats of
+    # intro and the 120 beats the song loops (log cut to one life: the player died at 48 and 158 s)
+    "w23m": dict(midi="SB2 midi/stage-3.mid", ref="sb2_w23_song.txt", auto=True, exact=True, drums=8, gain=1.3,
+                 swap={0x12: (0x0C, 0x0BC1)}, alias={0x0E: 0x00}),     # (13 samples at most: a drum of 6 notes, a wave like 00's)
 }
 DRUM_NOTES = 6          # a track with at most this many different notes is fitted note by note (drums)
 OFFSETS = range(-48, 49)
@@ -408,7 +412,11 @@ def convert(name):
     if m.get("auto"):
         notes, loop, end, row, inst = fit(m)
         shift = max(0, -min(t for t, *_ in notes))
+        for s, (s2, p2) in m.get("swap", {}).items():
+            notes = [(t, d, s2, p2, vl, vr) if x == s else (t, d, x, p, vl, vr) for t, d, x, p, vl, vr in notes]
         used = sorted({x[2] for x in notes})
+        for s, s2 in m.get("alias", {}).items():
+            inst[s] += f" {s2:02X}"
         out = [f"# {name}: from assets/{m['midi']} by tools/midi_song.py (fitted to {m['ref']}: SB1's samples)"]
         out += [inst[s] for s in used]
         out += [f"row {row}", f"loop {loop + shift}", f"end {end + shift}"]

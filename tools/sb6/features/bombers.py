@@ -18,6 +18,7 @@ A sheet (tools/bomber_sheet.py) is cut into pieces by sb6.bomber.convert:
   `pal_lookup` table, which replace the stock ids through a byte table.
 """
 import os
+import struct
 
 import numpy as np
 from PIL import Image
@@ -25,6 +26,7 @@ from PIL import Image
 from .. import asar, bomber
 from ..rombuild import BuildError
 from ..romlib import off
+from . import poyo
 
 ASM = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "asm", "bombers.asm")
 STRIPS_PER_SHEET = 32        # 32 KB per sheet; row = 2 * strip (byte, doubled by $C5:6BAD)
@@ -412,6 +414,45 @@ def _insert_char(rb, base_rom, sheets, brc, cells, edited, c, ref):
                 streamed=sorted(streamed), count=count)
 
 
+# the mine cart's poses (right, down, left, up), that many pixels higher on a Mole / a Tank / a Mole drilling
+RIDE_ANIMS, RIDE_UP = range(0x23, 0x27), ((3, 3, 3, 1), (6, 6, 6, 4), (-1, -1, -1, -3))
+
+
+def _ride_maps(rb, charmap, charanim):
+    """Word table (4 per character, the Mole's then the Tank's) + mappings of the mine cart poses drawn higher (asm/bombers.asm bomber_map)."""
+    blobs = []
+    for up, c in [(u, c) for u in RIDE_UP for c in range(10)]:
+        for i_an, an in enumerate(RIDE_ANIMS):
+            if not charmap[c]:
+                blobs.append(bytes(1))
+                continue
+            a = charanim[c] + 2 * (an - 1)
+            script = (charanim[c] & 0xFF0000) | rb.rw(a)
+            a = charmap[c] + 2 * (rb.rb(script) - 1)
+            m = (charmap[c] & 0xFF0000) | rb.rw(a)
+            n = rb.rb(m)
+            out = bytearray([n])
+            for i in range(n):
+                p = bytearray(rb.d[off(m + 1 + 7 * i):off(m + 8 + 7 * i)])
+                y = int.from_bytes(p[2:4], "little", signed=True) - up[i_an]
+                p[2:4] = y.to_bytes(2, "little", signed=True)
+                out += p
+            blobs.append(bytes(out))
+    blobs.append(bytes([1]) + struct.pack("<hhHB", 0x4000, 0, 0, 0x20))     # the rider of a Mole under the ground
+    reg = rb.regions["objmap3"]
+    base = (reg.cursor + 2 * len(blobs)) & 0xFFFF
+    table, data, at = bytearray(), bytearray(), {}
+    for b in blobs:
+        if b not in at:
+            at[b] = base + len(data)
+            data += b
+        table += at[b].to_bytes(2, "little")
+    a = rb.alloc("objmap3", bytes(table + data), "bomber: the mine cart poses higher, on a Tank / a Mole")
+    if (a & 0xFFFF) + len(table) != base:
+        raise BuildError("ride mappings moved")
+    return (a & 0xFFFF) | 0xB50000
+
+
 def apply(rb, base_rom, sheets, sheet_path, palette_path=None, scripts_path=None, chars_dir=None, menu_bg=None,
           enemies=None):
     """`sheets`: sb6.objsheets.ObjSheets. sheet_path alone: SB5 colors. With palette_path (one pixel per color,
@@ -490,10 +531,11 @@ def apply(rb, base_rom, sheets, sheet_path, palette_path=None, scripts_path=None
     streaming = any(cstream[2::3])
     cstab = rb.alloc("bulk", bytes(cstream), "bomber: streamed pose table of each character")
 
+    ridemap = _ride_maps(rb, charmap, charanim)
     # hook
     reg = rb.regions["bulk"]
     runs, syms = asar.assemble_into(rb.d, ASM, {"E4": f"${reg.cursor:06X}", "CHARMAP": f"${cmap:06X}",
-                                                "CHARANIM": f"${canim:06X}", "PALTAB": f"${paltab:06X}",
+                                                "CHARANIM": f"${canim:06X}", "RIDEMAP": f"${ridemap:06X}", "MDIG": f"${poyo.STATE + 0x64:06X}", "DIGSINK": str(poyo.DIG_SINK), "PALTAB": f"${paltab:06X}",
                                                 "XLAT": f"${xtab:06X}", "CHARSTREAM": f"${cstab:06X}",
                                                 "PALS": str(PAL_IDS if palettes else 0),
                                                 "OWNID": f"${OWN_ID:02X}",

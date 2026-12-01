@@ -57,7 +57,7 @@ def _low_half(tiles):
     return bytes(out)
 
 
-def apply(rb, base_rom, sheets):
+def apply(rb, base_rom, sheets, mounts):
     """`sheets`: sb6.objsheets.ObjSheets. Returns the asm symbols."""
     rows = _rows(base_rom)
     first = sheets.next_id
@@ -71,10 +71,14 @@ def apply(rb, base_rom, sheets):
         sheets.add(_low_half(bytes(rb.d[off(src):off(src) + length])), f"louie: sheet ${n:02X} in colors 1-7")
     delta = first - FIRST
 
+    from . import poyo
+    mpal = poyo.colors(rb)
     reg = rb.regions["bulk"]
     egg_pal = rb.d[off(ANIM_PALS + EGG)]      # features/eggs.py: $51 (SB5: $52)
     runs, syms = asar.assemble_into(rb.d, ASM, {"E4": f"${reg.cursor:06X}", "DELTA": f"${delta:02X}",
-                                                "EGGPAL": f"${egg_pal:02X}"})
+                                                "EGGPAL": f"${egg_pal:02X}", "MPAL": f"${poyo.MPAL:02X}",
+                                                "MPALAT": f"${mpal:06X}", "MSHEET": f"${mounts['sheet']:02X}", "RSHEET": f"${mounts['red']:02X}",
+                                                "LASTC": f"${poyo.LASTC:06X}", "STAGE23": f"${poyo.poyo_sfx.STAGE:02X}"})
     start, end = reg.cursor, syms["end_e4"]
     out = bytearray(rb.d)
     for o, d in runs:
@@ -89,6 +93,8 @@ def apply(rb, base_rom, sheets):
 
     rb.patch(0xC453EB, bytes.fromhex("DA 48 9C E7 0A"), jsl("louie_pal") + b"\x60",
              "louie: mount/egg colors go to a Louie palette half")
+    rb.patch(0xC44F51, bytes.fromhex("9D C2 16 AF 56 62 7E"), jsl("louie_fit") + b"\xEA" * 3,
+             "louie: a mount whose colors cannot be had becomes one that is there")
     rb.patch(0xC4500C, bytes.fromhex("AD 38 1D C9 02 90 03 4C A1 50"),
              jsl("louie_egg_ok") + bytes.fromhex("90 04 4C A1 50 EA"),
              "louie: an egg appears only when it gets colors")

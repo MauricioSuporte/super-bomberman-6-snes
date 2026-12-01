@@ -19,7 +19,11 @@
 * its exit, 2-1's cells: SB6 Unity's 2-2 hatch (assets/world2/hatch_door.png closed / open, hatch.png): 1 s after the clear
   the unlocking sound, 1 s later the hatch (the portal object itself, portal.py HATCH_*) slides away (EndStageGateAnimated)
   with its own sound (portal_sfx.HATCH); the opening is floor 2 s later (asm/world2.asm w2_hatch).
-2-3 to 2-7 are SB5 zone 2 stages until the owner picks theirs. Music: 2-1 / 2-2 = features/sb1_music.py "w21m" / "w22m",
+2-3 ($24, SB5's 2-9, the toys):
+* SB5's map without the outer ring of springs (OUTER_SPRINGS), the gate of SB6 Unity's 2-3 (assets/world2/door23.png, 3 open
+  pictures) in 2-1's cells, opened by the same w2_gate with the same sounds.
+* SB6 Unity's PoyoTank / PoyoMole (sb1_enemies.KINDS, features/poyo.py) and their mounts.
+2-4 to 2-7 are SB5 zone 2 stages until the owner picks theirs. Music: 2-1 to 2-3 = features/sb1_music.py "w21m" - "w23m",
 the others SB5's.
 """
 import os
@@ -35,19 +39,20 @@ from ..snesgfx import encode_4bpp
 ASSETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "assets", "world2")
 ASM = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "asm", "world2.asm")
 NEXT_WORLD = 0x2B                  # World 3's first stage (SB5's)
-CHAIN = [                          # (stage id, number, next stage): SB5's 2-1 2-8 2-3 (castle) 2-9 2-10 2-11 (toys) 2-12
-    (0x1C, 1, 0x23), (0x23, 2, 0x1E), (0x1E, 3, 0x24), (0x24, 4, 0x25), (0x25, 5, 0x26), (0x26, 6, 0x27),
+CHAIN = [                          # (stage id, number, next stage): SB5's 2-1 2-8 2-9 (toys) 2-3 (castle) 2-10 2-11 (toys) 2-12
+    (0x1C, 1, 0x23), (0x23, 2, 0x24), (0x24, 3, 0x1E), (0x1E, 4, 0x25), (0x25, 5, 0x26), (0x26, 6, 0x27),
     (0x27, 7, NEXT_WORLD),        # (the other furnace stages, $20-$22, have no safe start for P3 / P4)
 ]
 STATUE, ROBOT, BOMB, TOY, TOY2 = 0x09, 0x0A, 0x0B, 0x0D, 0x0E
 FLAME, EMBER, GURORIN = 0x0C, 0x10, 0x38
+PTANK, PMOLE = 0x3B, 0x37
 # stages whose enemies are placed here: (x, y, type); 6 or more walking cells away from the four corners
 # (tools/coop4_check.py). Stages not listed keep SB5's.
 ENEMIES = {
     0x1C: [(7, 3, ROBOT), (9, 5, ROBOT), (5, 8, STATUE), (7, 8, STATUE), (3, 5, BOMB)],
     0x23: [(7, 3, FLAME), (5, 8, FLAME), (9, 4, EMBER), (9, 8, EMBER), (7, 9, GURORIN)],
     0x1E: [(7, 2, STATUE), (5, 8, STATUE), (7, 8, ROBOT), (9, 8, STATUE), (9, 6, ROBOT)],
-    0x24: [(5, 5, TOY2), (3, 7, TOY), (9, 7, TOY), (11, 7, TOY2)],
+    0x24: [(9, 7, PTANK), (3, 7, PMOLE), (5, 5, PTANK), (11, 7, PMOLE)],
     0x25: [(3, 7, TOY), (5, 9, TOY2), (7, 7, TOY2), (9, 9, TOY2), (11, 7, TOY)],
 }
 # world map markers 2-1..2-7 (centre of each on the screen, like world1.MARKERS): up the ships
@@ -72,6 +77,17 @@ GATE = (7, 1)                      # the opening's cell (bottom middle of the 3 
 GATE_WAIT, GATE_MID = 60, 11       # frames: Unity's EndStageGate openDelay 1 s, midStepDelay 0.18 s
 GATE_TIME = 0x7FFBBC
 GATE_IDS = []                      # (filled by _stage: the half open frame's metatiles, then the open one's)
+# 2-3
+GATE3_STAGE = 0x24
+GATE3_PNG = "door23.png"           # assets/world2: 48 x 32 closed / two steps / open (SB6 Unity's 2-3 tiles and 2-3Gate)
+GATE3_PAL = 4                      # BG palette (CGRAM $40): the walls'; SB5 leaves its entries 1-6 unused: the slabs'
+GATE3_COLORS = [(40, 104, 168), (88, 144, 200), (128, 200, 240), (192, 96, 48), (232, 136, 88), (248, 192, 136)]
+GATE3_IDS = []                     # (filled by _stage23: the two steps' metatiles, then the open picture's)
+THEME3, ARC3, MAP3_PTR, THEME3_IDS = 10, 9, 0xD0A2DC, 18
+SPRING_ID, FLOOR3_ID = 0x11, 0x03
+# SB5's outer ring of springs, gone (the inner ten stay)
+OUTER_SPRINGS = [(x, y) for y in (2, 10) for x in (3, 5, 7, 9, 11)] + [(x, y) for x in (2, 12) for y in (3, 5, 7, 9)]
+SPRING_LIST = 0xC23B7D             # FF F3 5: cells without a random soft block (the springs)
 # 2-2
 HATCH_STAGE = 0x23
 HATCH_PNG = "hatch_door.png"       # assets/world2: 48 x 32 closed / open (SB6 Unity's 2-2 tiles and 2-2Gate)
@@ -117,6 +133,11 @@ OLD_DATA = [  # (region, start, size, crc32, purpose); an LZ's first byte stays 
     ("free_d0_coll8", 0xD080EA, 86, 0xC9B2A529, "freed SB5 theme 8 collision"),
     ("free_81_palbc", 0xC18A46, 62, 0x6830B752, "freed SB5 set 8 palettes $0B / $0C, bank $81"),
     ("free_81_pal10", 0xC18AEE, 36, 0xB66976CF, "freed SB5 set 8 palette $10, bank $81"),
+    ("free_cd_stage9", 0xCD601A, 1661, 0xFF07D83C, "freed SB5 toy stage tiles (set 4 archive 9)"),
+    ("free_d0_map18", 0xD0AAF7, 50, 0x372145E9, "freed SB5 stage map $18"),
+    ("free_d0_theme10", 0xD00A56, 144, 0xB61D0C7F, "freed SB5 theme $0A metatiles"),
+    ("free_cc_type3b", 0xCC16C2, 342, 0x78CFC6F4, "freed SB5 type $3B tiles (set 8 archive $30; placed by no stage)"),
+    ("free_d0_coll10", 0xD08196, 18, 0xB94F4AE9, "freed SB5 theme $0A collision"),
 ]
 STAGE_DATA = ("free_cd_stage7", "free_d0_map10", "free_d0_theme7", "free_d0_coll7")
 
@@ -235,7 +256,7 @@ def _stage(rb):
     src = int.from_bytes(rb.d[off(0xD0A2C4):off(0xD0A2C4) + 3], "little")
     if src != 0xD0A802:
         raise BuildError("world2: map $10 is not SB5's")
-    grid = bytearray(_lz(rb, src, 208))
+    grid = bytearray(_lz(rb, src, 256))
     for x, y, way in MAGNETS:
         if grid[16 * y + x] != FLOOR_ID:
             raise BuildError(f"world2: magnet cell ({x}, {y}) is not floor (id {grid[16 * y + x]})")
@@ -287,7 +308,7 @@ def _stage22(rb):
     coll = bytes(rb.d[off(0xD00000 + ct):off(0xD00000 + ct) + THEME2_IDS]) + b"\x80" * (len(words) // 4)
     if int.from_bytes(rb.d[off(MAP2_PTR):off(MAP2_PTR) + 3], "little") != 0xD0AA99:
         raise BuildError("world2: map $17 is not SB5's")
-    grid = bytearray(_lz(rb, 0xD0AA99, 208))
+    grid = bytearray(_lz(rb, 0xD0AA99, 256))
     for (x, y), i in MAP2.items():
         grid[16 * y + x] = i
     for x, y in VENTS:
@@ -308,6 +329,74 @@ def _stage22(rb):
     rb.patch(MAP2_PTR, b"\x99\xaa\xd0", rb.le24(a), "2-2: map $17")
     a = rb.alloc(["free_d0_map17", "free_d4_options"], bytes(16 * y + x for x, y in sorted(VENTS, key=lambda v: (v[1], v[0]))) + b"\x00", "2-2: its vents (FF F1 / F4 list 3)")
     rb.patch(VENT_LIST, bytes.fromhex("44 3A C2"), rb.le24(a), "2-2: vent list 3")
+
+
+def _stage23(rb):
+    """2-3: map $18 without the outer springs and with the gate, theme $0A (also SB5's 2-10 / 2-11) + its metatiles, archive 9
+    + its tiles, palette 9 + its slabs' colors."""
+    from PIL import Image
+    e = 0xE30000 + _w(rb, 0xC01C96 + 2 * 4) + 8 * (ARC3 - 1)
+    if int.from_bytes(rb.d[off(e) + 4:off(e) + 7], "little") != 0xCD6019 or _w(rb, e + 2) != 0x960:
+        raise BuildError("world2: set 4 archive 9 is not SB5's")
+    tiles = _lz(rb, 0xCD6019, 0x960)
+    p = 0x810000 + _w(rb, 0x810000 + _w(rb, 0xC00379 + 2 * 4) + 2 * (ARC3 - 1))
+    if (_w(rb, p), _w(rb, p + 2)) != (48, 64):
+        raise BuildError("world2: set 4 palette 9 is not SB5's")
+    at = p + 4 + 2 * 16 * (GATE3_PAL - 3)
+    old = bytes(rb.d[off(at + 2):off(at + 14)])
+    if old != b"\xe0\x03" * 6:
+        raise BuildError("world2: set 4 palette 9's spare colors are not SB5's")
+    for i in range(THEME3_IDS):                       # nothing is drawn with them
+        for k in range(4):
+            w = _w(rb, 0xD00A56 + 8 * i + 2 * k)
+            if w >> 10 & 7 == GATE3_PAL:
+                o = 32 * ((w & 0x3FF) - 0x100)
+                if {v for row in _tile(tiles[o:o + 32]) for v in row} & set(range(1, 7)):
+                    raise BuildError("world2: theme $0A draws with palette 4's spare colors")
+    rb.patch(at + 2, old, struct.pack("<6H", *(r >> 3 | g >> 3 << 5 | b >> 3 << 10 for r, g, b in GATE3_COLORS)),
+             "2-3: the gate's slabs in palette 4's spare colors")
+    words = [_w(rb, at + 2 * k) for k in range(16)]
+    im = Image.open(os.path.join(ASSETS, GATE3_PNG)).convert("RGB")
+    if im.size != (48, 128):
+        raise BuildError("assets/world2/door23.png must be 48 x 128")
+
+    def entry(c):                                     # (the walls' colors are a step off Unity's)
+        c = tuple(int(v) >> 3 for v in c)
+        d, k = min((sum((v - (words[k] >> s & 31)) ** 2 for v, s in zip(c, (0, 5, 10))), k) for k in range(1, 16))
+        if d > 8:
+            raise BuildError(f"door23.png: color {c} is not in 2-3's palette {GATE3_PAL}")
+        return k
+    px = np.array([[entry(c) for c in row] for row in np.array(im)], np.uint8)
+    newtiles, meta, ids = _door(tiles, [px[32 * k:32 * k + 32] for k in range(4)], GATE3_PAL, THEME3_IDS)
+    GATE3_IDS[:] = ids[6:]
+    mt, ct = _w(rb, 0xD00000 + 2 * (THEME3 - 1)), _w(rb, 0xD08000 + 2 * (THEME3 - 1))
+    if (mt, ct) != (0x0A56, 0x8196):
+        raise BuildError("world2: theme $0A is not SB5's")
+    mdata = bytes(rb.d[off(0xD00000 + mt):off(0xD00000 + mt) + 8 * THEME3_IDS]) + struct.pack(f"<{len(meta)}H", *meta)
+    coll = bytes(rb.d[off(0xD00000 + ct):off(0xD00000 + ct) + THEME3_IDS]) + b"\x80" * (len(meta) // 4)
+    if int.from_bytes(rb.d[off(MAP3_PTR):off(MAP3_PTR) + 3], "little") != 0xD0AAF6:
+        raise BuildError("world2: map $18 is not SB5's")
+    grid = bytearray(_lz(rb, 0xD0AAF6, 256))
+    for x, y in OUTER_SPRINGS:
+        if grid[16 * y + x] != SPRING_ID:
+            raise BuildError(f"world2: ({x}, {y}) is not a spring of map $18")
+        grid[16 * y + x] = FLOOR3_ID
+    for k, c in enumerate(gate_cells()):
+        grid[c] = ids[k]
+    springs = bytes(c for c in range(208) if grid[c] == SPRING_ID)
+    n = rb.d[off(SPRING_LIST):off(SPRING_LIST) + 64].index(0)
+    lst = bytes(rb.d[off(SPRING_LIST):off(SPRING_LIST) + n])
+    if set(lst) - {16 * y + x for x, y in OUTER_SPRINGS} != set(springs):
+        raise BuildError("world2: FF F3's list 5 is not map $18's springs")
+    rb.patch(SPRING_LIST, lst, springs.ljust(n, b"\x00"), "2-3: FF F3 list 5 = the inner springs")
+    _free(rb, ("free_cd_stage9", "free_d0_map18", "free_d0_theme10", "free_d0_coll10"))
+    _arc_patch(rb, e, newtiles, ["free_cd_stage9", "free_cd_stage8", "free_c9_sheets"], "2-3: toy stage tiles (set 4 archive 9) + the gate")
+    for a0, data, what, reg in ((0xD00000 + 2 * (THEME3 - 1), mdata, "metatiles", "free_d0_theme10"),
+                                (0xD08000 + 2 * (THEME3 - 1), coll, "collisions", "free_d0_coll10")):
+        a = rb.alloc([reg, "free_d0_theme8", "free_d0_coll8", "d0"], data, f"2-3: theme $0A {what} + the gate")
+        rb.patch(a0, bytes(rb.d[off(a0):off(a0) + 2]), rb.le16(a & 0xFFFF), f"2-3: theme $0A {what}")
+    a = rb.alloc(["free_d0_map18", "free_d0_map17", "free_d4_options", "bulk"], lz.compress(bytes(grid)), "2-3: map $18 (inner springs, gate)")
+    rb.patch(MAP3_PTR, b"\xf6\xaa\xd0", rb.le24(a), "2-3: map $18")
 
 
 def _fires(rb):
@@ -459,7 +548,9 @@ def apply(rb):
     _stage(rb)
     fires = _fires(rb)
     _stage22(rb)
-    _free(rb, ("free_cc_type37",))        # (the Gurorin replaced set 8 archive $32: sb1_enemies.apply)
+    _stage23(rb)
+    _free(rb, ("free_cc_type37", "free_cc_type3b"))   # (the Gurorin replaced set 8 archive $32, the Poyos
+    #   archive $30: sb1_enemies.apply)
     reg = rb.regions["c5"]
     runs, syms = asar.assemble_into(rb.d, ASM, {
         "C5": f"${reg.cursor:06X}", "STAGE": f"${MAGNET_STAGE:02X}", "SMDIR": f"${SMDIR:06X}", "COUNT": str(len(MAGNETS)),
@@ -467,7 +558,7 @@ def apply(rb):
         "WAYS": ",".join(str(w) for _, _, w in MAGNETS),
         "GATETIME": f"${GATE_TIME:06X}", "GATEWAIT": str(GATE_WAIT), "GATEMID": str(GATE_MID),
         "GATECELL": f"${16 * GATE[1] + GATE[0]:02X}", "GATECELLS": ",".join(f"${c:02X}" for c in gate_cells()),
-        "GATEIDS": ",".join(str(i) for i in GATE_IDS + HATCH_IDS), "STAGE2": f"${HATCH_STAGE:02X}",
+        "GATEIDS": ",".join(str(i) for i in GATE_IDS + HATCH_IDS + GATE3_IDS), "STAGE3": f"${GATE3_STAGE:02X}", "STAGE2": f"${HATCH_STAGE:02X}",
         "HREQ": f"${HATCH_REQ:06X}", "HMADE": f"${HATCH_MADE:06X}", "GATESTEP": str(HATCH_STEP), "HWAIT": str(HATCH_WAIT), "HSTEP": str(HATCH_STEP),
         "HLOAD": str(HATCH_LOAD), "HPASS": str(HATCH_PASS)})
     start, end = reg.cursor, syms["end"]

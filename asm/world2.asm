@@ -59,8 +59,11 @@ w2_gate:
     plb
     lda.l $7E1031
     cmp #!STAGE
-    bne .over
-    lda.l !GATETIME
+    beq +
+    cmp #!STAGE3
+    beq +
+    jmp .over
++   lda.l !GATETIME
     inc
     sta.l !GATETIME
     cmp #$01
@@ -78,12 +81,31 @@ w2_gate:
     lda #$04                    ; it opens: Gate Opening (2-2's)
     jsr gate_sound
     ldx #$00
-    jsr gate_draw
-    bra .end
-+   cmp #!GATEWAIT+!GATESTEP+!GATEMID
+    bra .draw
++   ldx #$06
+    cmp #!GATEWAIT+!GATESTEP+!GATEMID
+    beq .draw
+    ldx #$0C                    ; (2-3's third picture)
+    cmp #!GATEWAIT+!GATESTEP+2*!GATEMID
     bne .end
-    ldx #$06
+.draw:
+    lda.l $7E1031
+    cmp #!STAGE3
+    bne +
+    phx
+    txa
+    clc
+    adc #$12                    ; 2-3's pictures: after 2-1's two and 2-2's one
+    tax
     jsr gate_draw
+    plx
+    cpx #$0C
+    bra ++
++   phx
+    jsr gate_draw
+    plx
+    cpx #$06
+++  bne .end
     lda #$00
     sta $1052+!GATECELL
 .over:
@@ -134,7 +156,7 @@ gate_draw:
     rts
 
 gate_cells:
-    db !GATECELLS,!GATECELLS,!GATECELLS
+    db !GATECELLS,!GATECELLS,!GATECELLS,!GATECELLS,!GATECELLS,!GATECELLS
 gate_ids:
     db !GATEIDS
 

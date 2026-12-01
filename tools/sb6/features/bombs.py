@@ -76,6 +76,9 @@ TILES8 = {
 }
 # 8 x 8 tiles: new tile <- SB5's tile (None = blank), before the pictures are drawn
 MOVES = {0x0FB: 0x100, 0x0EB: 0x0EB}    # ($0EB: SB5's shadow quarter, kept)
+# the tank shot (features/poyo.py; Unity's Explosions/TankShot.png, its columns SHOT_X..+7: the ball over its shadow) in
+# the last two specks of SB5's enemy death puff (animation 6's mapping PUFF_LAST keeps its top half)
+SHOT_TILES, SHOT_X, PUFF_LAST = (0x11A, 0x11B), 5, 22
 FREED = (0x101, 0x110, 0x111, 0x102, 0x103, 0x112, 0x113, 0x0EB, 0x0FB)   # no SB5 picture left there (REMAP)
 SHADOW_TILE = 0x0EB
 # SB5's LZ stream of archive $23: named only by the archive entry and the stock OBJ sheet table's copy of it
@@ -183,6 +186,21 @@ def _k(t):
     return 32 * r + 2 * c + line
 
 
+def shot_mapping():
+    """Type 7 mapping of the tank shot."""
+    return bytes([2]) + b"".join(_piece(SHOT_X - 8, -9 + 8 * i, t, 0x20) for i, t in enumerate(SHOT_TILES))
+
+
+def _shot():
+    """Its two tiles in palette 0: no green there, so the outline is 14, the ball's grays 9 and its light 15."""
+    img = np.asarray(Image.open(os.path.join(BOMBS_DIR, "TankShot.png")).convert("RGBA"))[:, SHOT_X:SHOT_X + 8]
+    a = np.zeros(img.shape[:2], np.int32)
+    for y, x in np.argwhere(img[..., 3] > 0):
+        c = tuple(int(v) for v in img[y, x, :3])
+        a[y, x] = 9 if c in ((40, 88, 0), (136, 136, 136)) else 14 if max(c) < 80 else 15
+    return a[:8], a[8:]
+
+
 def archive(rom, pics, small=None):
     src = int.from_bytes(ENTRY[4:7], "little")
     data, _ = lz.decompress(bytes(rom[off(src):off(src) + SIZE * 2]), SIZE)
@@ -199,6 +217,9 @@ def archive(rom, pics, small=None):
     for t, a in (small or {}).items():
         k = _k(t)
         data[32 * k:32 * k + 32] = encode_4bpp(a)
+    for t, a in zip(SHOT_TILES, _shot()):
+        k = _k(t)
+        data[32 * k:32 * k + 32] = encode_4bpp(a)
     return bytes(data)
 
 
@@ -209,7 +230,7 @@ def apply(rb, base_rom, sheets, preview=None):
         raise BuildError("bombs: unexpected archive entry")
     pics, small, err = pictures(rb.d)
     data = archive(base_rom, pics, small)
-    ours = {p + d for p in pics for d in (0, 1, 16, 17)} | set(MOVES) | set(small)
+    ours = {p + d for p in pics for d in (0, 1, 16, 17)} | set(MOVES) | set(small) | set(SHOT_TILES)
     for t in range(FIRST_TILE, FIRST_TILE + SIZE // 32):
         if t in ours:
             continue
@@ -341,6 +362,15 @@ def remap(rb):
         ptr = MAPS + 2 * (m - 1)
         rb.patch(ptr, bytes(d[off(ptr):off(ptr) + 2]), struct.pack("<H", at & 0xFFFF),
                  f"bombs: mapping {m} = a search bomb frame")
+    ptr = MAPS + 2 * (PUFF_LAST - 1)
+    a = 0xC50000 | _w(d, ptr)
+    n, x, y, t, attr = struct.unpack("<BhhHB", d[off(a):off(a) + 8])
+    if (n, t, attr) != (1, SHOT_TILES[0] - 0x10 - 0xE0, 0x21):
+        raise BuildError("bombs: unexpected last death puff mapping")
+    data = bytes([2]) + _piece(x, y, SHOT_TILES[0] - 0x10, 0x20) + _piece(x + 8, y, SHOT_TILES[1] - 0x10, 0x20)
+    at = rb.alloc("free_c5_sheets", data, "bombs: the death puff's last picture without its lower half (bank $85)")
+    rb.patch(ptr, bytes(d[off(ptr):off(ptr) + 2]), struct.pack("<H", at & 0xFFFF),
+             "bombs: mapping 22 off the tank shot's tiles")
     # every other mapping drawing the freed tiles: only those of the animations whose objects draw the stock OBJ
     # tiles (base $0E0: bombs, puffs, the shadow...). Type 0 animations from LOUIE_ANIM0 on are the Red / Green
     # Louies' (base $1692 = $16 / ...), their mappings' tiles count from the Louie's own page: never touched

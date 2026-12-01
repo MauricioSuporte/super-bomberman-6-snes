@@ -42,14 +42,15 @@ STAGES = [(0x0D, "w1", 0x2300), (0x11, "w2", 0x2300), (0x18, "w3", 0x2400), (0x1
           (0x67, "w5m", 0x2400), (0x69, "w5m", 0x2400), (0x6B, "w5m", 0x2400),   # 1-6's duels: SB1 World 5 (song $14)
           (0x68, "boss", 0x2400),           # 1-7: SB1's boss song ($0A, 2-8's clown), converted from SB1's driver
           (0x1C, "w21m", 0x5800),          # 2-1: the owner's MIDI (tools/midi_song.py), samples of the world map's SB2 image
-          (0x23, "w22m", 0x5800)]          # 2-2: the owner's stage-2.mid, SB2's own song of its furnace stage (same samples)
+          (0x23, "w22m", 0x5800),          # 2-2: the owner's stage-2.mid, SB2's own song of its furnace stage (same samples)
+          (0x24, "w23m", 0x5800)]          # 2-3: the owner's stage-3.mid, SB2's own song of its 3-1, as 2-2's
 # songs made by tools/midi_song.py from a MIDI (sb1_w5m_song.txt: khinsider's level.mid) play the samples of an
 # SB1 song's sound RAM image: song name -> image name
 IMAGES = {"bossm": "boss", "w1m": "w1", "w2m": "w2", "w3m": "w3", "w4m": "w4", "w5m": "w5", "w6m": "w6"}
 # songs whose image is not sb1_stage_<name>.bin (also from $0800), and their drums (one line; default DRUMS)
-IMAGE_FILES = {"w21m": "sb2_world_map.bin", "w22m": "sb2_world_map.bin"}
-SONG_DRUMS = {"w21m": (0x02, 0x0B), "w22m": (0x02, 0x03, 0x07, 0x0B, 0x0C)}
-BAR_ROWS = {"w21m": 8, "w22m": 8}                # rows a subroutine covers (default a bar, 16): half bars save 900 bytes there
+IMAGE_FILES = {"w21m": "sb2_world_map.bin", "w22m": "sb2_world_map.bin", "w23m": "sb2_world_map.bin"}
+SONG_DRUMS = {"w21m": (0x02, 0x0B), "w22m": (0x02, 0x03, 0x07, 0x0B, 0x0C), "w23m": (0x02, 0x07, 0x0B, 0x0C, 0x1C)}
+BAR_ROWS = {"w21m": 8, "w22m": 8, "w23m": 8}                # rows a subroutine covers (default a bar, 16): half bars save 900 bytes there
 # 1-6's duels load SB5's boss music (id $0F = set $35 + song $0E, kept for 1-7) and play it after the intro:
 # their type 01 scripts' FF A0 0F (load, while the stage loads) and 42 0F 00 (play, ~500 frames in; another id
 # than the one loaded would upload it then: ~90 frames frozen) name id 6 instead (ZONE1's, which sb1m_song
@@ -71,10 +72,10 @@ SLOW_RATE = {}
 # the song does not play then; no "start" (it plays before the music)
 GOOD_RING = {"w2": 0x00}
 VOICE_INST_CROWD = 30   # 1-6 (the crowd owns instrument 29 / entry $3E): instrument nothing of its set defines
-SONG_UNITS = {"w5": (12,), "w5m": (12,), "w3m": (16,), "w6m": (12,), "w21m": (12,), "w22m": (12,)}
+SONG_UNITS = {"w5": (12,), "w5m": (12,), "w3m": (16,), "w6m": (12,), "w21m": (12,), "w22m": (12,), "w23m": (12,)}
 MUSIC_SCRIPTS = {0x68: (0xC71D71, 0xC71D80), 0x67: (0xC71B93, 0xC71BA2), 0x69: (0xC71F1D, 0xC71F2C), 0x6B: (0xC7215A, 0xC72169)}
 # 2-1's and 2-2's scripts: load (FF A0 07) and play (42 07 00) music id 7, ZONE2's -> id 6, as World 1's
-ZONE2_SCRIPTS = {0x1C: (0xC62637, 0xC62645), 0x23: (0xC62C24, 0xC62C2C)}
+ZONE2_SCRIPTS = {0x1C: (0xC62637, 0xC62645), 0x23: (0xC62C24, 0xC62C2C), 0x24: (0xC62D0B, 0xC62D19)}
 SB5_SET, SB5_SONG = 0x2C, 0x05       # SB5's ZONE1 song: its sequence (set), its samples (song)
 # SB5 directory entries the jingles name but never play: only the start jingle's percussion records (no key-on
 # of it in Mesen, the jingle keeps its percussion off) -> a silent block (2187 bytes saved)
@@ -594,9 +595,12 @@ def build(image, path, rom, sb1_dir, unit_choices=(24, 16, 12), cheer_dir=None, 
     if jlo < table_end or jhi > SEQ_END:
         raise BuildError(f"SB1 music: SB5's jingles at ${jlo:04X}-${jhi:04X} leave no room for the table")
     free_dirs = [d for d in range(0x12) if d not in jdirs]
-    if len(srcns) > len(free_dirs):
+    # entries with the same sample (2-3's 0E: 00 with another ADSR) share its directory entry and tuning
+    root = {s: next(r for r in srcns if smp[r] == smp[s]) for s in srcns}
+    if len(set(root.values())) > len(free_dirs):
         raise BuildError("SB1 music: too many samples")
-    dir_of = {s: free_dirs[k] for k, s in enumerate(srcns)}
+    dir_of = {s: free_dirs[k] for k, s in enumerate(sorted(set(root.values())))}
+    dir_of = {s: dir_of[root[s]] for s in srcns}
     dirs, tunings = bytearray(0x48), bytearray(0x48)
     # the crowd around the cornered sound's part B (1-6), then SB1's samples from $8000 up to it (those that
     # do not fit there above B, from crowd.HIGH_LO)
@@ -611,6 +615,8 @@ def build(image, path, rom, sb1_dir, unit_choices=(24, 16, 12), cheer_dir=None, 
     lo, hi, n_smp = SAMPLE_BASE, high_lo, 0
     for s in srcns:
         data, loop_off = smp[s]
+        if root[s] != s:
+            continue
         if lo + len(data) <= low_top:
             a, lo = lo, lo + len(data)
         elif hi + len(data) <= ECHO_BASE:
@@ -651,7 +657,7 @@ def build(image, path, rom, sb1_dir, unit_choices=(24, 16, 12), cheer_dir=None, 
     # tuning: multiplier per sample, note per pitch
     tune, worst = {}, 0.0
     for s in srcns:
-        ps = sorted({n["pitch"] for n in notes if n["srcn"] == s})
+        ps = sorted({n["pitch"] for n in notes if root[n["srcn"]] == root[s]})
         semis = [12 * math.log2(p / BASE_PITCH) for p in ps]
         c = math.atan2(sum(math.sin(2 * math.pi * x) for x in semis), sum(math.cos(2 * math.pi * x) for x in semis))
         c /= 2 * math.pi
@@ -912,7 +918,8 @@ def apply(rb, sound_dir, b_lo, portal_table=None, voice_table=None, corner_table
             blocks, info = build(image, os.path.join(sound_dir, f"sb1_{name}_song.txt"), rb.d, sb1_dir,
                                  SONG_UNITS.get(name, (24, 16, 12)),
                                  sound_dir if name in crowd.SONGS else None, None if name in NO_PART_B else b_lo,
-                                 portal=portal_songs.get(name), voice_dir=sound_dir if name in voice_songs else None,
+                                 portal=portal_songs.get(name),
+                                 voice_dir=sound_dir if name in voice_songs else None,
                                  voice_steps=voice_sfx.START_STEPS.get(stage, 0), slow=SLOW_RATE.get(name, ()),
                                  good_ring=GOOD_RING.get(name), drums=SONG_DRUMS.get(name, DRUMS),
                                  bar_rows=BAR_ROWS.get(name, ROWS_PER_BAR))

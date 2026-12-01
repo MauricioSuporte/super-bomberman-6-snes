@@ -15,7 +15,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from sb6.rombuild import RomBuild, BuildError  # noqa: E402
-from sb6.features import bomberman_sprites, bombers, bombs, boot_logo, coop, eggs, explosions, game_sfx, hud, items, louie_abilities, louies, menu_bg, options, start_shield, pause, picker, portal, magnet, sb1_enemies, sb1_music, sb1_stages, stage_items, title, title_music, voice_sfx, world1, world2, world_map  # noqa: E402
+from sb6.features import bomberman_sprites, bombers, bombs, boot_logo, coop, eggs, explosions, game_sfx, hud, items, louie_abilities, louies, menu_bg, options, start_shield, pause, picker, portal, magnet, poyo, sb1_enemies, sb1_music, sb1_stages, stage_items, title, title_music, voice_sfx, world1, world2, world_map  # noqa: E402
 from sb6 import bomber as sprite_bomber  # noqa: E402
 from sb6.objsheets import ObjSheets  # noqa: E402
 
@@ -140,7 +140,8 @@ def main():
     bo = bombs.apply(rb, base_rom, sheets, preview=os.path.join(args.out, "bombs_preview.png"))
     print(f"bombs: {bo['pictures']} SB6 bomb pictures ({bo['lz']} bytes LZ at ${bo['at']:06X}), SB6 blues in "
           f"palette $58, mean error {bo['error']:.1f} (Lab; build/bombs_preview.png)")
-    louie = louies.apply(rb, base_rom, sheets)
+    mounts = poyo.build(sheets)      # SB6 Unity's Tank and Mole mounts
+    louie = louies.apply(rb, base_rom, sheets, mounts)
     print(f"louies: palette halves, {louies.LAST - louies.FIRST + 1} sheets recolored for the low half")
 
     # bomber_sb6.png + BombermanPallete.png (SB6 art, own palettes) wins over bomber.png (SB5 colors)
@@ -151,7 +152,8 @@ def main():
     # Normal menu / character selection background in blue (palettes returned by the bombers' palette hook)
     mbg = menu_bg.apply(rb)
     print(f"menu background: blue checker ${mbg['checker'][0]:04X} / ${mbg['checker'][1]:04X}")
-    en_defs, en_info = sb1_enemies.apply(rb)     # World 1's SB1 enemies (their tables go through the bombers' hooks)
+    po = poyo.code(rb, mounts, louie, gsfx["syms"]["gs_poyo"])            # the mounts' code: the Poyo enemies call it
+    en_defs, en_info = sb1_enemies.apply(rb, po, mounts)     # World 1's SB1 enemies (their tables go through the bombers' hooks)
     en_defs.update(egg_defs)                     # the egg's frames: the same hooks
     portal_defs, portal_w1, pinfo = portal.apply(rb)   # World 1's exit portal (SB1's): its type 6 tables too
     en_defs.update(portal_defs)
@@ -235,6 +237,7 @@ def main():
     la = louie_abilities.apply(rb)   # after world1 / sb1_enemies: chains their main-loop JSLs
     print("louie abilities: Red stuns enemies, Yellow kicks bomb trains, Black Louie hatches and dashes, "
           f"Green / Black afterimages; code ${la['la_red'] & 0xFFFFFF:06X}-${la['end_c4']:06X}")
+    poyo.hook(rb, po)
     sh = start_shield.apply(rb)
     print(f"start shield: {sh['frames']} frames (a bomb's fuse)")
     world1.text(rb, base_rom, args.out)

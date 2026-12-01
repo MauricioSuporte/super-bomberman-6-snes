@@ -22,6 +22,7 @@ Facts measured in Mesen for these checks (SB5's ids unless said; docs/ROM_MAP.md
     0), ZONE2 = SB2's (DIR $58, SFX $51 = port 0: sample 8 on voice 0); $1036 = zone - 1
 """
 import os
+import struct
 
 from . import engine
 from .engine import Fixture, Scenario
@@ -51,7 +52,7 @@ FX_D = Fixture("w1_0D_D", picks=((8, 0), (7, 1), (8, 6), (0, 2)))
 CHAR_FX = (FX_A, FX_B, FX_C, FX_D)
 QUAD = ((3, 3), (11, 3), (3, 9), (11, 9))          # each seat's own 5 x 5 arena in 1-1 (no shared flames)
 STAGES = {0x0D: "1-1", 0x11: "1-2", 0x18: "1-3", 0x10: "1-4", 0x17: "1-5", 0x67: "1-6", 0x68: "1-7",
-          0x1C: "2-1", 0x23: "2-2", 0x1E: "2-3", 0x24: "2-4", 0x25: "2-5", 0x26: "2-6", 0x27: "2-7"}
+          0x1C: "2-1", 0x23: "2-2", 0x24: "2-3", 0x1E: "2-4", 0x25: "2-5", 0x26: "2-6", 0x27: "2-7"}
 WORLD2 = tuple(s for s, n in STAGES.items() if n.startswith("2-"))   # (features/world2.py CHAIN)
 
 
@@ -1782,7 +1783,7 @@ PORTAL_SFX_CMD = 0x62                    # features/portal_sfx.py CMD (SB1's bel
                                          # instead of SB5's $57 when the portal asks for group 2 $33)
 PORTAL_TYPE = 6
 PORTAL_NEXT = {0x0D: 0x11, 0x11: 0x18, 0x18: 0x10, 0x10: 0x17, 0x17: 0x67,
-               0x1C: 0x23, 0x23: 0x1E, 0x1E: 0x24, 0x24: 0x25, 0x25: 0x26, 0x26: 0x27, 0x27: 0x2B}
+               0x1C: 0x23, 0x23: 0x24, 0x24: 0x1E, 0x1E: 0x25, 0x25: 0x26, 0x26: 0x27, 0x27: 0x2B}
 PORTAL_FROM, PORTAL_TO = 120, 340        # the cell's soft block goes at PORTAL_FROM; per-frame reads until PORTAL_TO
 
 
@@ -1794,7 +1795,9 @@ def portal_scenarios(stage):
     c = PORTAL_CELL
     PORTAL_TO = HATCH_TO if stage == HATCH_STAGE else globals()["PORTAL_TO"]
     st = [[1, "cell", c, 0x30], [1, "poke", 0x145A + c, 0], [1, "poke", 0x1152 + c, 0],
-          [100 if stage == HATCH_STAGE else 5, "burn", 30]]     # (2-2: once its "start" voice is over)
+          [100 if stage == HATCH_STAGE else 42 if stage == GATE3_STAGE else 5, "burn", 30]]     # (2-2, 2-3: once its "start" voice is over)
+    if stage == GATE3_STAGE:             # 2-3: the Poyos thrown out of the first hit burn too
+        st += [[k, "burn", 30] for k in (82, 117)]
     if stage == 0x17 or stage in WORLD2: # 1-5's knights, World 2's statues...: 2 HP and frames of grace -> one burn, 1 HP
         st += [[1, "poke", 0x1662 + x, 1] for x in range(5, 24)]
     st += [
@@ -1812,8 +1815,9 @@ def portal_scenarios(stage):
 
 
 GATE_STAGE, GATE_CELL = 0x1C, 0x17
+GATE3_STAGE = 0x24
 HATCH_STAGE, HATCH_TO = 0x23, 520
-GATE_STAGES = (GATE_STAGE, HATCH_STAGE)
+GATE_STAGES = (GATE_STAGE, HATCH_STAGE, GATE3_STAGE)
 
 
 def _slide_sound(res, name, l, start):
@@ -1842,44 +1846,53 @@ def _slide_sound(res, name, l, start):
            f"key-on {kon[:4]}, off {off[:3]}, pitches {min(pit or [0]):X}-{max(pit or [0]):X}")
 
 
-def gate_eval(logs, boot, tag):
-    """2-1's exit: the gate at (6, 0)-(8, 1) opens as SB6 Unity's EndStageGate (closed -> half open with its sound -> open
+def _gate_eval(logs, stage):
+    """2-1's (and 2-3's, one step more) exit: the gate at (6, 0)-(8, 1) opens as SB6 Unity's EndStageGate (closed -> half open with its sound -> open
     0.18 s later), its bottom middle cell becomes floor, the portal object waits there, never drawn."""
+    name, pics = STAGES[stage], 4 if stage == GATE3_STAGE else 3
     from sb6.features import portal_sfx as PS, voice_sfx as V, world2 as W
     res = Result()
     l = logs.get("portal")
     if not l:
-        res.ok("2-1 gate: scenario ran", False, "no log")
+        res.ok(f"{name} gate: scenario ran", False, "no log")
         return res
     ids = [(k, a + b) for (k, a), (_, b) in zip(l.values["g0"], l.values["g1"])]
     runs = [x for i, x in enumerate(ids) if not i or x[1] != ids[i - 1][1]]
-    res.ok("2-1 gate: closed, half open, open (three different pictures)", len({x[1] for x in runs}) == 3 and len(runs) == 3,
+    res.ok(f"{name} gate: closed, half open, open ({pics} different pictures)", len({x[1] for x in runs}) == pics and len(runs) == pics,
            str([(k, v.hex()) for k, v in runs]))
-    if len(runs) != 3:
+    if len(runs) != pics:
         return res
-    mid, op = runs[1][0], runs[2][0]
-    res.ok(f"2-1 gate: open {W.GATE_MID} frames (up to 2 more) after half open", W.GATE_MID <= op - mid <= W.GATE_MID + 2, f"{mid}, {op}")
+    mid, op = runs[1][0], runs[-1][0]
+    res.ok(f"{name} gate: a picture every {W.GATE_MID} frames (up to 2 more)", all(W.GATE_MID <= b[0] - a[0] <= W.GATE_MID + 2 for a, b in zip(runs[1:], runs[2:])), f"{mid}, {op}")
     acts = [k for k, g, i in l.reqs if (g, i) == (2, 0x33)]
-    res.ok("2-1 gate: 1 s after the clear request its unlocking sound, 1 s later its opening sound with the half open picture",
+    res.ok(f"{name} gate: 1 s after the clear request its unlocking sound, 1 s later its opening sound with the half open picture",
            len(acts) == 3 and W.GATE_WAIT - 1 <= acts[1] - acts[0] <= W.GATE_WAIT + 6
            and W.HATCH_STEP - 1 <= acts[2] - acts[1] <= W.HATCH_STEP + 6 and acts[2] == mid, str(acts))
     col = dict(l.values["gcol"])
-    res.ok("2-1 gate: a wall until it is open, then floor", all((v == b"\x80") == (k < op) and (v == b"\x00") == (k >= op) for k, v in col.items()),
+    res.ok(f"{name} gate: a wall until it is open, then floor", all((v == b"\x80") == (k < op) and (v == b"\x00") == (k >= op) for k, v in col.items()),
            f"open {op}, floor from {min([k for k, v in col.items() if v == bytes(1)] or [0])}")
     objs = {k: [i for i, v in enumerate(t) if v == PORTAL_TYPE] for k, t in l.values["gt"]}
     first = min([k for k, o in objs.items() if o] or [0])
-    res.ok("2-1 gate: one portal object, once it is open", op <= first <= op + 10 and all(len(o) == 1 for k, o in objs.items() if k >= first),
+    res.ok(f"{name} gate: one portal object, once it is open", op <= first <= op + 10 and all(len(o) == 1 for k, o in objs.items() if k >= first),
            f"from {first}")
     seen = {m[objs[k][0]] for k, m in l.values["gm"] if objs.get(k)}
-    res.ok("2-1 gate: the portal is never drawn (mapping 4 = off the screen)", seen <= {0, 4}, str(seen))
+    res.ok(f"{name} gate: the portal is never drawn (mapping 4 = off the screen)", seen <= {0, 4}, str(seen))
     cmds = [k for k, c in l.cmds if c == V.CMD_GOOD and k >= acts[1]]
-    res.ok("2-1 gate: the unlocking sound's SFX at most 8 frames after it is asked for", bool(cmds) and cmds[0] - acts[1] <= 8, f"{acts}, {cmds[:2]}")
+    res.ok(f"{name} gate: the unlocking sound's SFX at most 8 frames after it is asked for", bool(cmds) and cmds[0] - acts[1] <= 8, f"{acts}, {cmds[:2]}")
     slide = [k for k, c in l.cmds if c == PS.CMD]
-    res.ok("2-1 gate: the opening sound (2-2's hatch) once, with the half open picture", len(slide) == 1 and 0 <= slide[0] - mid <= 2, f"{mid}, {slide}")
-    _slide_sound(res, "2-1 gate: its opening sound", l, slide[0] if slide else 0)
-    res.ok("2-1 gate: the door is cell (7, 1), no portal in the middle of the field", l.value("door") == bytes([7, 1]), l.value("door").hex())
-    res.ok(f"2-1 gate: entering it leads to ${PORTAL_NEXT[GATE_STAGE]:02X}", any(m == PORTAL_NEXT[GATE_STAGE] for _, m in l.modes), f"modes {l.modes}")
+    res.ok(f"{name} gate: the opening sound (2-2's hatch) once, with the half open picture", len(slide) == 1 and 0 <= slide[0] - mid <= 2, f"{mid}, {slide}")
+    _slide_sound(res, f"{name} gate: its opening sound", l, slide[0] if slide else 0)
+    res.ok(f"{name} gate: the door is cell (7, 1), no portal in the middle of the field", l.value("door") == bytes([7, 1]), l.value("door").hex())
+    res.ok(f"{name} gate: entering it leads to ${PORTAL_NEXT[stage]:02X}", any(m == PORTAL_NEXT[stage] for _, m in l.modes), f"modes {l.modes}")
     return res
+
+
+def gate_eval(logs, boot, tag):
+    return _gate_eval(logs, GATE_STAGE)
+
+
+def gate3_eval(logs, boot, tag):
+    return _gate_eval(logs, GATE3_STAGE)
 
 
 def hatch_eval(logs, boot, tag):
@@ -1974,7 +1987,7 @@ def clock_carry_eval(logs, boot, tag):
 # The start shield ($15A2 bit 2, $170A / $1722 counted from the first frame the seats move; features/start_shield.py)
 # lasts a bomb's fuse ($0E40 of P1's first bomb): no seat can stand in its first bomb's blast.
 SHIELD_FX = Fixture("s0D_4p_r5", stage=0x0D, ready=5)
-SHIELD_LEN, SHIELD_BOMB = 700, 300
+SHIELD_LEN, SHIELD_BOMB = 700, 310
 
 
 def shield_scenarios():
@@ -2235,13 +2248,14 @@ def gur_scenarios():
             st += [[k, "read", "gx", 0x182A, 24], [k, "read", "gy", 0x1872, 24], [k, "read", "gs", 0x15A2, 24]]
         return st
     return [Scenario("g_roll", 1500, steps=watch(1500) + [[2, "read", "walls", 0x1052, 208]]),
-            Scenario("g_burn", 400, steps=watch(400) + [[10, "burn", 8]])]
+            Scenario("g_burn", 400, steps=watch(400) + [[40, "burn", 8]])]
 
 
 # SB5's furnace flame (type $0C): its ranged attack (state $C3:1332, $1EDD = its frames, hits in 52-76 the seat in front
 # of it, under 56 px) reaches seats 16 px away and more. A seat 2 cells away on each of its four open ways, the attack forced
 # ($1ECA = $FF), every other enemy in the corner (1, 1); the one it faces ($1632) must die, whoever it is.
 FLAME_AT = (7, 5)
+FLAME_WAIT = 60                          # (the stage starts ~20 frames after the savestate)
 FLAME_WAYS = {1: (9, 5), 2: (7, 7), 3: (5, 5), 4: (7, 3)}
 
 
@@ -2255,11 +2269,12 @@ def flame_scenarios(seed=(0, 1, 2, 3)):
         for s, (d, (tx, ty)) in enumerate(FLAME_WAYS.items()):
             st += [[k, "place", (s + v) % 4, *((9, 9) if k == 10 and d == 4 else (tx, ty))] for k in (10, 20, 30)]
         st += [[k, "poke", 0x170A + s, 0] for s in range(4) for k in (1, 10, 20, 30, 60)]
-        st += [[k, "flame", FLAME_AT[0], FLAME_AT[1]] for k in (15,)]
+        st += [[k, "flame", FLAME_AT[0], FLAME_AT[1]] for k in range(15, 120, 8)]
         for k in range(15, 200):
             st += [[k, "read", "dir", 0x1632, 24], [k, "read", "st", 0x1D4E, 24], [k, "read", "n", 0x1EDD, 24],
                    [k, "read", "dead", 0x15A2, 4], [k, "read", "px", 0x182A, 24], [k, "read", "py", 0x1872, 24]]
-        sc.append(Scenario(f"fl_{v}", 200, steps=st, invincible=False))
+        st = [[s[0] + FLAME_WAIT, *s[1:]] if s[1:3] != ["read", "types"] else s for s in st]
+        sc.append(Scenario(f"fl_{v}", 200 + FLAME_WAIT, steps=st, invincible=False))
     return sc
 
 
@@ -2319,6 +2334,372 @@ def gur_eval(logs, boot, tag):
     l = logs.get("g_burn")
     res.ok("2-2 Gurorin: one flame kills it", bool(l) and l.values["gs"][-1][1][a] & 0x80 != 0, "")
     return res
+
+
+# 2-3's PoyoTank / PoyoMole (asm/sb1_enemies.asm sb6_poyo) and their mounts (asm/poyo.asm): characters 8 Tank, 7 Mole.
+PO_STAGE, PO_KINDS = 0x24, (8, 7, 8, 7)
+PO_FX = Fixture("s24_poyo", stage=PO_STAGE, mounts=PO_KINDS, ready=300)
+PO_JUMP = 6                              # !PJUMP of asm/sb1_enemies.asm
+PO_TCD = 0x1E760                         # $7F:E760 (reads count from $7E): 4 seats' tank cooldown
+
+
+PO_FAR = {"p_far_mid": ((7, 5), (9, 7), (5, 7), (7, 9)), "p_far_row": ((1, 5), (4, 5), (8, 5), (11, 5)), "p_far_corner": ((1, 1), (13, 1), (1, 11), (13, 11))}
+
+
+def poyo_scenarios():
+    """Every enemy burnt at 200 (Poyos out, mounts left), and again from 500."""
+    st = [[1, "poke", 0x1662 + x, 2] for x in range(5, 24)] + [[2, "read", "types", 0x16C2, 24], [200, "burn", 20]]
+    for k in range(5, 800, 5):
+        st += [[k, "read", "typ", 0x16C2, 24], [k, "read", "cell", 0x16AA, 24], [k, "read", "obj", 0x17FA, 24],
+               [k, "read", "dead", 0x15A2, 24], [k, "read", "ride", 0x1782, 4]]
+    st += [[k, "burn", 30] for k in (500, 540, 580)]
+    return [Scenario("p_throw", 800, steps=st)]
+
+
+def po_far_scenarios():
+    out = []
+    for n, seats in PO_FAR.items():                  # where the Poyos land: far from every player
+        st = [[1, "poke", 0x1662 + x, 2] for x in range(5, 24)] + [[2, "read", "types", 0x16C2, 24], [200, "burn", 20]]
+        st += [[k, "cell", cell(x, y), 0] for k in (205, 225) for x, y in seats]
+        st += [[k, "cell", cell(x, y), 0] for k in (150, 190) for x, y in seats]
+        st += [[k, "place", s, x, y] for k in (160, 190, 198) for s, (x, y) in enumerate(seats)]
+        for k in range(198, 290):
+            st += [[k, "read", "cell", 0x16AA, 24], [k, "read", "spd", 0x1F770, 24], [k, "read", "seat", 0x16AA, 4]]
+        out.append(Scenario(n, 300, steps=st))
+    return out
+
+
+def poyo_ride_scenarios():
+    """P1 (Tank) fires left along row 5 twice (the second in its 10 s); P2 (Mole) digs."""
+    st = [[1, "poke", 0x1662 + x, 9] for x in range(5, 24)]
+    st += [[k, "cell", cell(x, 5), 0] for k in (2, 8, 20) for x in range(1, 14)]
+    st += [[4, "place", 0, 11, 5], [10, "pad", 0, "left", 4], [20, "pad", 0, "y", 4], [60, "pad", 0, "y", 4], [20, "pad", 1, "y", 4]]
+    for k in range(2, 400, 2):
+        st += [[k, "read", "bcell", 0x0E7C, 20], [k, "read", "st", 0x0E90, 20], [k, "read", "shot", 0x1E700, 20], [k, "read", "own", 0x0E68, 20],
+               [k, "read", "cd", PO_TCD, 8], [k, "read", "cell", 0x16AA, 24], [k, "read", "ride", 0x1782, 4],
+               [k, "read", "fire", 0x1052, 208], [k, "read", "typ", 0x16C2, 24]]
+    st += [[15, "read", "from", 0x16AA, 4]]
+    return [Scenario("p_ride", 400, steps=st)]
+
+
+def po_far_eval(logs, boot, tag):
+    res = Result()
+    for n in PO_FAR:
+        l = logs.get(n)
+        if not res.ok(f"2-3 {n}: ran", bool(l), ""):
+            continue
+        got = []
+        for i in range(5, 24):
+            if l.value("types")[i] not in (0x3B, 0x37):
+                continue
+            fr = [k for k, v in l.values["spd"] if v[i] == PO_JUMP]     # (in the air)
+            if fr:
+                c = dict(l.values["cell"])[fr[-1] + 8][i]         # (16 frames or more a cell)
+                d = min(abs((c & 15) - (s & 15)) + abs((c >> 4) - (s >> 4)) for s in dict(l.values["seat"])[fr[0]])
+                got.append((i, f"{c:02X}", d))
+        res.ok(f"2-3 {n}: the thrown Poyos land 5 cells or more from every player", len(got) == 4 and all(d >= 5 for _, _, d in got), str(got))
+    return res
+
+
+def poyo_eval(logs, boot, tag):
+    res = Result()
+    l = logs.get("p_throw")
+    if not res.ok("2-3 Poyos: scenario ran", bool(l), ""):
+        return res
+    ty = l.value("types")
+    acts = [i for i in range(5, 24) if ty[i] in (0x3B, 0x37)]
+    res.ok("2-3 Poyos: two tanks, two moles", sorted(ty[i] for i in acts) == [0x37, 0x37, 0x3B, 0x3B], str(acts))
+    rows = [(k, t, c, o, d) for (k, t), (_, c), (_, o), (_, d) in zip(l.values["typ"], l.values["cell"], l.values["obj"], l.values["dead"])]
+    at = dict((r[0], r) for r in rows)
+    _, t, c, o, d = at[495]
+    res.ok("2-3 Poyos: the first hit kills none", all(o[i] != 0xFF and not d[i] & 0x80 for i in acts), "")
+    drops = sorted(t[i] for i in range(20, 24) if o[i] != 0xFF)
+    same = len(acts) - len({dict((r[0], r[2]) for r in rows)[200][i] for i in acts})     # (one cell, one mount: the other waits)
+    res.ok("2-3 Poyos: their four mounts stay on the map (as many as pages / colors allow)", drops == [7, 7, 8, 8] if not same else len(drops) == 4 - same, str(drops))
+    _, t, c, o, d = at[795]
+    res.ok("2-3 Poyos: the second hit kills them all", all(o[i] == 0xFF or d[i] & 0x80 for i in acts), str([(o[i], d[i]) for i in acts]))
+    return res
+
+
+def poyo_ride_eval(logs, boot, tag):
+    res = Result()
+    l = logs.get("p_ride")
+    if not res.ok("2-3 mounts: scenario ran", bool(l), ""):
+        return res
+    shots = [(k, [c[i] for i in range(20) if s[i] and z[i] and w[i] == 0]) for (k, s), (_, c), (_, z), (_, w) in
+             zip(l.values["shot"], l.values["bcell"], l.values["st"], l.values["own"])]
+    cells = [x[0] for k, x in shots if x and x[0] >> 4 == 5]
+    res.ok("2-3 mounts: the Tank's shot rolls left along its row", len(set(cells)) >= 3 and cells == sorted(cells, reverse=True),
+           str(_runs(cells)))
+    first = max([k for k, x in shots if x] or [0])
+    res.ok("2-3 mounts: one shot only in its 10 s, gone (exploded) within 3 s", 20 < first < 200, f"last seen {first}")
+    cd = [b[0] for _, b in l.values["cd"]]
+    res.ok("2-3 mounts: 600 frames between two shots", max(cd) in (149, 150) and cd[-1] < 70, f"{max(cd)}, {cd[-1]}")
+    a0, a1 = l.value("from")[1], l.values["cell"][-1][1][1]
+    dist = abs((a0 & 15) - (a1 & 15)) + abs((a0 >> 4) - (a1 >> 4))
+    res.ok("2-3 mounts: the Mole comes out more than 3 cells away, its rider still on it", dist > 3 and l.values["ride"][-1][1][1] & 0x80,
+           f"{a0:02X} -> {a1:02X}, {l.values['ride'][-1][1].hex()}")
+    return res
+
+
+# Seats arriving with two different Louies (P3 Red, P4 Green, P1 and P2 on foot), and every mix with 2-3's mounts: each
+# mount keeps its own colors (Tank / Mole in the spare palette), on the map and once taken.
+PO_LOUIE_FX = Fixture("s24_poyo_louies", stage=PO_STAGE, mounts=(-1, -1, 0, 1))
+PO_MIX_FX = [Fixture(f"s24_poyo_mix{i}", stage=PO_STAGE, mounts=m) for i, m in
+             enumerate([(8, 7, 0, 1), (0, 1, 7, 8), (3, 8, 5, 8), (7, 6, 7, 2)])]
+PO_NEXT_FX = [Fixture("s1E_poyo_mix", stage=0x1E, mounts=(0, 1, 8, 7))]     # 2-4: no spare palette there
+PO_PEND, PO_PKIND, PO_PANY = 0x1E72C, 0x1E744, 0x1E75E     # $7F:E72C.. (reads / pokes count from $7E)
+PO_SPRING = cell(4, 5)
+PO_SFX = {"drill": 0x65, "hurt": 0x66, "shot": 0x5D}
+PO_ACTOR = 20                            # an enemy's slot no enemy of the stage uses: !PEND of it
+
+
+def _po_reads(k):
+    return [[k, "read", n, a, c] for n, a, c in (("typ", 0x16C2, 24), ("obj", 0x17FA, 24), ("slot", 0x06DF, 0x60), ("ride", 0x1782, 4),
+                                                 ("pal", 0x2A10, 0x100), ("cell", 0x16AA, 24), ("half", 0x0160, 32),
+                                                 ("anim", 0x079F, 0x60))]
+
+
+def po_calm():
+    """2-3's enemies cannot die and neither shoot nor dig (!WSEEN of asm/sb1_enemies.asm, $7F:F788: 4 frames a step)."""
+    return [[1, "poke", 0x1662 + x, 9] for x in range(5, 24)] + [[k, "poke", 0x1F788 + x, 0xFF] for k in range(160, 600, 20) for x in range(5, 24)]
+
+
+def po_louie_scenarios():
+    """A Tank left on (3, 5) and a Mole on (9, 9) (asm/poyo.asm !PEND), P1 / P2 walk onto them."""
+    st = po_calm()
+    st += [[k, "cell", cell(x, y), 0] for k in (205, 225) for x, y in ((1, 5), (2, 5), (3, 5), (9, 9), (10, 9), (11, 9))]
+    for i, (c, kind) in enumerate(((cell(3, 5), 8), (cell(9, 9), 7))):
+        st += [[208, "poke", PO_PEND + PO_ACTOR + i, c], [208, "poke", PO_PKIND + PO_ACTOR + i, kind]]
+    st += [[208, "poke", PO_PANY, 1], [226, "place", 0, 1, 5], [226, "place", 1, 11, 9]]
+    st += [[240, "pad", 0, "right", 32], [240, "pad", 1, "left", 32], [238, "shot", "drops"], [350, "shot", "taken"]]
+    for k in (239, 350):
+        st += _po_reads(k)
+    return [Scenario("p_louies", 360, steps=st)]
+
+
+def po_mix_scenarios():
+    return [Scenario("p_mix", 235, steps=_po_reads(230) + [[230, "shot", "mix"]])]
+
+
+def po_ride_anim_scenarios():
+    """Riders' poses each way (P1 Tank, P2 Mole), then a dig, and every mount lost (the riders hit)."""
+    st = po_calm()
+    for i, d in enumerate(("right", "down", "left", "up")):
+        st += [[260 + 30 * i, "pad", s, d, 8] for s in (0, 1)]
+        st += [[285 + 30 * i, "read", n, a, c] for n, a, c in (("anim", 0x079F, 0x60), ("obj", 0x17FA, 24), ("dir", 0x1632, 4))]
+    st += [[392, "pad", 1, "y", 4], [520, "burn", 10, 0], [600, "read", "ride2", 0x1782, 4]]
+    return [Scenario("p_poses", 610, steps=st, invincible=False)]
+
+
+def po_look_scenarios():
+    """P1's Tank shoots (red while it cools down, green again after), P2's Mole digs, then both mounts are lost."""
+    st = po_calm()
+    st += [[205, "cell", cell(x, y), 0] for x, y in ((2, 1), (3, 1), (4, 1), (5, 1), (12, 1), (13, 2), (13, 3))]
+    st += [[300, "pad", 0, "right", 4], [320, "pad", 0, "y", 4], [320, "pad", 1, "y", 4], [400, "poke", PO_TCD, 2],
+           [450, "burn", 10, 0], [490, "read", "ride", 0x1782, 4]]
+    for k in range(310, 560, 2):
+        st += [[k, "read", n, a, c] for n, a, c in (("obj", 0x17FA, 24), ("anim", 0x079F, 0x60), ("type", 0x04FF, 0x60),
+                                                    ("base", 0x1692, 24), ("pal", 0x06DF, 0x60), ("map", 0x2EEA, 0xC0))]
+    return [Scenario("p_look", 565, steps=st, invincible=False)]
+
+
+def po_look_eval(logs, boot, tag):
+    res = Result()
+    l = logs.get("p_look")
+    if not res.ok("2-3 mounts' looks: scenario ran", bool(l), ""):
+        return res
+    rows = [(k, *[l.values[n][i][1] for n in ("obj", "anim", "type", "base", "pal", "map")]) for i, (k, _) in enumerate(l.values["obj"])]
+    first = rows[0]
+    tank, mole, p2 = first[1][19], first[1][20], first[1][1]
+    cool = [(k, a[tank] - b[19], p[tank]) for k, o, a, t, b, p, m in rows if 340 <= k <= 396]
+    res.ok("2-3 Tank cooling down: its red walk, in palette 0", all(5 <= a <= 8 and p == 0 for _, a, p in cool), str(cool[:1] + cool[-1:]))
+    after = [(k, a[tank] - b[19], p[tank]) for k, o, a, t, b, p, m in rows if 425 <= k < 448]
+    res.ok("2-3 Tank ready again: green", bool(after) and all(0 <= a <= 3 and 3 <= p <= 7 for _, a, p in after), str(after[:1] + after[-1:]))
+    res.ok("2-3 Tank: red tiles and palette 0 never one without the other",
+           all((5 <= a[tank] - b[19] <= 8) == (p[tank] == 0) for k, o, a, t, b, p, m in rows if k < 448), "")
+    seq = _runs0([a[mole] - b[20] for k, o, a, t, b, p, m in rows if 324 <= k < 510])
+    res.ok("2-3 Mole: drills, sinks, dust, rises, walks", seq == [5, 6, 7, 8, 0], str(seq))
+    rom = open(engine.ROM, "rb").read()
+
+    def hidden(m):
+        at = m[p2] | m[p2 + 1] << 8 | m[p2 + 0x60] << 16
+        return rom[(at & 0x3FFFFF):][:3] == bytes([1, 0, 0x40])
+    hid = [k for k, o, a, t, b, p, m in rows if k < 560 and hidden(m)]
+    res.ok("2-3 Mole: its rider is hidden from the sink to the end", bool(hid) and abs(hid[0] - 382) <= 8 and abs(hid[-1] - 500) <= 10 and
+           len(hid) == (hid[-1] - hid[0]) // 2 + 1, f"{hid[:1]}-{hid[-1:]}")
+    for n, s in (("Tank", 19),):
+        puff = [k for k, o, a, t, b, p, m in rows if k >= 450 and t[tank] == 0 and a[tank] == 6 and p[tank] == 0]
+        res.ok(f"2-3 {n} lost: the enemies' death puff", len(puff) >= 15, str(puff[:1] + puff[-1:]))
+    res.ok("2-3 Tank lost: its rider is on foot", not l.value("ride")[0] & 0x80, l.value("ride").hex())
+    return res
+
+
+# The mounts' sounds on every stage (they are carried there): the three commands sent, their ARAM as built.
+PO_SFX_FX = [Fixture(f"s{st:02X}_poyo", stage=st, mounts=PO_KINDS, ready=300) for st in STAGES if st != PO_STAGE]
+
+
+def po_sfx_scenarios(w=0):
+    # (1-7's boss comes first: w frames more)
+    st = [[1, "poke", 0x1662 + x, 9] for x in range(5, 24)]
+    st += [[k, "cell", cell(x, 1), 0] for k in (205, 310) for x in range(2, 6)]
+    st += [[315 + w, "place", 0, 1, 1], [318 + w, "pad", 0, "right", 4], [330 + w, "pad", 0, "y", 4], [330 + w, "pad", 1, "y", 4],
+           [520 + w, "burn", 10, 0], [570 + w, "dsplog"]]
+    return [Scenario("p_sfx", 580 + w, steps=st, invincible=False)]
+
+
+def po_sfx_eval(stage):
+    def ev(logs, boot, tag):
+        from sb6.features import poyo_sfx
+        res = Result()
+        l = logs.get("p_sfx")
+        if not res.ok(f"mounts' sounds on ${stage:02X}: scenario ran", bool(l), ""):
+            return res
+        for n, k in (("shot", 325), ("drill", 325), ("hurt", 515)):
+            res.ok(f"mounts' sounds on ${stage:02X}: {n}", bool(_cmds(l, PO_SFX[n], k)), str(_cmds(l, PO_SFX[n])))
+        aram = open(os.path.join(engine.OUT, f"{tag}.log_p_sfx_aram.bin"), "rb").read()
+        blocks, entries = poyo_sfx.place(os.path.join(os.path.dirname(engine.ROM), "..", "assets", "sound"))
+        bad = [f"{a:04X}" for a, d in blocks + entries if aram[a:a + len(d)] != d]
+        res.ok(f"mounts' sounds on ${stage:02X}: samples, sequences, tables in ARAM", not bad, " ".join(bad))
+        return res
+    return ev
+
+
+def po_spring_scenarios():
+    """A Mole left on the spring (4, 5): P1 takes it, the spring stays one; then jumps from the four sides come back on
+    the other side of the arena."""
+    st = po_calm()
+    st += [[k, "cell", cell(x, 5), 0] for k in (205, 225) for x in range(1, 4)]
+    st += [[208, "poke", PO_PEND + PO_ACTOR, PO_SPRING], [208, "poke", PO_PKIND + PO_ACTOR, 7], [208, "poke", PO_PANY, 1]]
+    st += [[226, "place", 0, 2, 5]] + [[k, "read", "bit", 0x1152 + PO_SPRING, 1] for k in range(190, 350, 4)]
+    for k in range(190, 560, 2):
+        st += [[k, "read", "cell", 0x16AA, 4], [k, "read", "ride", 0x1782, 4], [k, "read", "h", 0x0680, 0x60]]
+    st += [[3, "read", "obj", 0x17FA, 24], [240, "pad", 0, "right", 34], [370, "place", 0, 2, 5], [376, "pad", 0, "right", 40]]
+    out = [Scenario("p_spring", 560, steps=st)]
+    for d, (x, y) in dict(right=(10, 5), left=(4, 5), down=(7, 8), up=(7, 4)).items():
+        st = po_calm() + [[200, "place", 0, x, y], [201, "pad", 0, d, 160]]
+        st += [[k, "read", "cell", 0x16AA, 4] for k in range(195, 500, 3)]
+        out.append(Scenario(f"p_jump_{d}", 505, steps=st))
+    return out
+
+
+def _po_colors(rom, kind):
+    """The 8 colors of a mount's palette."""
+    from sb6.features import poyo
+    from sb6.romlib import off
+    if kind in (7, 8):
+        return b"".join(struct.pack("<H", w) for w in [poyo.OUTLINE] + [poyo._word(*c) for c in poyo.COLORS[1:]])
+    a = off(0x818000) + 2 * (rom[off(0x80C40B) + kind] - 1)
+    a = off(0x810000 | rom[a] | rom[a + 1] << 8) + 4
+    return bytes(rom[a:a + 16])
+
+
+def _po_mounts(l, i):
+    """[(actor, kind, in its own colors)] of the mounts (actors 19 up) of the i-th _po_reads."""
+    rom = open(engine.ROM, "rb").read()
+    v = {n: l.values[n][i][1] for n in ("typ", "obj", "slot", "pal", "half")}
+    out = []
+    for a in range(19, 24):
+        if v["obj"][a] >= 0x80 or v["typ"][a] > 8:
+            continue
+        kind, slot, half = v["typ"][a], v["slot"][v["obj"][a]], v["half"][a]
+        if slot > 7:
+            out.append((a, kind, False))
+            continue
+        p = v["pal"][32 * slot:32 * slot + 32]
+        got = p[16:32] if half != 2 else p[16:18] + p[2:16]
+        out.append((a, kind, bytes(got) == _po_colors(rom, kind)))
+    return out
+
+
+def po_louie_eval(logs, boot, tag):
+    res = Result()
+    l = logs.get("p_louies")
+    if not res.ok("2-3 with two Louies: scenario ran", bool(l), ""):
+        return res
+    for i, when in enumerate(("mounts on the map", "mounts taken")):
+        m = _po_mounts(l, i)
+        res.ok(f"2-3 with two Louies, {when}: Red, Green, Tank, Mole", sorted(k for _, k, _ in m) == [0, 1, 7, 8], str(m))
+        res.ok(f"2-3 with two Louies, {when}: each in its own colors", bool(m) and all(g for *_, g in m), str(m))
+    ride = l.values["ride"][1][1]
+    res.ok("2-3: P1 and P2 ride the mounts they walked onto", all(r & 0x80 for r in ride), ride.hex())
+    obj, anim = l.values["obj"][1][1], l.values["anim"][1][1]
+    res.ok("2-3: their riders' poses are the mine cart's ($23-$26)", all(0x23 <= anim[obj[s]] <= 0x26 for s in (0, 1)),
+           " ".join(f"{anim[obj[s]]:02X}" for s in (0, 1)))
+    bad = [(k, g, i) for k, g, i in l.reqs if 238 < k < 350 and g == 2 and (i == 0x1F or 0x28 <= i <= 0x30)]
+    res.ok("2-3: no sound when a Tank / a Mole is taken", not bad, str(bad))
+    return res
+
+
+def po_mix_eval(want, same):
+    def ev(logs, boot, tag):
+        res = Result()
+        l = logs.get("p_mix")
+        if not res.ok(f"mounts {want}: scenario ran", bool(l), ""):
+            return res
+        m = _po_mounts(l, 0)
+        res.ok(f"mounts {want}: four mounts", len(m) == 4, str(m))
+        if same:
+            res.ok(f"mounts {want}: nobody's changed", sorted(k for _, k, _ in m) == sorted(want), str(m))
+        res.ok(f"mounts {want}: each in its own colors", bool(m) and all(g for *_, g in m), str(m))
+        return res
+    return ev
+
+
+def po_ride_anim_eval(logs, boot, tag):
+    res = Result()
+    l = logs.get("p_poses")
+    if not res.ok("2-3 riders: scenario ran", bool(l), ""):
+        return res
+    obj = l.values["obj"][0][1]
+    got = [[a[obj[s]] for _, a in l.values["anim"]] for s in (0, 1)]
+    dirs = [[d[s] for _, d in l.values["dir"]] for s in (0, 1)]
+    res.ok("2-3 riders: walk each way", dirs == [[1, 2, 3, 4]] * 2, str(dirs))
+    res.ok("2-3 riders: the mine cart pose of each way", got == [[0x23, 0x24, 0x25, 0x26]] * 2, str(got))
+    res.ok("2-3: the Mole's drill sound", bool([k for k in _cmds(l, PO_SFX["drill"], 390) if k < 410]), "")
+    res.ok("2-3: no Black Louie's sound for the Mole", not [k for k, g, i in l.reqs if 390 < k < 410 and (g, i) == SND_BLACK], "")
+    res.ok("2-3: a mount lost plays its own sound, not the Louies'", bool(_cmds(l, PO_SFX["hurt"], 515)) and
+           not [k for k, g, i in l.reqs if k >= 515 and (g, i) == (2, 0x22)],
+           f"{_cmds(l, PO_SFX['hurt'], 515)} {[(k, g, i) for k, g, i in l.reqs if k >= 515]}")
+    return res
+
+
+def po_spring_eval(logs, boot, tag):
+    res = Result()
+    l = logs.get("p_spring")
+    if not res.ok("2-3 spring under a mount: scenario ran", bool(l), ""):
+        return res
+    bits = [(k, b[0]) for k, b in l.values["bit"]]
+    res.ok("2-3 spring under a mount: a mount was left there", any(b & 0x80 for _, b in bits), str([f"{b:02X}" for b in _runs0([b for _, b in bits])]))
+    ride = dict((k, v[0]) for k, v in l.values["ride"])
+    res.ok("2-3 spring under a mount: P1 took it", any(ride[k] & 0x80 for k in ride if k > 240), "")
+    res.ok("2-3 spring under a mount: still a spring afterwards", bits[-1][1] & 0xA0 == 0x20, f"{bits[-1][1]:02X}")
+    o = l.value("obj")[0]
+    hs = [h[o] for k, h in l.values["h"] if k > 376]
+    res.ok("2-3 spring under a mount: P1 jumps on it", max(hs) >= 8, str(max(hs)))
+    return _po_jumps(logs, res)
+
+
+def po_jump_eval(logs, boot, tag):
+    return _po_jumps(logs, Result())
+
+
+def _po_jumps(logs, res):
+    for d in ("right", "left", "down", "up"):
+        j = logs.get(f"p_jump_{d}")
+        if not j:
+            continue
+        cells = [c[0] for _, c in j.values["cell"]]
+        axis = (lambda c: c & 15) if d in ("right", "left") else (lambda c: c >> 4)
+        steps = [axis(b) - axis(a) for a, b in zip(cells, cells[1:]) if axis(a) != axis(b)]
+        end = cells[-1]
+        res.ok(f"2-3 spring {d}: out of the arena and back on the other side", any(abs(s) > 5 for s in steps) and
+               1 <= end & 15 <= 13 and 1 <= end >> 4 <= 11, " ".join(f"{c:02X}" for c in _runs0(cells)))
+    return res
+
+
+def _runs0(x):
+    return [a for i, a in enumerate(x) if not i or x[i - 1] != a]
 
 
 def w2_eval(logs, boot, tag):

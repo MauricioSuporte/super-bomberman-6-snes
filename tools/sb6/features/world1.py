@@ -25,7 +25,7 @@ from PIL import Image
 from .. import lz
 from ..rombuild import BuildError
 from ..romlib import off
-from . import pause, sb1_enemies, world2
+from . import pause, poyo, sb1_enemies, world2
 
 ARC_TABLE = 0xE3BE60          # archive entries (8 bytes), set 3 window starts at $E3:C158
 SET3 = 0xE3C158
@@ -374,7 +374,7 @@ def code(rb, arena, anim_start=0, clown=None, portal_defs=None):
             "GATE": f"${gate:06X}", "GATEN": str(grows), "RIVALCHAR": str(RIVAL_CHAR), "INTROY": f"${INTRO_ROW * 16:02X}",
             "ANIMSTART": f"${anim_start:06X}", "CLOWNSTART": f"${clown['start']:06X}", "MAGSTART": f"${world2.SYMS['start']:06X}",
             "GATESTART": f"${world2.SYMS['gate']:06X}", "GATESTAGE": f"${world2.MAGNET_STAGE:02X}",
-            "GATESTAGE2": f"${world2.HATCH_STAGE:02X}", "GATESTART2": f"${world2.SYMS['hatch']:06X}",
+            "RIDE": f"${poyo.RIDE:06X}", "GATESTAGE3": f"${world2.GATE3_STAGE:02X}", "GATESTAGE2": f"${world2.HATCH_STAGE:02X}", "GATESTART2": f"${world2.SYMS['hatch']:06X}",
             "BOILERKIND": f"${world2.boiler_kind(rb) & 0xFFFF:04X}",
             "HREQ": f"${world2.HATCH_REQ:06X}", "HMADE": f"${world2.HATCH_MADE:06X}", "GATEROW": f"${world2.GATE[1]:02X}",
             "CLOWNHIT": f"${clown['hit']:06X}", "CLOWNHOLD": f"${clown['hold']:06X}", "CLOWN_TYPE": f"${sb1_enemies.KINDS['clownbody']['type']:02X}"}

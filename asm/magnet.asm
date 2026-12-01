@@ -16,6 +16,7 @@ asar 1.90
 hirom
 
 !MAG = $7FFB2C          ; 20 bytes (docs/FREE_SPACE.md)
+!PSHOT = $7FE700        ; 20 bytes, asm/poyo.asm !SHOT
 !RANGE = 12
 !WAIT = 60
 !AGAIN = 4
@@ -29,6 +30,7 @@ mg_alloc:
     pha
     lda #$00
     sta.l !MAG,x
+    sta.l !PSHOT,x               ; not a tank shot (asm/poyo.asm)
     sta.l $7FE9C0,x             ; not in a Yellow Louie train (asm/louie_abilities.asm !TRAIN)
     pla
     rts
@@ -56,7 +58,14 @@ mg_place:
 
 ; $C5:1FEA (JMP; a bomb at rest, X = bomb, DB = $80, M/X 8-bit): was JMP $2058
 mg_rest:
-    lda.l !MAG,x
+    lda.l !PSHOT,x              ; a tank shot that came to rest explodes
+    beq +
+    lda #$00
+    sta.l !PSHOT,x
+    lda #$01
+    sta $0E40,x
+    jmp $2058
++    lda.l !MAG,x
     bpl .out
     and #$7F
     beq .look

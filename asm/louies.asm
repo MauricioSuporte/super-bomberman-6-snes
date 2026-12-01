@@ -10,7 +10,9 @@
 ;           (copies of sheets $15-$22, sheet id + !DELTA). Entry 8 is the dark
 ;           outline, the same color in every Louie palette.
 ;   half 3  entries 8-15 of a spare palette, only for an egg that finds both
-;           halves of the main palette taken by other colors.
+;           halves of the main palette taken by other colors, and on 2-3 for
+;           its Tank / Mole mounts (!STAGE23: the only stage with a slot for it
+;           whoever plays, so they go with two other Louies).
 ;
 ; A half is shared by every actor that wants the same palette id. An egg only
 ; appears when it gets a half; a hatching Louie whose colors are not loaded
@@ -65,8 +67,15 @@ louie_pal:
     ldx !lt3
     lda $16C2,x
     cmp #$09
+    beq ++
+    cmp #$07                        ; 2-3's mounts may use the spare palette too
+    bcc +
+    cmp #$09
+    bcs +
+    lda $1031
+    cmp #!STAGE23
     bne +
-    inc !lt1
+++  inc !lt1
 +   lda !lhalf,x
     beq .new
     dec a
@@ -146,6 +155,8 @@ louie_egg_ok:
     beq .yes
     lda !lref+1
     beq .yes
+    lda !lslot+1                    ; (the spare palette has other colors: 2-3's mounts)
+    bne .no
 .slot:                              ; a new palette (main or spare)
     ldx #$07
 -   lda $2B10,x
@@ -168,12 +179,83 @@ louie_egg_ok:
     clc
     rtl
 
+; JSL from asm/poyo.asm (a Tank / Mole left on the map): C clear when it can get its colors. Keeps X, Y.
+louie_mount_ok:
+    php
+    phb
+    sep #$30
+    phx
+    phy
+    lda #$7E
+    pha
+    plb
+    jsr gc
+    lda !lslot
+    beq .slot
+    lda !lref
+    beq .yes
+    lda !lref+1
+    beq .yes
+    lda !lid
+    cmp #!MPAL
+    beq .yes
+    lda !lid+1
+    cmp #!MPAL
+    beq .yes
+    lda $1031
+    cmp #!STAGE23
+    bne .no
+    lda !lid+2
+    cmp #!MPAL
+    beq .yes
+    lda !lslot+1
+    bne .no
+.slot:
+    jsr slot_free
+    bcc .yes
+.no:
+    ply
+    plx
+    plb
+    plp
+    sec
+    rtl
+.yes:
+    ply
+    plx
+    plb
+    plp
+    clc
+    rtl
+
 ; $C4:5148 (hatching: LDA #5 / JSL $C01DEB, a random Louie 0-5; now 0-6: the Black Louie too,
 ; asm/louie_abilities.asm): A = Louie.
 ; Keeps X, Y.
 louie_hatch:
     lda #$06
     jsl $C01DEB
+    phx                             ; a mount left on the map was taken on this cell: that one (asm/poyo.asm)
+    pha
+    ldx $8D
+    lda.l !LASTC+1
+    cmp #$07
+    bcc .egg
+    cmp #$09
+    bcs .egg
+    lda.l !LASTC
+    cmp $16AA,x
+    bne .egg
+    lda.l !LASTC+1
+    plx
+    plx
+    pha
+    lda #$FF
+    sta.l !LASTC+1
+    pla
+    rtl
+.egg:
+    pla
+    plx
     php
     phb
     sep #$30
@@ -186,24 +268,12 @@ louie_hatch:
     pla
     sta !lt2
     jsr gc                          ; the egg is gone: its half may be free
-    ldx !lt2
-    lda.l $80C40B,x
-    sta !lt0
-    ldx #$01
--   lda !lref,x
-    beq .ok
-    lda !lid,x
-    cmp !lt0
-    beq .ok
-    dex
-    bpl -
+    jsr fits
+    bcc .ok
     lda #$01                        ; two other Louies: become one of them
     jsl $C01DEB
     tax
-    lda !lid,x
-    sec
-    sbc #$50
-    sta !lt2
+    jsr convert
 .ok:
     lda !lt2
     ply
@@ -211,6 +281,108 @@ louie_hatch:
     plb
     plp
     rtl
+
+; $C4:4F51 (a mount made for a rider: STA $16C2,X / LDA $7E6256; A = its character): one whose colors cannot be had
+; (a stage started with more colors than 2 halves: 2-3's mounts and two Louies) becomes one that is there.
+louie_fit:
+    php
+    phb
+    sep #$30
+    phx
+    phy
+    pha
+    lda #$7E
+    pha
+    plb
+    pla
+    sta !lt2
+    cmp #$09
+    bcs .ok
+    jsr gc
+    jsr fits
+    bcc .ok
+    lda !lt2                        ; (Louies alone are never of more than 2 colors, louie_hatch)
+    cmp #$07
+    bcs +
+    lda !lid
+    cmp #!MPAL
+    beq +
+    lda !lid+1
+    cmp #!MPAL
+    bne .ok
++   ldx #$00
+    lda !lid+1                      ; (a Louie rather than a Tank)
+    cmp #!MPAL
+    beq +
+    inx
++   jsr convert
+.ok:
+    ply
+    plx
+    lda !lt2
+    sta $16C2,x
+    plb
+    plp
+    lda.l $7E6256
+    rtl
+
+; C clear when character !lt2 can have its colors.
+fits:
+    ldx !lt2
+    lda.l $80C40B,x
+    sta !lt0
+    ldx #$01
+-   lda !lref,x
+    beq .yes
+    lda !lid,x
+    cmp !lt0
+    beq .yes
+    dex
+    bpl -
+    lda !lt2
+    cmp #$07
+    bcc .no
+    lda $1031
+    cmp #!STAGE23
+    bne .no
+    lda !lid+2
+    cmp !lt0
+    beq .yes
+    lda !lslot+1
+    beq slot_free
+.no:
+    sec
+    rts
+.yes:
+    clc
+    rts
+
+; C clear: an OBJ palette slot (7-3) is free.
+slot_free:
+    ldx #$07
+-   lda $2B10,x
+    beq .yes
+    dex
+    cpx #$03
+    bcs -
+    sec
+    rts
+.yes:
+    clc
+    rts
+
+; !lt2 = the mount of half X.
+convert:
+    lda !lid,x
+    cmp #!MPAL                      ; (the Tank / Mole colors: a Tank)
+    beq +
+    sec
+    sbc #$50
+    sta !lt2
+    rts
++   lda #$08
+    sta !lt2
+    rts
 
 ; $C4:5458 (mount tiles: LDA ($BD),Y / STA $AB, the sheet of the animation;
 ; X = actor, DBR = $80): half 2 uses the recolored sheets.
@@ -223,11 +395,19 @@ louie_sheet:
     cmp #$02
     bne +
     pla
+    cmp #!MSHEET                    ; the Tank / Mole sheet: the next one
+    beq .mount
+    cmp #!RSHEET                    ; the red Tank: palette 0
+    beq ++
     clc
     adc.b #!DELTA
     sta $AB
     rtl
 +   pla
+++  sta $AB
+    rtl
+.mount:
+    inc a
     sta $AB
     rtl
 
@@ -357,8 +537,22 @@ acquire:
     bcc -
     lda !lt1
     beq +
-    lda !lref+2                     ; (the spare palette only holds eggs)
-    bne .share
+    lda !lref+2
+    beq +
+    lda !lid+2
+    cmp !lt0
+    beq .share
++   lda !lt1                        ; 2-3's mounts: the spare palette first (the main one is the Louies')
+    beq +
+    lda !lt0
+    cmp #!MPAL
+    bne +
+    lda !lref+2
+    bne +
+    ldx #$02
+    ldy #$01
+    jsr slot_get
+    bcc .take
 +   ldx #$00                        ; a free half of the main palette
 -   lda !lref,x
     beq .take
@@ -367,7 +561,9 @@ acquire:
     bcc -
     lda !lt1
     beq .none
-    ldx #$02                        ; an egg: the spare palette
+    ldx #$02                        ; an egg, 2-3's mounts: the spare palette
+    lda !lref+2                     ; (in use with other colors)
+    bne .none
 .take:
     lda.l half_pal,x
     tay
@@ -431,6 +627,8 @@ load_half:
     sta !lw0
     lda !lt0
     and #$00FF
+    cmp.w #!MPAL
+    beq .mount
     dec a
     asl a
     tax
@@ -438,6 +636,13 @@ load_half:
     sta $A8
     sep #$20
     lda #$81
+    bra .bank
+.mount:
+    lda.w #!MPALAT
+    sta $A8
+    sep #$20
+    lda.b #!MPALAT>>16
+.bank:
     sta $AA
     rep #$20
     ldx !lw0
@@ -502,6 +707,8 @@ load_half:
 print "SYM end_e4 ", hex(pc())
 print "SYM louie_pal ", hex(louie_pal)
 print "SYM louie_egg_ok ", hex(louie_egg_ok)
+print "SYM louie_mount_ok ", hex(louie_mount_ok)
+print "SYM louie_fit ", hex(louie_fit)
 print "SYM louie_hatch ", hex(louie_hatch)
 print "SYM louie_sheet ", hex(louie_sheet)
 print "SYM louie_tick ", hex(louie_tick)

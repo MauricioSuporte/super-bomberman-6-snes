@@ -65,7 +65,7 @@ Super Bomberman 6: SNES ROM hack of *Super Bomberman 5 (USA)*. See README.md
   edited ones get new tiles. Palettes equal to his share his ids `$5A + n`.
   Animations over 32 tiles are streamed pose by pose (<= 16 tiles each,
   double-buffered page, `bomber_stream` / `stream_nmi` in asm/bombers.asm).
-* World 2: `features/world2.py` (`CHAIN`, `ENEMIES`, 2-1's magnets, bomb enemy and exit gate = no portal; 2-2 = SB5's furnace `$23`: vents, the Gurorin, its hatch; docs/ROM_MAP.md "World 2"); 2-3 to 2-7
+* World 2: `features/world2.py` (`CHAIN`, `ENEMIES`, 2-1's magnets, bomb enemy and exit gate = no portal; 2-2 = SB5's furnace `$23`: vents, the Gurorin, its hatch; 2-3 = SB5's toys `$24`: inner springs, its gate, PoyoTank / PoyoMole and their mounts = `features/poyo.py` + `asm/poyo.asm`, Louie characters 8 / 7, sounds `features/poyo_sfx.py` (ARAM kept on every stage); docs/ROM_MAP.md "World 2"); 2-4 to 2-7
   are provisional SB5 stages the owner replaces one by one. Its stages go through every stage suite, coop4 and flames.
 * Title OPTIONS: `features/options.py` turns it into a title submenu (DISCORD ->
   QR code from `assets/options/discord_qr.png`, BG3 set 5 arrangements 6-7);
@@ -206,7 +206,7 @@ exec callback at `$C0:0AF9` (end of the pad reader).
   title_music's sound/set/song/loop hooks call `gs_*`. Only send them while
   `$0188` = 1 (R in ARAM). Research: `tools/spc_render.py` turns a Mesen log
   of S-DSP writes into a WAV.
-* SB6's stage voices (1-1, 1-3 to 1-5, 1-6's first duel, 2-1 and 2-2 with their gates' sound as clip 5; 1-2 "good" only, from its piano's ARAM after the song: `GOOD_RING`; "start" `START_DELAY` passes after the start jingle 0/`$20`, between
+* SB6's stage voices (1-1, 1-3 to 1-5, 1-6's first duel, 2-1 to 2-3 with their gates' sound as clip 5; 1-2 "good" only, from its piano's ARAM after the song: `GOOD_RING`; "start" `START_DELAY` passes after the start jingle 0/`$20`, between
   it and the music, a random "good" with the clear jingle 0/`$21`, or 0/`$22` after 1-6's / 1-7's boss (a ring
   in what SB5's boss victory music leaves, `END_*`); `features/voice_sfx.py`, `vs_*` in
   `asm/game_sfx.asm`) play from a ring of BRR blocks (the cornered sound's part B ARAM below `$DD00`, B goes back

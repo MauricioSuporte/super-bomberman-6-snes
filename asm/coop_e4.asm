@@ -249,8 +249,8 @@ lend_keep:
 +   lda #$00
     rts
 
-lend_w1:                            ; stages measured with the portal in the enemies' columns, boss stages
-    db $11,$18,$10,$17,$67,$68
+lend_w1:                            ; stages measured with the portal in the enemies' columns, boss stages; 2-3: no portal (a gate on BG1)
+    db $11,$18,$10,$17,$67,$68,$24
 lend_w1_end:
 
 ; Page X: its free columns in SB5's OBJ VRAM map become used. Keeps X.

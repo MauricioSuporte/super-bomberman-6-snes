@@ -3298,8 +3298,748 @@ gu_show:
     plx
     rts
 
+; ---------------------------------------------------------------------------
+; 2-3: SB6 Unity's PoyoTank and PoyoMole (simplified), one routine: an enemy with 2 hits; the first one throws the Poyo out of
+; its mount (asm/poyo.asm leaves the mount on that cell) to a random free cell, where it walks on foot and dies of the next.
+; They walk a pixel every !PSTEP frames (tank 3 = 1.25 cells a second, mole and Poyo 2 = 2), at every cell straight on or,
+; with 3 ways or more, a random one (back only when shut in).
+;   tank: on a cell, a player in line up to 10 cells away with nothing between: it turns there, 7 frames later fires
+;     (po_shot, a rolling bomb), 15 more held, then 5 s without;
+;   mole: after 10 s walking, on a cell, digs (1 s), sinks (30 frames), is away 1 s, comes out at a random free cell more than
+;     3 away (30 frames).
+; !WSPD state; !WT frames; !WSEEN cooldown (steps of 4 frames).
+!PJX   = $7FE770         ; per actor: jump step x low, high, y low, high (24 bytes each)
+!PJY   = $7FE7A0
+!PPEND = $7FE72C
+!PKIND = $7FE744
+!PANY  = $7FE75E
+!PSCR  = $7FE76C         ; asm/poyo.asm !SCR: owner of a shot; +1 cell found
+!PTANK = 0               ; states
+!PFIRE = 1
+!PDIG  = 2
+!PSINK = 3
+!PAWAY = 4
+!PRISE = 5
+!PJUMP = 6
+!PPOYO = 7
+sb6_poyo:
+    lda.l !WSET,x
+    cmp #$A5
+    beq +
+    lda #$A5
+    sta.l !WSET,x
+    lda #$00
+    sta.l !WSPD,x
+    sta.l !WT,x
+    lda #$96                    ; 150 x 4 frames before the first dig / 10 s; the tank: !PCOOL below
+    sta.l !WSEEN,x
+    lda $16C2,x
+    cmp #!TANK_TYPE
+    bne +
+    lda #$14
+    sta.l !WSEEN,x
++   lda $0E20
+    ora $0E21
+    beq ++
+    lda.l !WSPD,x               ; stop-watch: the frozen enemy, but not in the air or under the ground
+    cmp #!PAWAY
+    beq ++
+    cmp #!PJUMP
+    beq ++
+    jml $C34C13
+++  stz $1FF2
+    lda.l !WSPD,x
+    cmp #!PAWAY
+    beq .away
+    cmp #!PJUMP
+    beq .jump
+    lda #$01
+    sta.l !WNEAR
+    %c3($C34B7B)                ; contact with the players, flames; the cell $16AA
+    lda #$00                    ; (keeps C)
+    sta.l !WNEAR
+    bcc +
+    rtl                         ; dead
++   lda.l !WSPD,x
+    cmp #!PPOYO
+    beq .go
+    lda $1662,x                 ; the first hit
+    cmp #$01
+    bne .go
+    jsr po_thrown
+    jmp .pos
+.away:
+    jmp .awayj
+.jump:
+    jmp .jumpj
+.go:
+    lda $0069
+    and #$03
+    bne +
+    lda.l !WSEEN,x
+    beq +
+    dec
+    sta.l !WSEEN,x
++   lda.l !WSPD,x
+    beq .walk
+    cmp #!PPOYO
+    beq .walk
+    cmp #!PFIRE
+    beq .fire
+    cmp #!PDIG
+    beq .dig
+    cmp #!PSINK
+    bne +
+    jmp .sink
++    lda.l !WT,x                 ; out of the ground
+    inc
+    sta.l !WT,x
+    cmp #30
+    bcc .done
+    lda #!PTANK
+    sta.l !WSPD,x
+    lda #$96
+    sta.l !WSEEN,x
+    lda #$00
+    sta.l !WT,x
+    jsr po_anim
+.done:
+    ldy $17FA,x
+.pos:
+    ldy $17FA,x
+    %c3($C34CFC)                ; sprite position, the cell's enemy bit
+    rtl
+.walk:
+    jmp po_walk
+.fire:
+    lda.l !WT,x
+    inc
+    sta.l !WT,x
+    cmp #7
+    beq .shoot
+    cmp #22
+    bcc .done
+    lda #!PTANK
+    sta.l !WSPD,x
+    lda #75                     ; 5 s
+    sta.l !WSEEN,x
+    lda #$00
+    sta.l !WT,x
+    ldy $17FA,x
+    lda #$01
+    sta $0800,y
+    bra .done
+.shoot:
+    lda #$04
+    sta.l !PSCR
+    lda $1632,x
+    jsl !POSHOT
+    bra .done
+.dig:
+    lda.l !WT,x
+    inc
+    sta.l !WT,x
+    cmp #60
+    bcc .done
+    lda #!PSINK
+    sta.l !WSPD,x
+    lda #$00
+    sta.l !WT,x
+    lda #!APMOLE+5
+    jsr gu_show
+    bra .done
+.sink:
+    lda.l !WT,x
+    inc
+    sta.l !WT,x
+    cmp #30
+    bcc .done
+    lda #!PAWAY
+    sta.l !WSPD,x
+    lda #$00
+    sta.l !WT,x
+    jsr po_gone
+    lda #!APTANK+8              ; nothing drawn
+    jsr gu_show
+    rtl
+; under the ground: no contact, no flames, not on any cell
+.awayj:
+    lda.l !WT,x
+    inc
+    sta.l !WT,x
+    cmp #60
+    bcc .rtl
+    lda #59
+    sta.l !WT,x
+    jsl !PORND                  ; a free cell -> !PSCR+1 (else next frame again)
+    bcs .rtl
+    lda.l !PSCR+1
+    jsr po_clear
+    bcs .rtl
+    lda.l !PSCR+1
+    sta $16AA,x
+    pha
+    and #$0F
+    asl
+    asl
+    asl
+    asl
+    sta $182A,x
+    pla
+    and #$F0
+    sta $1872,x
+    stz $164A,x
+    jsr po_back
+    lda #!PRISE
+    sta.l !WSPD,x
+    lda #$00
+    sta.l !WT,x
+    lda #!APMOLE+6
+    jsr gu_show
+    ldy $17FA,x
+    %c3($C34416)
+.rtl:
+    rtl
+; in the air: 32 steps to the cell found, an arc of 40 pixels ($0680 = height)
+.jumpj:
+    lda.l !PJX,x
+    clc
+    adc $1812,x
+    sta $1812,x
+    lda.l !PJX+24,x
+    adc $182A,x
+    sta $182A,x
+    lda.l !PJY,x
+    clc
+    adc $185A,x
+    sta $185A,x
+    lda.l !PJY+24,x
+    adc $1872,x
+    sta $1872,x
+    lda.l !WT,x
+    phx
+    tax
+    lda.l po_arc,x
+    plx
+    ldy $17FA,x
+    sta $0680,y
+    lda.l !WT,x
+    inc
+    sta.l !WT,x
+    cmp #32
+    bcc .air
+    lda #$00                    ; down: on foot from here
+    sta $0680,y
+    lda #!PPOYO
+    sta.l !WSPD,x
+    lda #$00
+    sta.l !WT,x
+    stz $164A,x
+    %c3($C344AA)
+    jsr po_back
+    jsr po_anim
+.air:
+    ldy $17FA,x
+    %c3($C34416)
+    rtl
+
+; the enemy leaves the cells: its bit there, no hits
+po_gone:
+    lda $16AA,x
+    %c3($C34B1E)
+    lda $15A2,x
+    ora #$44
+    sta $15A2,x
+    rts
+po_back:
+    lda $15A2,x
+    and #$BB
+    sta $15A2,x
+    rts
+
+; A = cell: carry set when a player is there or beside it (not seen coming out)
+po_clear:
+    sta.l !WTMP
+    ldy #$03
+-   lda $17FA,y
+    bmi .next
+    lda $16AA,y
+    sec
+    sbc.l !WTMP
+    beq .near
+    cmp #$01
+    beq .near
+    cmp #$FF
+    beq .near
+    cmp #$10
+    beq .near
+    cmp #$F0
+    beq .near
+.next:
+    dey
+    bpl -
+    clc
+    rts
+.near:
+    sec
+    rts
+
+; cell !PSCR+1: A = cells across + down to the nearest live player ($7F none). Keeps X
+po_dist:
+    lda #$7F
+    sta.l !WTMP
+    ldy #$03
+.seat:
+    lda $17FA,y
+    bmi .next
+    lda $15A2,y
+    bmi .next
+    lda $16AA,y
+    and #$0F
+    sta $9F
+    lda.l !PSCR+1
+    and #$0F
+    sec
+    sbc $9F
+    bcs +
+    eor #$FF
+    inc
++   pha
+    lda $16AA,y
+    and #$F0
+    sta $9F
+    lda.l !PSCR+1
+    and #$F0
+    sec
+    sbc $9F
+    bcs +
+    eor #$FF
+    inc
++   lsr
+    lsr
+    lsr
+    lsr
+    sta $9F
+    pla
+    clc
+    adc $9F
+    cmp.l !WTMP
+    bcs .next
+    sta.l !WTMP
+.next:
+    dey
+    bpl .seat
+    lda.l !WTMP
+    rts
+
+; first hit: the mount stays on this cell, the Poyo flies to a random one, !PFAR cells or more from every player (or
+; the farthest one drawn)
+!PFAR = 5
+po_thrown:
+    lda $16AA,x
+    sta.l !PPEND,x
+    lda #$08
+    sta.l !PKIND,x
+    lda $16C2,x
+    cmp #!TANK_TYPE
+    beq +
+    lda #$07
+    sta.l !PKIND,x
++   lda #$01
+    sta.l !PANY
+    jsl $C01DC4                 ; (SB5 repeats itself in a few draws: one draw, another start for each enemy)
+    sep #$30
+    sta.l !WTMP+1
+    txa
+    asl
+    asl
+    asl
+    asl
+    asl
+    asl
+    adc.l !WTMP+1
+    sta.l !PSCR+1
+    lda #$00                    ; 256 cells
+    sta.l !WTMP+1
+    lda #$00                    ; (here until the throw: !PJX the best distance, !PJY its cell)
+    sta.l !PJX,x
+    lda $16AA,x                 ; no cell: straight up
+    sta.l !PJY,x
+.try:
+    lda.l !PSCR+1               ; (every cell once, 37 apart; only the arena: rows 1-11, columns 1-13)
+    clc
+    adc #$25
+    sta.l !PSCR+1
+    cmp #$10
+    bcc .no
+    cmp #$C0
+    bcs .no
+    and #$0F
+    beq .no
+    cmp #$0E
+    bcs .no
+    jsl !POOK
+    bcs .no
+    jsr po_dist
+    cmp #!PFAR
+    bcs .found
+    cmp.l !PJX,x
+    bcc .no
+    sta.l !PJX,x
+    lda.l !PSCR+1
+    sta.l !PJY,x
+.no:
+    lda.l !WTMP+1
+    dec
+    sta.l !WTMP+1
+    bne .try
+    lda.l !PJY,x
+    sta.l !PSCR+1
+.found:
+    %c3($C344AA)
+    lda.l !PSCR+1               ; (cell - here) x 8 a frame in 1/256 pixels: 32 frames
+    asl
+    asl
+    asl
+    asl
+    sec
+    sbc $182A,x
+    jsr po_step8
+    sta.l !PJX,x
+    lda.l !WTMP+1
+    sta.l !PJX+24,x
+    lda.l !PSCR+1
+    and #$F0
+    sec
+    sbc $1872,x
+    jsr po_step8
+    sta.l !PJY,x
+    lda.l !WTMP+1
+    sta.l !PJY+24,x
+    jsr po_gone
+    lda #!PJUMP
+    sta.l !WSPD,x
+    lda #$00
+    sta.l !WT,x
+    ldy $17FA,x
+    lda #$01
+    sta $0800,y
+    lda #!APTANK+5
+    jmp gu_show
+
+; A = pixels with the carry of the subtraction (clear = negative) -> x 8: A low, !WTMP+1 high
+po_step8:
+    sta.l !WTMP
+    lda #$00
+    sbc #$00
+    sta.l !WTMP+1
+    rep #$20
+    lda.l !WTMP
+    asl
+    asl
+    asl
+    sta.l !WTMP
+    sep #$20
+    lda.l !WTMP
+    rts
+
+; the animation of its state and way
+po_anim:
+    lda $1632,x
+    dec
+    and #$03
+    sta.l !WTMP
+    lda.l !WSPD,x
+    cmp #!PPOYO
+    beq .poyo
+    lda $16C2,x
+    cmp #!TANK_TYPE
+    beq .tank
+    lda #!APMOLE
+    bra .show
+.poyo:
+    lda #!APTANK+4
+    bra .show
+.tank:
+    lda #!APTANK
+.show:
+    clc
+    adc.l !WTMP
+    ldy $17FA,x
+    cmp $079F,y
+    beq .rts
+    jmp gu_show
+.rts:
+    rts
+
+po_walk:
+    lda $164A,x
+    bne .on
+    jmp .cell
+.on:
+    lda.l !WT,x
+    inc
+    sta.l !WT,x
+    cmp #$02
+    bcc .done
+    lda.l !WSPD,x
+    bne .step
+    lda $16C2,x
+    cmp #!TANK_TYPE
+    bne .step
+    lda.l !WT,x
+    cmp #$03
+    bcc .done
+.step:
+    lda #$00
+    sta.l !WT,x
+    dec $164A,x
+    lda $164A,x
+    cmp #$09                    ; first half of the way: the cell ahead may have got a bomb
+    bcc .move
+    lda $1632,x
+    sta $1FEC
+    %c3($C3456E)
+    bcs .move
+    lda $1632,x                 ; back
+    inc
+    and #$03
+    inc
+    sta $1632,x
+    lda #$10
+    sec
+    sbc $164A,x
+    dec
+    sta $164A,x
+    jsr po_anim
+    lda $164A,x
+    bne .move
+    bra .done
+.move:
+    lda $1632,x
+    cmp #$01
+    beq .right
+    cmp #$02
+    beq .down
+    cmp #$03
+    beq .left
+    dec $1872,x
+    bra .done
+.right:
+    inc $182A,x
+    bra .done
+.down:
+    inc $1872,x
+    bra .done
+.left:
+    dec $182A,x
+.done:
+    ldy $17FA,x
+    %c3($C34CFC)
+    rtl
+.cell:
+    %c3($C344AA)
+    lda.l !WSPD,x
+    bne .ways
+    lda.l !WSEEN,x
+    bne .ways
+    lda $16C2,x
+    cmp #!TANK_TYPE
+    beq .look
+    lda #!PDIG                  ; the mole's 10 s are over
+    sta.l !WSPD,x
+    lda #$00
+    sta.l !WT,x
+    lda #$02
+    xba
+    lda #$35
+    jsl $C00CED
+    lda #!APMOLE+4
+    jsr gu_show
+    bra .done
+.look:
+    jsr po_sees
+    bcc .ways
+    sta $1632,x
+    jsr po_anim
+    ldy $17FA,x
+    lda #$00
+    sta $0800,y
+    lda #!PFIRE
+    sta.l !WSPD,x
+    lda #$00
+    sta.l !WT,x
+    bra .done
+.ways:
+    %c3($C34610)                ; open ways -> $A5 bits 3-0 (right, down, left, up)
+    lda #$00
+    sta.l !WTMP
+    lda $A5
+    sta.l !WTMP+1
+    ldy #$04
+-   lsr a
+    bcc +
+    pha
+    lda.l !WTMP
+    inc
+    sta.l !WTMP
+    pla
++   dey
+    bne -
+    lda.l !WTMP
+    bne +
+    jmp .done
++   cmp #$03
+    bcs .random
+    lda $1632,x                 ; 1 or 2 ways: straight on when open
+    beq .random
+    sta $1FEC
+    %c3($C3456E)
+    bcc .random
+    lda $1632,x
+    bra .take
+.random:
+    phy
+    jsl $C01DC4
+    sep #$30
+    ply
+    and #$03
+    inc
+    sta.l !WTMP
+    lda #$08
+    sta.l !WTMP+1
+.try:
+    lda.l !WTMP
+    sta $1FEC
+    %c3($C3456E)
+    bcc .other
+    lda.l !WTMP                 ; back: only after the 4 ways
+    inc
+    and #$03
+    inc
+    cmp $1632,x
+    bne .ok
+    lda.l !WTMP+1
+    cmp #$05
+    bcc .ok
+.other:
+    lda.l !WTMP
+    and #$03
+    inc
+    sta.l !WTMP
+    lda.l !WTMP+1
+    dec
+    sta.l !WTMP+1
+    bne .try
+    jmp .done
+.ok:
+    lda.l !WTMP
+.take:
+    sta $1632,x
+    lda #$10
+    sta $164A,x
+    lda #$00
+    sta.l !WT,x
+    jsr po_anim
+    jmp .done
+
+; a live player in line with the tank, up to 10 cells, nothing between: carry set, A = the way
+po_sees:
+    ldy #$03
+.seat:
+    lda $17FA,y
+    bmi .next
+    lda $15A2,y
+    bmi .next
+    lda $16AA,y
+    eor $16AA,x
+    beq .next
+    bit #$F0
+    beq .row
+    bit #$0F
+    beq .col
+.next:
+    dey
+    bpl .seat
+    clc
+    rts
+.row:
+    lda $16AA,y
+    sec
+    sbc $16AA,x
+    bcs .right
+    eor #$FF
+    inc
+    sta.l !WTMP
+    lda #$03
+    bra .clear
+.right:
+    sta.l !WTMP
+    lda #$01
+    bra .clear
+.col:
+    lda $16AA,y
+    sec
+    sbc $16AA,x
+    bcs .down
+    eor #$FF
+    inc
+    lsr
+    lsr
+    lsr
+    lsr
+    sta.l !WTMP
+    lda #$04
+    bra .clear
+.down:
+    lsr
+    lsr
+    lsr
+    lsr
+    sta.l !WTMP
+    lda #$02
+.clear:
+    sta.l !WTMP+1
+    lda.l !WTMP
+    cmp #$0B
+    bcs .next
+    phx
+    lda.l !WTMP+1
+    tax
+    lda.l $808CCC,x             ; SB5's cell steps
+    sta $9F
+    plx
+    phx
+    lda $16AA,x
+.walkcell:
+    clc
+    adc $9F
+    tax
+    lda.l !WTMP
+    dec
+    sta.l !WTMP
+    beq .seen
+    lda $1052,x
+    and #$E8
+    bne .shut
+    txa
+    bra .walkcell
+.seen:
+    plx
+    lda.l !WTMP+1
+    sec
+    rts
+.shut:
+    plx
+    jmp .next
+
+; height of the throw: 40 pixels, 32 frames
+po_arc:
+    db 1,6,10,14,18,21,24,27,30,32,34,36,37,38,39,40,40,40,39,38,37,36,34,32,30,27,24,21,18,14,10,5
+
 end:
 
+print "SYM sb6_poyo ", hex(sb6_poyo)
 print "SYM sb6_gurorin ", hex(sb6_gurorin)
 print "SYM clown ", hex(clown)
 print "SYM clown_start ", hex(clown_start)

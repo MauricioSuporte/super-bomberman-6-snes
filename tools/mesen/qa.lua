@@ -319,10 +319,15 @@ function OPS.evict(st)
     end
   end
 end
--- flame x y: the first enemy of type $0C goes to the cell and tries its attack at once ($1ECA = $FF), the other enemies
+-- flame x y: the first enemy of type $0C goes to the cell and tries its attack at once ($1ECA = $FF; nothing once it attacked: steps can repeat it), the other enemies
 -- go to the corner (1, 1) and lose their OBJ contact with the seats (actor x/y, cell, object)
+local flamed = false
 function OPS.flame(st)
   local first = true
+  for a = 5, 23 do
+    if r(0x17FA + a) ~= 0xFF and r(0x16C2 + a) == 0x0C and r(0x1D4E + a) == 0x32 then flamed = true end
+  end
+  if flamed then return end
   for a = 5, 23 do
     local obj = r(0x17FA + a)
     if obj ~= 0xFF and r(0x16C2 + a) ~= 0 then
@@ -764,6 +769,7 @@ local function begin(i)
     fin(0)
     return
   end
+  flamed = false
   watch, forced, invincible, runs, killing, extra_pads, burning, clown_burn, burnt = {}, {}, sc.invincible ~= false, 0, false, {}, 0, 0, {}
   dsp_on = false
   shows = {}

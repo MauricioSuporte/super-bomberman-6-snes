@@ -99,9 +99,21 @@ KINDS = {
     "gurorin": dict(type=0x38, sheet="sb6_gurorin", routine="sb6_gurorin", cell=(32, 48, 8, 28), fit=True, page=3,
                     pre="boiler",                          # (2-2's boiler door: world2.capture, same OBJ palette)
                     anims=[_joke(0), [(0, 60)], [(4, 60)], _joke(4)]),
+    # 2-3: SB6 Unity's PoyoTank and PoyoMole (Sprites/Enemies/Poyo*.png) on one sheet of 128 tiles (4 OBJ pages), and the
+    # Poyo thrown out of them (asm/sb1_enemies.asm sb6_poyo, asm/poyo.asm). Cells: tank right 2, left 2 (right
+    # mirrored), up 2, down 2; mole down 3, up 3, right 3, left 3, dig 2, sink 2; Poyo right 2, left 2, up 2, down 2; empty.
+    # Types $3B / $37, placed by no SB5 stage and made by no routine; set 8 archive $30, palette $34 ($3B's own).
+    "poyotank": dict(type=0x3B, sheet="sb6_poyo", routine="sb6_poyo", cell=(32, 32, 8, 16), fit=True, page=3, tiles=128,
+                     hits=2, start=1,
+                     anims=[[(c, 5), (c + 1, 5)] for c in (0, 6, 2, 4)] + [[(c, 24), (c + 1, 24)] for c in (24, 30, 26, 28)]
+                     + [[(32, 60)]]),
+    "poyomole": dict(type=0x37, sheet="sb6_poyo", routine="sb6_poyo", cell=(32, 32, 8, 16), fit=True, page=3, tiles=128,
+                     hits=2, start=1, use=(0x30, 0x34),
+                     anims=[[(c + 2, 9), (c + 1, 9), (c, 9), (c + 1, 9)] for c in (14, 8, 17, 11)]
+                     + [[(20, 4), (21, 4)], [(22, 15), (23, 60)], [(23, 15), (22, 60)]]),
 }
 ORDER = sorted(KINDS, key=lambda n: KINDS[n].get("page", 0))   # page 0 kinds first (stable)
-PAGES = 4
+PAGES = 5                        # (page 4: the mounts, features/poyo.py)
 # 1-7's boss = SB1 2-8's clown mask (tools/sb1_clown_frames.py): CLOWN_PICS pictures of CLOWN_W x CLOWN_H (row 0;
 # row 1 = the same in SB1's red flash palette), its center (SB1 obj x, y - 32) at CLOWN_CENTER; drawn on BG2
 # (asm/sb1_enemies.asm clown) in BG palettes CLOWN_PALS of the 1-7 arena (features/sb1_stages.py "sb1_4-8")
@@ -350,9 +362,10 @@ def _kind(rb, name, k, map_id):
             count[p] = count.get(p, 0) + 1
         colors, lut = _merge(count, name)
     if k.get("fit"):
-        tiles, maps = _kind_big(name, k, cells, lut, map_id)
-        if len(tiles) > 64:
-            raise BuildError(f"SB1 enemy {name}: {len(tiles)} tiles (64 at most, 2 OBJ pages)")
+        most = k.get("tiles", 64)
+        tiles, maps = _kind_big(name, k, cells, lut, map_id, most)
+        if len(tiles) > most:
+            raise BuildError(f"SB1 enemy {name}: {len(tiles)} tiles ({most} at most)")
         arc = b"".join(tiles) + bytes(32 * (len(tiles) % 2))
         scripts = [b"".join(bytes([map_id + c, n]) for c, n in a) + b"\x00\x00" for a in k["anims"]]
         print(f"SB1 enemy {name}: {len(tiles)} tiles, {sum(m[0] for m in maps)} pieces in {len(maps)} pictures "
@@ -629,7 +642,7 @@ def clown_alloc(rb, bg):
         raise BuildError(f"clown: its pictures went to ${a:06X}, the code reads ${CLOWN_AT:06X}")
 
 
-def code(rb, bg):
+def code(rb, bg, po):
     from .. import asar
     from .world1 import NEXT_WORLD
     region = rb.regions[CODE_REGION]
@@ -651,6 +664,9 @@ def code(rb, bg):
                                                 "CBANK": f"${bg['table'] >> 16:02X}", "CPAL1": str(CLOWN_PALS[0]),
                                                 "CPAL2": str(CLOWN_PALS[1]),
                                                 "COX": str(CLOWN_CENTER[0]), "COY": str(CLOWN_CENTER[1]),
+                                                "APTANK": f"${anims['poyotank']:02X}", "APMOLE": f"${anims['poyomole']:02X}",
+                                                "TANK_TYPE": f"${KINDS['poyotank']['type']:02X}",
+                                                "POSHOT": f"${po['po_shot']:06X}", "PORND": f"${po['po_rnd']:06X}", "POOK": f"${po['po_ok']:06X}",
                                                 "CSTAGE": "$68", "CNEXT": f"${NEXT_WORLD:02X}"})
     start, end = region.cursor, syms["end"]
     out = bytearray(rb.d)
@@ -662,12 +678,12 @@ def code(rb, bg):
     return syms
 
 
-def apply(rb):
+def apply(rb, po, mounts):
     """Archives, palettes, records, tables; returns the asm defines for asm/bombers.asm."""
     for name, start, size, crc, purpose in OLD_DATA:      # (the new archives go there first)
         rb.free_old(name, start, size, crc, purpose)
     bg = clown_bg()
-    syms = code(rb, bg)
+    syms = code(rb, bg, po)
     arc_tab = 0xE30000 + _w(rb, 0xC01C96 + 2 * 8)
     pal_tab = 0x810000 + _w(rb, 0xC00379 + 2 * 8)
     base_rec = bytes(rb.d[off(RECORDS + 16 * (BASE_TYPE - 1)):off(RECORDS + 16 * (BASE_TYPE - 1)) + 15])
@@ -682,7 +698,7 @@ def apply(rb):
             anim_page[k.get("page", 0)] = ANIM_FIRST + len(all_scripts)
         rec = RECORDS + 16 * (k["type"] - 1)
         old = bytes(rb.d[off(rec):off(rec) + 15])
-        arc_id, pal_id = old[0], old[1]
+        arc_id, pal_id = k.get("use", (old[0], old[1]))
         if k["sheet"] in sheets:                         # a second kind on the same sheet: its maps, archive, palette
             first, a0, p0 = sheets[k["sheet"]]
             if (a0, p0) != (arc_id, pal_id):
@@ -693,6 +709,7 @@ def apply(rb):
             if k.get("routine") in syms:                     # own actor routine
                 r = syms[k["routine"]]
                 new = new[:9] + bytes([r & 0xFF, r >> 8 & 0xFF, r >> 16]) + new[12:]
+            new = new[:14] + bytes([k.get("hits", new[14])])
             rb.patch(rec, old, new, f"SB1 enemy {name}: type ${k['type']:02X} record (type 01's walk, {k['sheet']})")
             all_scripts += built["scripts"]
             info[name] = dict(type=k["type"], tiles=built["tiles"], frames=0, colors=len(built["colors"]))
@@ -724,11 +741,17 @@ def apply(rb):
         if k.get("routine") in syms:                         # own actor routine (it runs $C3:4B5A itself)
             r = syms[k["routine"]]
             new = new[:9] + bytes([r & 0xFF, r >> 8 & 0xFF, r >> 16]) + new[12:]
+        new = new[:14] + bytes([k.get("hits", new[14])])
         rb.patch(rec, old, new, f"SB1 enemy {name}: type ${k['type']:02X} record (type 01's walk, own pictures)")
         all_maps += built["maps"]
         all_scripts += built["scripts"]
         info[name] = dict(type=k["type"], tiles=built["tiles"], frames=len(built["maps"]), colors=len(built["colors"]),
                           rec=rec)
+    from . import poyo                                   # the mounts Tank and Mole: type 7 objects too
+    pages[4].extend(mounts["maps"])
+    anim_page[4] = ANIM_FIRST + len(all_scripts)
+    poyo.anims(rb, anim_page[4], po)
+    all_scripts += [b"".join(bytes([MAP_FIRST + m, n]) for m, n in a) + b"\x00\x00" for a in mounts["scripts"]]
     if max(MAP_FIRST + len(m) for m in pages) > 0x100 or ANIM_FIRST + len(all_scripts) > MAP_FIRST:
         raise BuildError("SB1 enemies: too many mappings / animations")
     mt = _table(rb, pages[0], f"SB1 enemies: T 7 mappings from ${MAP_FIRST:02X}")

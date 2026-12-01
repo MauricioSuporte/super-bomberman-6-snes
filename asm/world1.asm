@@ -126,9 +126,11 @@ if !PORTALKIND
     lda $037E
     sta.l !PROOT+2
     lda.l $7E1031
+    cmp #!GATESTAGE3
+    beq ++
     cmp #!GATESTAGE
     bne +
-    jsl !GATESTART              ; 2-1: its gate opens (asm/world2.asm), portal_task waits for it
+++  jsl !GATESTART              ; 2-1: its gate opens (asm/world2.asm), portal_task waits for it
 +   lda.l $7E1031
     cmp #!GATESTAGE2
     bne +
@@ -161,6 +163,8 @@ center:
     sta.l !DX
     lda.l $7E1031               ; 2-1, 2-2: their gate's opening (a wall until it opens)
     cmp #!GATESTAGE
+    beq ++
+    cmp #!GATESTAGE3
     beq ++
     cmp #!GATESTAGE2
     bne +
@@ -252,7 +256,9 @@ portal_task:
     sta $05C0,x
     lda.l $7E1031
     cmp #!GATESTAGE
-    beq +                       ; (2-1: the gate's sound played when it opened)
+    beq +
+    cmp #!GATESTAGE3
+    beq +                       ; (2-1, 2-3: the gate's sound played when it opened)
     cmp #!GATESTAGE2
     bne ++
     lda #$01                    ; (2-2: asm/world2.asm goes on)
@@ -299,9 +305,11 @@ w1_kind:
     lda.b #(!PORTALKIND>>8)&$FF
     sta $CA
     lda.l $7E1031
-    cmp #!GATESTAGE             ; 2-1: the same, never drawn (its gate is the picture)
+    cmp #!GATESTAGE             ; 2-1, 2-3: the same, never drawn (its gate is the picture)
+    beq +++
+    cmp #!GATESTAGE3
     bne +
-    lda.b #!GATEKIND&$FF
++++ lda.b #!GATEKIND&$FF
     sta $C9
     lda.b #(!GATEKIND>>8)&$FF
     sta $CA
@@ -1115,7 +1123,7 @@ mount_stand:
     rts
 
 ; A = the stand animation of seat X's state, counted from its first ($1692): on a Louie ($1782 bit 7) its
-; riding animation (SB5's $C4:4346: $80:BB58 by the Louie's character, $16C2 + seat + $0128), else the
+; riding animation (SB5's $C4:4346: $80:BB58 (poyo.py's copy with two more) by the Louie's character, $16C2 + seat + $0128), else the
 ; stand pose $46 (+ facing - 1).
 up_base:
     lda $1782,x
@@ -1127,7 +1135,7 @@ up_base:
     tax
     lda $16C2,x
     tax
-    lda.l $80BB58,x
+    lda.l !RIDE,x
     plx
     rts
 .foot:

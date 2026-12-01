@@ -1450,8 +1450,8 @@ script accumulator (`61` = add).
 
 ## World 2 (`tools/sb6/features/world2.py`, `asm/world2.asm`)
 
-* Chain (`world2.CHAIN`, wired by `world1.chain`: doors, portal, numbers 2000 + n): `$1C $23 $1E $24 $25 $26 $27` = 2-1..2-7,
-  then `$2B`. 2-3 to 2-7 are SB5's for now; zone 2's other furnace stages (`$20-$22`) are left out: `$20` / `$21` place
+* Chain (`world2.CHAIN`, wired by `world1.chain`: doors, portal, numbers 2000 + n): `$1C $23 $24 $1E $25 $26 $27` = 2-1..2-7,
+  then `$2B`. 2-4 to 2-7 are SB5's for now; zone 2's other furnace stages (`$20-$22`) are left out: `$20` / `$21` place
   their soft blocks from a fixed list (`$0E24` set, no random scatter), and P3 / P4 have no safe start on any of them.
   ZONE2's markers (`$C21070` index 1) list only these seven.
 * Enemies placed by `world2.ENEMIES` (`A2 x y type`): `$1C`, `$23`, `$1E`, `$24`, `$25` (SB5's had starts within 6 cells of a corner).
@@ -1505,6 +1505,45 @@ script accumulator (`61` = add).
 * SB5's Yellow Louie kicks no soft block in stages `$20-$23` (`$C4:577D`: the vents are the furnace's): kept on 2-2.
 * 2-2's music (`w22m`): the owner's stage-2.mid is SB2's own song of its furnace stage; the notes come from a DSP log of SB2
   (`sb2_w22_song.txt`, `tools/midi_song.py` `exact`), samples of `sb2_world_map.bin`; levels x 1.3 (`gain`: as loud as 2-1's).
+* 2-3 = SB5's 2-9 (`$24`, map `$18`, theme `$0A`, set 4 archive 9; `world2._stage23`): the outer 18 springs are floor (the cells without a
+  random soft block, `FF F3` list 5 at `$C2:3B7D`, shrink with them), the gate of SB6 Unity's 2-3 at (6, 0)-(8, 1) (palette 4's six
+  spare colors); `w2_gate` draws three pictures, 11 frames apart, with 2-1's sounds (`gate_sound`: no new sound in the ROM).
+* 2-3's enemies (`sb6_poyo`, asm/sb1_enemies.asm; SB6 Unity's PoyoTank / PoyoMole simplified): types `$3B` / `$37` (placed by no SB5 stage),
+  one sheet (set 8 archive `$30`, palette `$34`, 128 tiles = 4 OBJ pages: with 4 riders only pages 5-9 are free for a stage's enemies,
+  a fifth page would cost a rider its mount's tiles). 2 hits: the first throws the Poyo (32 frames to a random free cell far from the players) and leaves its mount
+  on the cell; the second kills it. Tank: a player in line up to 10 cells away with nothing between -> a rolling bomb, 5 s without. Mole:
+  after 10 s digs, sinks, 1 s away, out at a random cell more than 3 away.
+* The mounts (`asm/poyo.asm`, `features/poyo.py`): SB5's mount characters 7 (Mole) and 8 (Tank) were empty entries of its tables
+  (`$80:C3ED/C3F7/C401/C40B/C415`, ability `$C4:551B`, riders' animations `$80:BB58/BB5F`, now 9 entries in `bulk`). Object type 7, mappings of page 4
+  (`!ENMAP5`), 4 walks + burnt; their colors = half a Louie palette (palette id `$F0`, `load_half`). A mount on the map = an actor + item
+  `$15`, as an egg (`po_drop`, waits for flames, an OBJ page and Louie colors); `louie_hatch` gives the character taken. Y: Tank = a fire 1
+  bomb kicked ahead that explodes where it stops (`!SHOT`, `mg_rest`; needs 2 free cells, 10 s between two), Mole = SB6 Unity's dig (180 frames: drill 60, sink 30, dust 30, under the ground 30, rise 30; held; invincible and its
+  rider hidden from the sink on), out at a random free cell more than 3 away, not a spring, with no enemy on or beside it. Always
+  behind the rider (`$C4:54C0`, put back every 16 frames: `front`). SB5's animation requests of a digging Mole are dropped (`po_base`).
+* A Poyo thrown by the first hit lands 5 cells (across + down, `!PFAR`) or more from every live player, on the farthest cell there is if
+  none is (`po_thrown`: every arena cell once, 37 apart, from one draw; SB5's generator `$C0:1DC4` repeats itself when drawn many times a frame).
+* A Tank cooling down shows red: 4 more walks (animations 5-8) from a sheet of its own whose tiles are the Tank's redrawn with OBJ palette
+  0's fire reds (`poyo.RED`), so only that seat's Tank turns red and no slot is used; `red` follows the animation on the screen
+  (`$079F`) with the object's palette (the tiles come some frames after the request).
+* A Tank / Mole lost turns into SB5's enemy death puff (`puff`, `$C4:4FDA`; type 0 animation 6, palette `$58`, sheet `$23`).
+* Springs: `$1152` bit `$20` of the cell (tested at `$C5:6189`). Any item there clears it (`$C0:435B`, `$C5:4532`, `$C5:458D`, `$C4:5B9F`):
+  on 2-3 `po_tick` puts it back on the cells of the springs' list every 8 frames once they have no item. A jump out of the arena wraps
+  through the map's rows 13-15, so a compressed collision map must be all 256 cells (208 left floor there: riders stayed outside).
+* Riders of a Tank / Mole: the mine cart's animations `$23-$26` (walk and idle base `$22` in the riders' table; `po_idle` keeps the facing),
+  drawn 6 / 3 pixels higher, 4 / 1 facing up (1 lower while a Mole drills, empty once it sinks; a mapping changed by hand needs `$2F4B` = `$FF` too: `remap`) by mappings of their own (`bombers._ride_maps`, `bomber_map`). SB5 lets nobody walk or bomb while the
+  animation's frame count `$07A0` is held (`$80` up, `$C4:3173` / `$C4:2C55`): `po_tick` keeps theirs under `$80`.
+* Their sounds (`features/poyo_sfx.py`, `gs_poyo`): Hudson SFX `$65` drill (a looped 132 ms = 6 strokes), `$66` mount lost, `$5D` shot (the hurt sample
+  lower), in ARAM on every stage (`AREAS`, docs/FREE_SPACE.md "ARAM"; sent with game_sfx's R). SB5's `$38` / `$22` / `$07` only when R cannot be there. A mount taken from the map is silent (`po_item` `$C5:4122`,
+  `po_cry` `$C4:5160`); `po_hurt` is `$C4:51B3`.
+* The shot's picture: Unity's TankShot.png in palette 0 (OBJ tiles `$11A` / `$11B`, two specks of the death puff's last frame), a type 7
+  animation of the mounts' (`poyo.build` `shot`).
+* Colors: on 2-3 a Tank / Mole takes the Louies' spare palette first (half 3), so it goes with two other Louies and nobody's changes
+  (`louies.asm` `acquire`, `louie_mount_ok`). The other stages have no slot for it: a mount made there with a color that cannot be had
+  becomes one of the two there (`louie_fit`, `$C4:4F51`; never Louies alone).
+* A bomber's place = its object's screen place (`$055F/$0560`, `$05BF/$05C0` = cell x 16 - scroll `$1D3B` / `$1D3D`); an enemy's =
+  `$182A` / `$1872` (`$C3:4416`).
+* `lend_w1` (asm/coop_e4.asm) lists `$24`: no portal object there, so its free OBJ pages 12-14 go to the mounts' pool.
+* 2-3's music (`w23m`): the owner's stage-3.mid is SB2's own song of its 3-1; notes from a DSP log of SB2 (`sb2_w23_song.txt`), as 2-2's.
 * World 2's portal sound is SB5's `$33` (`gs_sound` sends SB1's bell only below stage `$1C`: it lives in the SB1 songs).
 
 ## SB1 2-8's clown (Super Bomberman (USA), HiROM, file offset = address & `$3FFFFF`)

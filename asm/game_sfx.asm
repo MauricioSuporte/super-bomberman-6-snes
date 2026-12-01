@@ -146,9 +146,12 @@ gs_enemy:
 play:
     xba
     lda.l !gs_valid
-    beq .not
-    lda.l !ACTIVE
-    bne .not
+    beq play_not
+    bra +
+play_any:
+    xba
++   lda.l !ACTIVE
+    bne play_not
     phb
     lda #$80                ; $0E7F reads $03C0 and $2140 with absolute addressing
     pha
@@ -158,10 +161,39 @@ play:
     plb
     sec
     rts
-.not:
+play_not:
     xba
     clc
     rts
+
+; JSL (asm/poyo.asm): A = SFX command of the Tank / Mole mounts (features/poyo_sfx.py: in ARAM whenever R can be, a
+; group-3 voice over R does not touch them), B = SB5's group 2 id played otherwise. M, X 8-bit; keeps X, Y.
+gs_poyo:
+    php
+    phx
+    phy
+    pha
+    lda.l !gs_song
+    tax
+    lda.l !SONGS,x
+    and #$01
+    beq .old
+    pla
+    jsr play_any
+    bra .out
+.old:
+    pla
+    xba
+    pha
+    lda #$02
+    xba
+    pla
+    jsl $C00CED
+.out:
+    ply
+    plx
+    plp
+    rtl
 
 ; ---- sound API (A = id, B = group, M 8-bit) ---------------------------------
 gs_sound:
@@ -188,6 +220,8 @@ gs_sound:
     cmp #!GATE_STAGE
     beq .gate
     cmp #!GATE_STAGE2
+    beq .gate
+    cmp #!GATE_STAGE3
     beq .gate
     cmp #$1C
     pla
@@ -1282,6 +1316,7 @@ assert pc() <= !CODE_END, "game SFX code overflows its allocation"
 
 print "SYM gs_anim ", hex(gs_anim)
 print "SYM gs_enemy ", hex(gs_enemy)
+print "SYM gs_poyo ", hex(gs_poyo)
 print "SYM gs_sound ", hex(gs_sound)
 print "SYM gs_set ", hex(gs_set)
 print "SYM gs_song ", hex(gs_song)
