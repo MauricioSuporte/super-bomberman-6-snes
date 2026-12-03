@@ -726,7 +726,8 @@ script accumulator (`61` = add).
   `$0D-$66`; digits `$1CB7` world, `$1CB9`/`$1CBA` stage, from
   `$80:8A8A` + 2 * `$102F` through `JSL $C04672`), sound group `$10` id 6 (pauses the music; skipped by the hack, the music plays on) + group 2 id 5; then every frame
   `$C5:009E` tests Start -> `$C5:000C`: `$1D1D` = 0, `$C0:09CC` fills BG3
-  rows 3-31 (queue fill entries), group `$10` id 7 (resumes the music; skipped by the hack) + group 2 id 5. Task
+  rows 3-31 (`$1D2A` first row, `$1D35` rows: queue fill entries; the hack: rows 5-31, `features/hud.py`, since rows 2-4
+  are the SB6 HUD's panel bottom and lives tab, which vanished ~1 s after every resume), group `$10` id 7 (resumes the music; skipped by the hack) + group 2 id 5. Task
   yield = `JSL $C02160` (the return address becomes the task's resume
   point); a plain `RTL` keeps the old one.
 * Flags 5 / 6 of `$7E:2900` (`$C2:0372`): set by the title script (frame
@@ -1450,8 +1451,8 @@ script accumulator (`61` = add).
 
 ## World 2 (`tools/sb6/features/world2.py`, `asm/world2.asm`)
 
-* Chain (`world2.CHAIN`, wired by `world1.chain`: doors, portal, numbers 2000 + n): `$1C $23 $24 $1E $25 $26 $27` = 2-1..2-7,
-  then `$2B`. 2-4 to 2-7 are SB5's for now; zone 2's other furnace stages (`$20-$22`) are left out: `$20` / `$21` place
+* Chain (`world2.CHAIN`, wired by `world1.chain`: doors, portal, numbers 2000 + n): `$1C $23 $24 $27 $25 $26 $1E` = 2-1..2-7,
+  then `$2B`. 2-5 to 2-7 are SB5's for now; zone 2's other furnace stages (`$20-$22`) are left out: `$20` / `$21` place
   their soft blocks from a fixed list (`$0E24` set, no random scatter), and P3 / P4 have no safe start on any of them.
   ZONE2's markers (`$C21070` index 1) list only these seven.
 * Enemies placed by `world2.ENEMIES` (`A2 x y type`): `$1C`, `$23`, `$1E`, `$24`, `$25` (SB5's had starts within 6 cells of a corner).
@@ -1545,6 +1546,41 @@ script accumulator (`61` = add).
 * `lend_w1` (asm/coop_e4.asm) lists `$24`: no portal object there, so its free OBJ pages 12-14 go to the mounts' pool.
 * 2-3's music (`w23m`): the owner's stage-3.mid is SB2's own song of its 3-1; notes from a DSP log of SB2 (`sb2_w23_song.txt`), as 2-2's.
 * World 2's portal sound is SB5's `$33` (`gs_sound` sends SB1's bell only below stage `$1C`: it lives in the SB1 songs).
+* 2-4 = SB5's 2-12 (`$27`: type 02 `0a 1b 0b 0c 1c` = map `$1B` theme `$0B`, op `0C` map `$1C`: two arenas and a corridor,
+  only this stage uses map `$1C` / theme `$0B` / set 4 archive `$0A`, which `world2._stage24` rewrites: SB5's tiles at
+  `$CD6698` / `$D0ABCF` / `$D00AE6` / `$D081A8` freed, `OLD_DATA`). Gate: 3 x 2 cells (6, 0)-(8, 1) as Unity's Stage_2-4 draws them (BigLigthRigth / DoorDOwn first pictures over
+  2-4Tiles 41 / 42 / 41 flipped) with the shutter (2-4Tiles 50-53 / 66-69) in `GATE4` = (7, 1), the other World 2 gates'
+  door cell (`assets/world2/door24.png`, 8 pictures of 48 x 32, 20 colors made 15, BG palette 7: set 4 palette `$0A` grown
+  from 80 to 96 colors, a copy in bank `$81`; nothing in the stage draws with palette 7, its CGRAM was the last screen's;
+  (6, 1) / (8, 1) are walls now; the side columns closed into pillars by `tools/unity_gate24.py`: the owner's call, Unity's are pieces of a wall
+  that goes on). 2-4's backdrop (CGRAM 0) is black (the gaps between its arenas): `hud_l21` / `hud_l23` add the HUD's blue as
+  the fixed color on the backdrop inside window 2 (the lives tab) on lines 22-30 when CGRAM 0 is black, no pause, no stage
+  color math (SB5's line-23 handler writes CGADSUB from `$0314`; line 31 puts CGWSEL / CGADSUB back from `$0313` / `$0314`); `w2_gate` (STAGE4) plays Exit Open at `GATEWAIT`, Gate Opening at `GATEWAIT+GATESTEP` with the first picture,
+  then the shutter's next picture every `GATE4STEP` (4) frames (only (7, 1) changes); the last makes the cell floor (`$1052` 0). The portal is the undrawn
+  `GATEKIND` (`world1.asm` `center`: row `GATEROW4` = 1).
+* 2-4's enemies (`asm/w24.asm`, `sb1_enemies` KINDS `redmech` / `munchie` / `blocker` = types `$40-$42`, sheet
+  `assets/enemies/sb6_w24.png` made by `tools/unity_enemy_sheet.py`, set 8 archive `$39` (the set 8 table, ids 1-`$38`, grown
+  into `e3_tables`), palette id `$10` (unused since 2-2), mapping page 6 (`ENANIM6`)) and SB5's RoboDash (type `$0F`, 2 of them, record
+  routine -> `w24_robo`, which calls `$C3:4B5A`). Types past `$3F`: `sb1_enemies.relocate_types` copies the 63 records + the
+  new ones into `music_fe` at the end of the build and points the 4 readers (`$C3:000A`, `$C3:003E`, `$C3:4284`, `$C3:4D57`,
+  `LDA $C3005C,X`) at the copy.
+  Hidden in soft blocks (Unity's EnemySpawnDestructibleTileHandler): 5 `A2` roots at (7, 6) / (7, 7) (2 RoboDash, one of each other kind: the owner's count) make them at the start
+  (graphics load, `$1D50` counts them); `!HST` (`$7F:EA00`) `$80` = hidden: `$15A2 |= $0C` (bit 3 = no contact, `$C3:47C9`;
+  bit 2 = no flame test), mapping low byte `$049F,obj` = 0 every frame (the OAM builder skips it; the high byte is its OAM
+  priority: keep it), the routine stops. `hide_start` (world1 op `FF 1A F6 9`) runs `hide_task`: once the soft block count
+  is unchanged for 8 frames each hidden one moves itself (`hide_one`) into a random soft block with no item, >= `FAR` (6)
+  cells across + down from every corner, one each (`$81`); its start cell loses its enemy bit (`$C3:4B1E`). Block gone
+  (`$1052` bit `$20` clear) -> `$82`, `WAIT` (1) frame -> `$83`: out at once (owner, 2026-12-03; Unity waits 0.5 s) at the cell's center, blinking (blank every other 4
+  frames), no contact / flames for `SHIELD` (120) frames, walking. RedMech: 1 px / 2 frames, every 7-8 s its ability (240
+  frames, no flame test, 16 pictures of 15 frames, SB5's bomb enemy explosion `$C5:197A` fire 5 at frame 150, `$AE` = `$10` (bomb type `$0ECC`: a pierce
+  bomb's, through soft blocks, as Unity's): it kills other enemies too), 2 hits. Munchie: looks 10 cells each way for a bomb (stops at `$1052 & $A8`), turns to it, eats it next to it
+  (`$C5:189E`). Blocker: straight on until shut, then another open way, a soft block on its own cell (`$C0:4383`; not on a
+  player / item / flame) and 30 frames still. `$C0:4383` / `$C5:189E` / `$C0:1DC4` clobber X (`phx` / `plx`).
+* 2-4's music (`w24m`): the owner's stage-4.mid is SB2's own song of its 4-1; notes from a DSP log of SB2 (`sb2_w24_song.txt`,
+  `tools/mesen/sb2_song.lua` with `LOG0=1100`, cut at the song's first note; `tools/sb1_song.py --row-range 150 200`: the
+  song's row is its 8th note, a 2/3 row was found otherwise and only 943 of the MIDI's notes matched, 2288 now), as 2-2's.
+  Open issue (QA `portal`, 2026-12-03): 2-4's unlocking sound (Exit Open, voice clip 5) starts ~32 frames after its request
+  (2-1 / 2-3: 3); its ring (516 blocks, the song leaves 2 KB) is refilled on idle time, which the enemies and 4 seats leave little of.
 
 ## SB1 2-8's clown (Super Bomberman (USA), HiROM, file offset = address & `$3FFFFF`)
 

@@ -54,6 +54,7 @@ org !ORG
 !cd     = !V+$68        ; row_words: code
 !bst    = !V+$6A        ; per seat: BG3 block state drawn (0 in, 1 PUSH START, 2 blank, 3 GAME OVER; $FF = draw it)
 !fph    = !V+$6E        ; parts of the rows left to queue (full_part), one per check
+!pz     = !V+$6F        ; $A5 after a pause: its redraw next (BG3 rows + every seat's block in one check)
 !REC    = 11
 !BUF    = $7FEC00       ; heads, 128 bytes per seat
 !PK     = $7FFF00       ; asm/picker.asm: +1 choices valid, +2 choice (1-7) per seat, +8 color per seat
@@ -97,6 +98,7 @@ hud_load:
     lda #$00
     sta.l !fph
     sta.l !turn
+    sta.l !pz
     lda #$A5
     sta.l !on
     rep #$30
@@ -172,17 +174,21 @@ hud_tick:
     pha
     plb
     lda.l !full
-    beq .check
-    lda.w $1D1D                 ; paused: wait
-    bne .done
+    bne +
+    brl .check
++   lda.w $1D1D                 ; paused: wait
+    bne .far
     lda.l !full
     dec a
     sta.l !full
-    bne .done
+    bne .far
     lda #$04
     sta.l !fph
+    lda.l !pz                   ; after a pause: its redraw now
+    cmp #$A5
+    beq .pz
     lda.w $0300                 ; screen off (the stage load): every part now, the queue has no VBlank limit
-    bpl .done
+    bpl .far
     rep #$30
 -   lda.l !fph
     and.w #$00FF
@@ -196,10 +202,45 @@ hud_tick:
     rep #$30
     bra -
 +   sep #$30
-    bra .done
+.far:
+    brl .done
+; after a pause: SB5's unpause fill (rows 5-31, features/hud.py) leaves the field's HUD rows, its menu wrote the BG3 rows:
+; they go again with every seat's block in this one check (no blank frame between); BG2 / BG1 (heads, numbers) stay
+.pz:
+    rep #$30
+    lda.w #!BG3MV
+    ldx.w #!BG3M&$FFFF
+    ldy.w #!BG3MN
+    jsr qcopy
+    sep #$30
+    lda #$FF
+    sta.l !bst
+    sta.l !bst+1
+    sta.l !bst+2
+    sta.l !bst+3
+    lda #$00
+    sta.l !fph
+    sta.l !pz
+    ldx #$03
+-   phx
+    txa
+    sta.l !turn
+    sta.l !seat
+    jsr build_rec
+    rep #$30
+    jsr draw_block
+    sep #$30
+    plx
+    dex
+    bpl -
+    brl .done
 .check:
     lda.l !fph
     beq .seat
+    lda.l !pz
+    cmp #$A5
+    beq .pz
+    lda.l !fph
     rep #$30
     and.w #$00FF
     tax
@@ -462,6 +503,7 @@ draw_seat:
     adc.w #32
     ldx.w #7
     jsr row_words
+draw_block:                     ; (M/X 16: the pause's redraw calls it alone)
     lda.l !seat                 ; BG3 block of (seat, state): BG3ROWS rows from blockw
     and.w #$00FF
     asl a
@@ -980,8 +1022,10 @@ hud_irq:
     bne .stock
     lda.l $7E1D1D
     beq +
-    lda #$04
+    lda #$01                    ; (at the first check once it is over)
     sta.l !full
+    lda #$A5
+    sta.l !pz
 +   lda.b #!VOFS3&$FF
     sta $12
     lda.b #!VOFS3>>8
@@ -1054,10 +1098,44 @@ hud_l21:
     lda.w $030E
     and #$FC
     sta $2B
+    jsr blackbd                 ; a black backdrop: the HUD's blue behind the heart
+    bne .out
+    lda #$10                    ; CGWSEL: no math outside the color window
+    sta $30
+    lda #$20                    ; CGADSUB: add, on the backdrop
+    sta $31
+    lda #$20|!BLUER             ; COLDATA = hud.P0[0]
+    sta $32
+    lda #$40|!BLUEG
+    sta $32
+    lda #$80|!BLUEB
+    sta $32
+    lda.w $0308
+    ora #$88                    ; OBJ and color windows: window 2
+    sta $25
 .out:
     lda #$17
     sta.w $4209
     rtl
+
+; Z set: the backdrop is black (2-4: SB5's 2-12 shows it between its arenas) and nothing else does color math (no pause,
+; none in the stage): then lines 22-30 add the fixed color (the HUD's blue) to the backdrop inside window 2 only
+blackbd:
+    lda.l $7E1D1D
+    bne +
+    lda.l $7E0314
+    bne +
+    lda.l $7E2910               ; (CGRAM copy: color 0)
+    ora.l $7E2911
++   rts
+
+; line 23 (hud.py's stub, D = $2100, M 8): SB5's handler wrote CGADSUB from $0314: the backdrop's add again
+hud_l23:
+    jsr blackbd
+    bne +
+    lda #$20
+    sta $31
++   rtl
 
 hud_irq_b:                      ; ($C0:F12A's line 0 also sets BG1's vertical scroll $00FC; line $15 sets it again)
     jsl hud_irq
@@ -1099,6 +1177,7 @@ print "SYM hud_tick ", hex(hud_tick)
 print "SYM hud_irq ", hex(hud_irq)
 print "SYM hud_irq_b ", hex(hud_irq_b)
 print "SYM hud_l21 ", hex(hud_l21)
+print "SYM hud_l23 ", hex(hud_l23)
 print "SYM time_gate ", hex(time_gate)
 print "SYM build_heads ", hex(build_heads)
 print "SYM draw_seat ", hex(draw_seat)

@@ -29,7 +29,7 @@ Here:
 * Below the HUD lines SB5's stage IRQ shows the field (BG3 scroll 0: screen line s = BG3 line s + 1): BG3 rows
   2-4 of the field map hold the panel's last lines (HUD lines 20-22) and the lives tab (lines 21-30, x 116-139):
   its frame in BG3 palette 1, the heart in palette 6 (CGRAM 25-27 = items palette entries 9-11, kept for it:
-  dark red, red, white) over the backdrop (the HUD's blue): window 2 hides BG1 / BG2 / OBJ in x 120-135 on screen
+  dark red, red, white) over the backdrop (the HUD's blue; a black backdrop, 2-4's, gets it as color math's fixed color): window 2 hides BG1 / BG2 / OBJ in x 120-135 on screen
   lines 22-30 (asm/hud.asm hud_l21, a stage IRQ at line 31 puts the windows back).
 * Sprites pass under the HUD (SB6): the line-0 IRQ leaves OBJ out of TM until SB5's line-21 IRQ puts `$030F` back,
   window 2 hides them behind the lives heart, the tab's frame and the panel's last lines are BG3 with priority.
@@ -723,6 +723,10 @@ def apply(rb, base_rom, preview=None):
     if any(p1[e] != w for e, w in want.items()) or p1[BLUE[1]] != P0[BLUE[0]]:
         raise BuildError("hud: the items palette does not hold the HUD's fixed colors (items.FIXED)")
     t = build(base_rom, p1)
+    # SB5's unpause ($C5:000C) fills BG3 rows 3-31 ($1D2A first row, $1D35 rows): from row FIELD_ROW0 + 3 on, so the
+    # field's HUD rows (the panel's last lines, the lives tab) stay drawn (SB5's pause draws in rows 11-15 only)
+    rb.patch(0xC50012, bytes.fromhex("a9038d2a1da9328d341da91d"), bytes.fromhex("a9058d2a1da9328d341da91b"),
+             "SB6 HUD: the unpause clears BG3 rows 5-31 (2-4 = the HUD's)")
     region = "free_c8_sheets"
     dyn = rb.alloc(region, t["dyn_src"] + t["lives_src"], "SB6 HUD: numbered cells, lives hearts")
     parts = ["bg2_tiles", "bg3_tiles", "bg2_map", "bg1_map", "bg3_map", "field_map"]
@@ -775,7 +779,7 @@ def apply(rb, base_rom, preview=None):
             "BLKN": ",".join(f"{2 * n}" for _, n in BG3_COLS),
             "DYNV": f"${16 * T_DYN:04X}",
             "BG3MN": str(64 * BG3_ROWS), "BG3ROWS": str(BG3_ROWS), "VOFS2": f"${VOFS2:04X}", "VOFS3": f"${VOFS3:04X}", "VOFS1": f"${VOFS1:04X}",
-            "HOFS1": f"${HOFS1:04X}", "WINL": str(WIN[0]), "WINR": str(WIN[1]),
+            "HOFS1": f"${HOFS1:04X}", "WINL": str(WIN[0]), "WINR": str(WIN[1]), "BLUER": str(P0[0] & 31), "BLUEG": str(P0[0] >> 5 & 31), "BLUEB": str(P0[0] >> 10 & 31),
             "PURPLE": f"${PURPLE:04X}", "PURPLEA": f"${0x7E2910 + 2 * PURPLE_ENTRY:06X}",
             "I_NORMAL": str(I_NORMAL), "I_REMOTE": str(I_REMOTE), "I_PIERCE": str(I_PIERCE), "I_MAGNET": str(I_MAGNET),
             "I_SEARCH": str(I_SEARCH), "I_KICK": str(I_KICK), "I_BPASS": str(I_BPASS), "I_PUNCH": str(I_PUNCH),
@@ -811,13 +815,14 @@ def apply(rb, base_rom, preview=None):
              "HUD: stage IRQ line 21, after SB5's writes: BG1 back, the lives tab's window (JSL hud_l21; VTIME 23)")
     # line 23's handler chains a line-30 IRQ (JMP ($006D) from the IRQ entry in bank $80: ROM above $8000) that closes the window
     stub = rb.regions["c0_hi"].cursor
-    irq30 = stub + 16
-    code = bytes.fromhex("C2 20 A9") + bytes([irq30 & 0xFF, irq30 >> 8 & 0xFF]) + bytes.fromhex(
+    irq30 = stub + 20                   # (JSL hud_l23 first: the lives tab's color math again, SB5's line 23 wrote CGADSUB)
+    code = jsl(syms["hud_l23"]) + bytes.fromhex("C2 20 A9") + bytes([irq30 & 0xFF, irq30 >> 8 & 0xFF]) + bytes.fromhex(
         "8D 6D 00 E2 20 A9 1F 8D 09 42 60")
-    # line 31: window settings (W12SEL, TMW, TSW, WBGLOG, WOBJSEL, WOBJLOG) back from their shadows, next IRQ = line 0 ($C0:F08D);
+    # line 31: window settings (W12SEL, TMW, TSW, WBGLOG, WOBJSEL, WOBJLOG) and CGWSEL / CGADSUB back from their shadows, next IRQ = line 0 ($C0:F08D);
     # no H-blank wait (HUD line 30's x 118-137 is the tab's bottom line, opaque BG3 over the whole window: a
     # change mid-line shows nothing, and the wait cost 1-3 a frame now and then)
-    code += bytes.fromhex("20 AC F1 AD 06 03 85 23 AD 11 03 85 2E AD 12 03 85 2F AD 0D 03 85 2A AD 08 03 85 25 AD 0E 03 85 2B 9C 09 42 C2 20 A9 8D F0 8D 6D 00 E2 20 60")
+    code += bytes.fromhex("20 AC F1 AD 06 03 85 23 AD 11 03 85 2E AD 12 03 85 2F AD 0D 03 85 2A AD 08 03 85 25 AD 0E 03 85 2B "
+                          "AD 13 03 85 30 AD 14 03 85 31 9C 09 42 C2 20 A9 8D F0 8D 6D 00 E2 20 60")
     if rb.alloc("c0_hi", code, "HUD: stage IRQ line 23 -> line 31 (window 2 closed), then line 0") != stub:
         raise BuildError("hud: c0 stub moved")
     rb.patch(0xC0F07F, bytes.fromhex("C2 20 A9 8D F0 8D 6D 00 E2 20 9C 09 42 60"),

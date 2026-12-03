@@ -43,14 +43,16 @@ STAGES = [(0x0D, "w1", 0x2300), (0x11, "w2", 0x2300), (0x18, "w3", 0x2400), (0x1
           (0x68, "boss", 0x2400),           # 1-7: SB1's boss song ($0A, 2-8's clown), converted from SB1's driver
           (0x1C, "w21m", 0x5800),          # 2-1: the owner's MIDI (tools/midi_song.py), samples of the world map's SB2 image
           (0x23, "w22m", 0x5800),          # 2-2: the owner's stage-2.mid, SB2's own song of its furnace stage (same samples)
-          (0x24, "w23m", 0x5800)]          # 2-3: the owner's stage-3.mid, SB2's own song of its 3-1, as 2-2's
+          (0x24, "w23m", 0x5800),          # 2-3: the owner's stage-3.mid, SB2's own song of its 3-1, as 2-2's
+          (0x27, "w24m", 0x5800)]          # 2-4: the owner's stage-4.mid, SB2's own song of its 4-1, as 2-2's
 # songs made by tools/midi_song.py from a MIDI (sb1_w5m_song.txt: khinsider's level.mid) play the samples of an
 # SB1 song's sound RAM image: song name -> image name
 IMAGES = {"bossm": "boss", "w1m": "w1", "w2m": "w2", "w3m": "w3", "w4m": "w4", "w5m": "w5", "w6m": "w6"}
 # songs whose image is not sb1_stage_<name>.bin (also from $0800), and their drums (one line; default DRUMS)
-IMAGE_FILES = {"w21m": "sb2_world_map.bin", "w22m": "sb2_world_map.bin", "w23m": "sb2_world_map.bin"}
-SONG_DRUMS = {"w21m": (0x02, 0x0B), "w22m": (0x02, 0x03, 0x07, 0x0B, 0x0C), "w23m": (0x02, 0x07, 0x0B, 0x0C, 0x1C)}
-BAR_ROWS = {"w21m": 8, "w22m": 8, "w23m": 8}                # rows a subroutine covers (default a bar, 16): half bars save 900 bytes there
+IMAGE_FILES = {"w21m": "sb2_world_map.bin", "w22m": "sb2_world_map.bin", "w23m": "sb2_world_map.bin", "w24m": "sb2_world_map.bin"}
+SONG_DRUMS = {"w21m": (0x02, 0x0B), "w22m": (0x02, 0x03, 0x07, 0x0B, 0x0C), "w23m": (0x02, 0x07, 0x0B, 0x0C, 0x1C),
+              "w24m": (0x02, 0x03, 0x07, 0x0B)}
+BAR_ROWS = {"w21m": 8, "w22m": 8, "w23m": 8, "w24m": 8}                # rows a subroutine covers (default a bar, 16): half bars save 900 bytes there
 # 1-6's duels load SB5's boss music (id $0F = set $35 + song $0E, kept for 1-7) and play it after the intro:
 # their type 01 scripts' FF A0 0F (load, while the stage loads) and 42 0F 00 (play, ~500 frames in; another id
 # than the one loaded would upload it then: ~90 frames frozen) name id 6 instead (ZONE1's, which sb1m_song
@@ -72,10 +74,11 @@ SLOW_RATE = {}
 # the song does not play then; no "start" (it plays before the music)
 GOOD_RING = {"w2": 0x00}
 VOICE_INST_CROWD = 30   # 1-6 (the crowd owns instrument 29 / entry $3E): instrument nothing of its set defines
-SONG_UNITS = {"w5": (12,), "w5m": (12,), "w3m": (16,), "w6m": (12,), "w21m": (12,), "w22m": (12,), "w23m": (12,)}
+SONG_UNITS = {"w5": (12,), "w5m": (12,), "w3m": (16,), "w6m": (12,), "w21m": (12,), "w22m": (12,), "w23m": (12,), "w24m": (12,)}
 MUSIC_SCRIPTS = {0x68: (0xC71D71, 0xC71D80), 0x67: (0xC71B93, 0xC71BA2), 0x69: (0xC71F1D, 0xC71F2C), 0x6B: (0xC7215A, 0xC72169)}
 # 2-1's and 2-2's scripts: load (FF A0 07) and play (42 07 00) music id 7, ZONE2's -> id 6, as World 1's
-ZONE2_SCRIPTS = {0x1C: (0xC62637, 0xC62645), 0x23: (0xC62C24, 0xC62C2C), 0x24: (0xC62D0B, 0xC62D19)}
+ZONE2_SCRIPTS = {0x1C: (0xC62637, 0xC62645), 0x23: (0xC62C24, 0xC62C2C), 0x24: (0xC62D0B, 0xC62D19),
+                 0x27: (0xC62F7B, 0xC62F8D)}
 SB5_SET, SB5_SONG = 0x2C, 0x05       # SB5's ZONE1 song: its sequence (set), its samples (song)
 # SB5 directory entries the jingles name but never play: only the start jingle's percussion records (no key-on
 # of it in Mesen, the jingle keeps its percussion off) -> a silent block (2187 bytes saved)

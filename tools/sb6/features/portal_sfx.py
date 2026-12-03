@@ -26,7 +26,7 @@ SB1_PITCH = 0x1000          # the bell's pitch in SB1's SFX
 NOTE0 = 48                  # Hudson note that plays SB1_PITCH (tuning MULT)
 SFX_PITCH24, BASE_MULT = 1011.0, 0x040C   # SFX note 24 with tuning "04 0C 00 CE" (game_sfx.hudson_pitch)
 MULT = round(BASE_MULT * SB1_PITCH / (SFX_PITCH24 * 2 ** ((NOTE0 - 24) / 12)))
-HATCH_STAGES = (0x1C, 0x23, 0x24)             # 2-1 (its gate opens), 2-2 and 2-3: one sequence and tone in the ROM for their songs
+HATCH_STAGES = (0x1C, 0x23, 0x24, 0x27)       # 2-1, 2-3, 2-4 (their gates open), 2-2: one sequence and tone in the ROM for their songs
 STAGES = (0x0D, 0x11, 0x18, 0x10, 0x17) + HATCH_STAGES
 # 2-1's gate and 2-2's hatch (asm/world2.asm): SB6 Unity's Sounds/Gate Opening.wav is a sine playing chromatic notes of 16.7 ms (measured:
 # zero crossings), louder up to 0.4 s and quieter from 1.2 s on. Here: a 64-sample sine (36 bytes of BRR, looped), one

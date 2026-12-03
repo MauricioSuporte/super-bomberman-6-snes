@@ -52,7 +52,7 @@ FX_D = Fixture("w1_0D_D", picks=((8, 0), (7, 1), (8, 6), (0, 2)))
 CHAR_FX = (FX_A, FX_B, FX_C, FX_D)
 QUAD = ((3, 3), (11, 3), (3, 9), (11, 9))          # each seat's own 5 x 5 arena in 1-1 (no shared flames)
 STAGES = {0x0D: "1-1", 0x11: "1-2", 0x18: "1-3", 0x10: "1-4", 0x17: "1-5", 0x67: "1-6", 0x68: "1-7",
-          0x1C: "2-1", 0x23: "2-2", 0x24: "2-3", 0x1E: "2-4", 0x25: "2-5", 0x26: "2-6", 0x27: "2-7"}
+          0x1C: "2-1", 0x23: "2-2", 0x24: "2-3", 0x27: "2-4", 0x25: "2-5", 0x26: "2-6", 0x1E: "2-7"}
 WORLD2 = tuple(s for s, n in STAGES.items() if n.startswith("2-"))   # (features/world2.py CHAIN)
 
 
@@ -381,6 +381,8 @@ MPAUSE_IN, MPAUSE_LEN = 30, 300
 
 def music_pause_scenarios(stage):
     p = 910 if stage == 0x68 else PAUSE_FROM            # (1-7's intro holds the players: as pierce_scenarios)
+    if stage == 0x27:                                    # (2-4's song, SB2's 4-1, starts with 4 drum hits over 0.7 s)
+        p += 60
     a, b = p + MPAUSE_IN, p + MPAUSE_IN + MPAUSE_LEN
     st = [[p - 200, "music"], [p - 1, "music_end"],
           [p, "pad", 0, "start", 3], [a, "music"], [a + 5, "read", "paused", 0x1D1D, 1], [b, "music_end"],
@@ -1454,9 +1456,11 @@ def hud_var_eval(stage):
 
 
 def hud_pause_scenarios():
-    """1-1 (both character sets): the HUD during the pause menu and after it (its menu rewrites BG3)."""
+    """1-1 (both character sets): the HUD during the pause menu and after it (its menu rewrites BG3), 20 frames after
+    Start too: drawn again in one check, the lives tab never blanked (features/hud.py, asm/hud.asm .pz)."""
     st = [[1, "invincible", 1]] + _hud_shot(HUD_SHOT, "base") + [[320, "pad", 0, "start", 3]] + _hud_shot(380, "pause")
     st += [[400, "pad", 0, "start", 3]] + _hud_shot(470, "resume")
+    st += _hud_shot(420, "resume20")     # (drawn again in one check: whole 20 frames after Start; was ~60)
     return [Scenario("h_pause", 475, steps=st)]
 
 
@@ -1638,7 +1642,7 @@ def hud_pause_eval(logs, boot, tag):
     l = logs.get("h_pause")
     if not res.ok("1-1 pause: HUD scenario ran", l, ""):
         return res
-    for name in ("base", "pause", "resume"):
+    for name in ("base", "pause", "resume20", "resume"):
         _hud_screen(res, f"1-1 {name}", tag, "h_pause", name, l)
     return res
 
@@ -1783,7 +1787,7 @@ PORTAL_SFX_CMD = 0x62                    # features/portal_sfx.py CMD (SB1's bel
                                          # instead of SB5's $57 when the portal asks for group 2 $33)
 PORTAL_TYPE = 6
 PORTAL_NEXT = {0x0D: 0x11, 0x11: 0x18, 0x18: 0x10, 0x10: 0x17, 0x17: 0x67,
-               0x1C: 0x23, 0x23: 0x24, 0x24: 0x1E, 0x1E: 0x25, 0x25: 0x26, 0x26: 0x27, 0x27: 0x2B}
+               0x1C: 0x23, 0x23: 0x24, 0x24: 0x27, 0x27: 0x25, 0x25: 0x26, 0x26: 0x1E, 0x1E: 0x2B}
 PORTAL_FROM, PORTAL_TO = 120, 340        # the cell's soft block goes at PORTAL_FROM; per-frame reads until PORTAL_TO
 
 
@@ -1796,6 +1800,9 @@ def portal_scenarios(stage):
     PORTAL_TO = HATCH_TO if stage == HATCH_STAGE else globals()["PORTAL_TO"]
     st = [[1, "cell", c, 0x30], [1, "poke", 0x145A + c, 0], [1, "poke", 0x1152 + c, 0],
           [100 if stage == HATCH_STAGE else 42 if stage == GATE3_STAGE else 5, "burn", 30]]     # (2-2, 2-3: once its "start" voice is over)
+    if stage == GATE4_STAGE:             # 2-4: its enemies wait in soft blocks (asm/w24.asm): out at once, no shield, then burnt
+        st += [[k, "poke", W24_HST + a, 0] for a in range(5, 24) for k in range(1, 70)]
+        st += [[k, "poke", 0x15A2 + a, 0] for a in range(5, 24) for k in range(1, 70)] + [[36, "burn", 30]]
     if stage == GATE3_STAGE:             # 2-3: the Poyos thrown out of the first hit burn too
         st += [[k, "burn", 30] for k in (82, 117)]
     if stage == 0x17 or stage in WORLD2: # 1-5's knights, World 2's statues...: 2 HP and frames of grace -> one burn, 1 HP
@@ -1809,15 +1816,17 @@ def portal_scenarios(stage):
     st += [[k, "read", f"d{k}", 0x1152 + c, 1] for k in range(PORTAL_FROM, PORTAL_TO, 10)]
     if stage in GATE_STAGES:         # 2-1's, 2-2's gate (features/world2.py): its cells, collision and the undrawn portal, per frame
         for k in range(20, PORTAL_TO):
-            st += [[k, "read", "g0", 0x2406, 3], [k, "read", "g1", 0x2416, 3], [k, "read", "gcol", 0x1052 + GATE_CELL, 1],
+            st += [[k, "read", "g0", 0x2406, 3], [k, "read", "g1", 0x2416, 3],
+                   [k, "read", "gcol", 0x1052 + (GATE4_CELL if stage == GATE4_STAGE else GATE_CELL), 1],
                    [k, "read", "gt", 0x04FF, 0x60], [k, "read", "gm", 0x049F, 0x60], [k, "read", "gp", 0x06DF, 0x60]]
     return [Scenario("portal", PORTAL_TO + 900, steps=st)]
 
 
 GATE_STAGE, GATE_CELL = 0x1C, 0x17
 GATE3_STAGE = 0x24
+GATE4_STAGE, GATE4_CELL = 0x27, 0x17     # 2-4: a shutter at (7, 1) (features/world2.py GATE4)
 HATCH_STAGE, HATCH_TO = 0x23, 520
-GATE_STAGES = (GATE_STAGE, HATCH_STAGE, GATE3_STAGE)
+GATE_STAGES = (GATE_STAGE, HATCH_STAGE, GATE3_STAGE, GATE4_STAGE)
 
 
 def _slide_sound(res, name, l, start):
@@ -1849,8 +1858,9 @@ def _slide_sound(res, name, l, start):
 def _gate_eval(logs, stage):
     """2-1's (and 2-3's, one step more) exit: the gate at (6, 0)-(8, 1) opens as SB6 Unity's EndStageGate (closed -> half open with its sound -> open
     0.18 s later), its bottom middle cell becomes floor, the portal object waits there, never drawn."""
-    name, pics = STAGES[stage], 4 if stage == GATE3_STAGE else 3
+    name, pics = STAGES[stage], {GATE3_STAGE: 4, GATE4_STAGE: 8}.get(stage, 3)
     from sb6.features import portal_sfx as PS, voice_sfx as V, world2 as W
+    step = W.GATE4_STEP if stage == GATE4_STAGE else W.GATE_MID
     res = Result()
     l = logs.get("portal")
     if not l:
@@ -1863,7 +1873,7 @@ def _gate_eval(logs, stage):
     if len(runs) != pics:
         return res
     mid, op = runs[1][0], runs[-1][0]
-    res.ok(f"{name} gate: a picture every {W.GATE_MID} frames (up to 2 more)", all(W.GATE_MID <= b[0] - a[0] <= W.GATE_MID + 2 for a, b in zip(runs[1:], runs[2:])), f"{mid}, {op}")
+    res.ok(f"{name} gate: a picture every {step} frames (up to 2 more)", all(step <= b[0] - a[0] <= step + 2 for a, b in zip(runs[1:], runs[2:])), f"{mid}, {op}")
     acts = [k for k, g, i in l.reqs if (g, i) == (2, 0x33)]
     res.ok(f"{name} gate: 1 s after the clear request its unlocking sound, 1 s later its opening sound with the half open picture",
            len(acts) == 3 and W.GATE_WAIT - 1 <= acts[1] - acts[0] <= W.GATE_WAIT + 6
@@ -1882,7 +1892,8 @@ def _gate_eval(logs, stage):
     slide = [k for k, c in l.cmds if c == PS.CMD]
     res.ok(f"{name} gate: the opening sound (2-2's hatch) once, with the half open picture", len(slide) == 1 and 0 <= slide[0] - mid <= 2, f"{mid}, {slide}")
     _slide_sound(res, f"{name} gate: its opening sound", l, slide[0] if slide else 0)
-    res.ok(f"{name} gate: the door is cell (7, 1), no portal in the middle of the field", l.value("door") == bytes([7, 1]), l.value("door").hex())
+    door = bytes(W.GATE4 if stage == GATE4_STAGE else W.GATE)
+    res.ok(f"{name} gate: the door is cell {tuple(door)}, no portal in the middle of the field", l.value("door") == door, l.value("door").hex())
     res.ok(f"{name} gate: entering it leads to ${PORTAL_NEXT[stage]:02X}", any(m == PORTAL_NEXT[stage] for _, m in l.modes), f"modes {l.modes}")
     return res
 
@@ -1893,6 +1904,10 @@ def gate_eval(logs, boot, tag):
 
 def gate3_eval(logs, boot, tag):
     return _gate_eval(logs, GATE3_STAGE)
+
+
+def gate4_eval(logs, boot, tag):
+    return _gate_eval(logs, GATE4_STAGE)
 
 
 def hatch_eval(logs, boot, tag):
@@ -2700,6 +2715,88 @@ def _po_jumps(logs, res):
 
 def _runs0(x):
     return [a for i, a in enumerate(x) if not i or x[i - 1] != a]
+
+
+# 2-4's hidden enemies (asm/w24.asm, features/world2.py): RoboDash $0F and SB6 Unity's RedMech / Munchie / Blocker
+# ($40-$42) wait in soft blocks: state !HST $7F:EA00 + actor ($80 at the start, $81 in its block, $82 block gone, $83
+# shield, 0 out); hidden = mapping low byte $049F+obj 0 every frame; shield = $15A2 bits 2-3 (no flames, no contact)
+W24_STAGE, W24_TYPES, W24_HST = 0x27, (0x0F, 0x40, 0x41, 0x42), 0x1EA00
+W24_OPEN, W24_TO = 150, 1400                   # the hidden ones' blocks go at W24_OPEN
+
+
+def w24_fx():
+    return stage_fx(W24_STAGE)
+
+
+def w24_scenarios():
+    st = [[k, "read", "hst", W24_HST, 24] for k in list(range(40, 460)) + list(range(460, W24_TO, 20))]
+    st += [[k, "read", "cell", 0x16AA, 24] for k in range(40, W24_TO, 20)]
+    st += [[100, "read", "typ", 0x16C2, 24], [100, "read", "obj", 0x17FA, 24], [100, "read", "map", 0x1052, 0xD0],
+           [100, "read", "item", 0x145A, 0xD0], [100, "read", "enemy", 0x1152, 0xD0]]
+    st += [[k, "read", "mp", 0x049F, 0x60] for k in range(60, 460)] + [[k, "read", "ox", 0x055F, 0x60] for k in range(60, W24_OPEN)]
+    st += [[k, "read", "sh", 0x15A2, 24] for k in range(60, 460)]
+    st += [[k, "read", "m", 0x1052, 0xD0] for k in range(W24_OPEN + 10, W24_TO, 10)]
+    st += [[k, "read", "bomb", 0x0E40, 0xA0] for k in range(W24_OPEN + 10, W24_TO, 2)]   # (bomb slots: fuse ... type $0ECC)
+    st += [[W24_OPEN, "actor_free", a] for a in range(5, 10)]      # (actors 5-9: the 5 roots' order; each one's block gone, and the
+                                                                    # soft blocks next to it: room to walk)
+    return [Scenario("w24_hidden", W24_TO, steps=st)]
+
+
+def w24_eval(logs, boot, tag):
+    from sb6.features import world2 as W
+    res = Result()
+    l = logs.get("w24_hidden")
+    if not res.ok("2-4 hidden enemies: scenario ran", bool(l), "no log"):
+        return res
+    typ, obj = l.value("typ"), l.value("obj")
+    ours = [a for a in range(5, 24) if typ[a] in W24_TYPES and obj[a] != 0xFF]
+    res.ok("2-4: 5 enemies (2 RoboDash, a RedMech, a Munchie, a Blocker)", sorted(typ[a] for a in ours) == sorted(W24_TYPES + (0x0F,)),
+           " ".join(f"{typ[a]:02X}" for a in ours))
+    hst = dict(l.values["hst"])
+    cells = dict(l.values["cell"])
+    c100 = cells[100]
+    m, item = l.value("map"), l.value("item")
+    placed = [c100[a] for a in ours]
+    far = [min(abs((c & 15) - x) + abs((c >> 4) - y) for x, y in ((1, 1), (13, 1), (1, 11), (13, 11))) for c in placed]
+    res.ok("2-4: by frame 100 each one is in a soft block of its own, no item there, >= 6 cells from every corner",
+           all(hst[100][a] == 0x81 for a in ours) and len(set(placed)) == len(placed)
+           and all(m[c] & 0x30 == 0x30 and not item[c] for c in placed) and min(far) >= W.HIDDEN_FAR,
+           " ".join(f"{a}:{hst[100][a]:02X}@{c100[a]:02X}" for a in ours) + f", nearest corner {min(far)}")
+    mp = [(k, v) for k, v in l.values["mp"]]
+    ox = dict(l.values["ox"])
+    shown = [k for k, v in mp if k < W24_OPEN and any(v[obj[a]] and ox[k][obj[a] + 1] == 0 for a in ours)]
+    res.ok("2-4: never drawn while hidden (mapping 0 or x past 255: the stage's intro, frames 60-150)", not shown, f"drawn at {shown[:5]}")
+    sh = dict(l.values["sh"])
+    res.ok("2-4: no contact, no flames while hidden ($15A2 bits 2-3, once their routine runs)",
+           all(sh[k][a] & 0x0C == 0x0C for k in range(60, W24_OPEN) for a in ours if hst[k][a] & 0x80))
+    def first(a, v):
+        return min([k for k, h in hst.items() if k > W24_OPEN and h[a] == v] or [0])
+    out = {a: (first(a, 0x82), first(a, 0x83), first(a, 0x00)) for a in ours}
+    res.ok(f"2-4: the block gone, out {W.HIDDEN_WAIT} frames later, shielded {W.HIDDEN_SHIELD} frames",
+           all(b and abs(c - b - W.HIDDEN_WAIT) <= 2 and abs(d - c - W.HIDDEN_SHIELD) <= 2 for b, c, d in out.values()),
+           " ".join(f"{a}:{b}/{c}/{d}" for a, (b, c, d) in out.items()))
+    blink = []
+    for a in ours:
+        _, c, d = out[a]
+        seq = [bool(v[obj[a]]) for k, v in mp if c + 1 <= k < d - 1]
+        blink.append(sum(1 for i in range(1, len(seq)) if seq[i] != seq[i - 1]))
+    res.ok("2-4: blinks while shielded (drawn every other 4 frames), never with contact", all(n >= 20 for n in blink)
+           and all(sh[k][a] & 0x08 for a in ours for k in range(out[a][1] + 1, min(out[a][2] - 1, 460))), str(blink))
+    res.ok("2-4: once out, contact and flames again", all(not sh[k][a] & 0x08 for a in ours for k in range(out[a][2] + 2, 460)
+                                                          if typ[a] != 0x40))
+    moved = [a for a in ours if len({v[a] for k, v in cells.items() if k > W24_OPEN + W.HIDDEN_WAIT}) > 3]
+    res.ok("2-4: every one walks once out", len(moved) == len(ours), f"{moved}")
+    maps = sorted(l.values["m"])
+    soft = [(k, sum(1 for v in x if v & 0x30 == 0x30)) for k, x in maps]
+    grew = any(b[1] > a[1] for a, b in zip(soft, soft[1:]))
+    res.ok("2-4: a Blocker drops a soft block where it turns", grew, str(soft[:12]))
+    fire = [k for k, x in maps if sum(1 for v in x if v & 7 and not v & 0x80) >= 5]
+    res.ok("2-4: a RedMech explodes (its ability: flames)", bool(fire), f"{fire[:3]}")
+    red = [a for a in ours if typ[a] == 0x40]                     # (RedMechaBomb)
+    booms = {(b[0x8C + i], b[0x28 + i]) for _, b in l.values.get("bomb", []) for i in range(20) if b[0x28 + i] in red}
+    res.ok("2-4: the RedMech's explosion is a pierce bomb's (bomb type $10: through soft blocks)",
+           bool(booms) and all(t & 0x10 for t, _ in booms), f"{sorted(booms)}")
+    return res
 
 
 def w2_eval(logs, boot, tag):
@@ -3981,6 +4078,8 @@ WMAP_MAP = 270                      # frames from Start to a world map with its 
 
 def wmap_scenarios(stage):
     p = 910 if stage == 0x68 else PAUSE_FROM            # (1-7's intro holds the players: as pierce_scenarios)
+    if stage == 0x27:                                    # (2-4's song, SB2's 4-1, starts with 4 drum hits over 0.7 s)
+        p += 60
     n = p + WMAP_MAP
     st = [[p, "pad", 0, "start", 3], [p + 40, "pad", 0, "down", 3], [p + 60, "pad", 0, "start", 3],
           [p + 80, "pad", 0, "down", 3], [p + 100, "pad", 0, "start", 3]]

@@ -51,6 +51,9 @@ MAPS = {
     # intro and the 120 beats the song loops (log cut to one life: the player died at 48 and 158 s)
     "w23m": dict(midi="SB2 midi/stage-3.mid", ref="sb2_w23_song.txt", auto=True, exact=True, drums=8, gain=1.3,
                  swap={0x12: (0x0C, 0x0BC1)}, alias={0x0E: 0x00}),     # (13 samples at most: a drum of 6 notes, a wave like 00's)
+    # 2-4 (w24m): the owner's stage-4.mid is SB2's own song of its stage $40 (4-1), as w22m's (sb2_w24_song.txt: a DSP
+    # log of SB2 4-1, tools/mesen/sb2_song.lua)
+    "w24m": dict(midi="SB2 midi/stage-4.mid", ref="sb2_w24_song.txt", auto=True, exact=True, drums=8, gain=1.3),
 }
 DRUM_NOTES = 6          # a track with at most this many different notes is fitted note by note (drums)
 OFFSETS = range(-48, 49)

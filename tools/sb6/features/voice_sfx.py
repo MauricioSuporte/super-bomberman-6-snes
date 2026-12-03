@@ -35,16 +35,16 @@ from . import title_music as tm
 # only, from its piano's ARAM: sb1_music.GOOD_RING), 1-6 (its first duel: the start jingle plays once, the next duels follow on without it and no clear
 # jingle ends one)
 # 2-1 ($1C): its song leaves 3.6 KB below part B, so its ring holds every clip whole, "start" at full rate
-STAGES = (0x0D, 0x11, 0x18, 0x10, 0x17, 0x67, 0x1C, 0x23, 0x24)
+STAGES = (0x0D, 0x11, 0x18, 0x10, 0x17, 0x67, 0x1C, 0x23, 0x24, 0x27)
 # the boss stages' end (1-6 after its Golden duel, 1-7): their boss's death asks for SB5's boss victory music (id $0F =
 # set $35 + song END_SONG), which takes the SB1 song's ARAM; a "good" plays with the boss clear jingle (0/$22) from
 # a ring in what that song leaves of the sequence area (END_LO: after its sequences, up to the SFX tables at
 # $4400). Their record: stage byte END_KEY, found by vs_reset when gs_song = END_SONG on these stages
 END_SONG, END_SET, END_KEY, END_STAGES = 0x0E, 0x35, 0xFE, (0x67, 0x68)   # ($1031 = $67 the whole tournament)
 CLIPS = [("start", 0.5), ("good1", 0.5), ("good2", 0.5), ("good3", 1.0)]   # Unity's volumes
-# 2-1's, 2-2's and 2-3's gates (features/world2.py): the fan game's Sounds/Exit Open.mp3 as clip GATE_CLIP, played like a good one when
+# 2-1 to 2-4 gates (features/world2.py): the fan game's Sounds/Exit Open.mp3 as clip GATE_CLIP, played like a good one when
 # the gate opens (group 2 $33 with $7F:FB14 = 2 in those stages; 3 = loads it into the ring before: asm/game_sfx.asm vs_gate)
-GATE, GATE_STAGES, GATE_CLIP = ("exit_open", 1.0), (0x1C, 0x23, 0x24), 5      # (4 = part B)
+GATE, GATE_STAGES, GATE_CLIP = ("exit_open", 1.0), (0x1C, 0x23, 0x24, 0x27), 5      # (4 = part B)
 K_OFF = 41                  # K in a VOICE_TAB record (after 6 clips)
 CMD, CMD_GOOD = 0x63, 0x64  # Hudson SFX (pointer table entries $42-$43: SB5 points $63-$66 at a dummy)
 # "start" keys on START_DELAY main-loop passes after the start jingle's request: in 1-1 (measured in Mesen) the

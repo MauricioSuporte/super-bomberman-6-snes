@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Super Bomberman (USA) song -> note list for tools/sb6/features/sb1_music.py (research tool).
 
-    python tools/sb1_song.py LOG OUT.txt [--loop-search MIN MAX] [--grid 8]
+    python tools/sb1_song.py LOG OUT.txt [--loop-search MIN MAX] [--grid 8] [--row-range MIN MAX]
 
 LOG = S-DSP writes of SB1's own driver playing the song from its start, one line per register change:
 "START <cycle>", "W <spc cycle> <reg> <value>" (the .spc way, docs/ROM_MAP.md "Super Bomberman 1's sound
@@ -70,6 +70,8 @@ def main():
     ap.add_argument("--loop-search", nargs=2, type=int, default=(1000, 9000))
     ap.add_argument("--grid", type=int, default=4, choices=(4, 8, 12, 24),
                     help="steps a row for the key-ons of fast runs (a note that would land on the previous one of its voice)")
+    ap.add_argument("--row-range", nargs=2, type=float, default=(100.0, 200.0),
+                    help="ms a row may last (SB2's 4-1: 150 200, its 8th note; else a 2/3 row is found)")
     a = ap.parse_args()
     notes = notes_of(a.log)
     t0 = notes[0]["t"]
@@ -98,7 +100,7 @@ def main():
     import numpy as np
     x = np.array(ms)
     fit = []
-    for R in np.arange(100.0, 200.0, 0.01):
+    for R in np.arange(a.row_range[0], a.row_range[1], 0.01):
         ph = np.angle(np.exp(2j * np.pi * x / (R / 2)).mean())
         g = R / 2
         r = (x - ph / (2 * np.pi) * g) / g

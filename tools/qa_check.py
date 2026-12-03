@@ -48,7 +48,9 @@ Suites (tools/qa/suites.py has the scenarios and the ids they look for):
            running at the portal: 1-2's enemies animate; 2-1's gate (world2.py) instead of a portal
   items    1-1 to 1-5 hide their items (features/stage_items.py); the magnet bomb (item $0F): pulled toward a frozen
            enemy 4 cells away in each direction (not through a soft block), the item gives ability $20 and its picture
-  w2       (2-3: Tank / Mole colors with two Louies, riders' mine cart poses, sounds, spring under a mount, jumps that wrap)
+  w2       (2-4: its 5 enemies hidden in soft blocks, never drawn there, out 30 frames after the block, blinking and
+           harmless 120 frames, then walking; a Blocker's soft block, a RedMech's explosion)
+           (2-3: Tank / Mole colors with two Louies, riders' mine cart poses, sounds, spring under a mount, jumps that wrap)
            2-1's magnets (a bomb rolls to each from its open sides, not through a soft block) and bomb enemy (burnt,
            it becomes a lit bomb of no seat and leaves)
   louies   every Louie's Y (features/louie_abilities.py): Red stuns an enemy ahead 180 frames (its routine ours, then
@@ -136,7 +138,7 @@ def _jobs():
     out["wmap"] = [(S.stage_fx(st), S.wmap_scenarios(st), S.wmap_eval(st), f"s{st:02X}_4p_wmap")
                    for st in S.PAUSE_STAGES]
     out["wmap"].append((S.stage_fx(0x0D), S.wmap_music_scenarios(), S.wmap_music_eval, "s0D_wmap_music"))
-    out["portal"] = [(S.portal_fx(st), S.portal_scenarios(st), {S.GATE_STAGE: S.gate_eval, S.HATCH_STAGE: S.hatch_eval, S.GATE3_STAGE: S.gate3_eval}.get(st) or S.portal_eval(st), f"s{st:02X}_portal")
+    out["portal"] = [(S.portal_fx(st), S.portal_scenarios(st), {S.GATE_STAGE: S.gate_eval, S.HATCH_STAGE: S.hatch_eval, S.GATE3_STAGE: S.gate3_eval, S.GATE4_STAGE: S.gate4_eval}.get(st) or S.portal_eval(st), f"s{st:02X}_portal")
                      for st in S.PORTAL_NEXT]
     out["portal"].append((S.portal_fx(0x0D), S.clock_carry_scenarios(), S.clock_carry_eval, "s0D_clock_carry"))
     out["spawn"].append((S.SHIELD_FX, S.shield_scenarios(), S.shield_eval, "s0D_shield"))
@@ -144,6 +146,7 @@ def _jobs():
     out["items"] = [(S.stage_fx(st), S.items_scenarios(), S.items_eval(st), f"s{st:02X}_4p_items")
                     for st in S.PORTAL_NEXT if st not in S.WORLD2]     # (World 2 keeps SB5's lists for now)
     out["w2"] = [(S.portal_fx(0x1C), S.w2_scenarios(), S.w2_eval, "s1C_w2"),
+                 (S.w24_fx(), S.w24_scenarios(), S.w24_eval, "s27_w24"),
                  (S.portal_fx(0x23), S.gur_scenarios(), S.gur_eval, "s23_w2"),
                  (S.portal_fx(0x23), S.flame_scenarios(), S.flame_eval, "s23_flame"),
                  (S.PO_FX, S.po_far_scenarios(), S.po_far_eval, "s24_poyo_far"),

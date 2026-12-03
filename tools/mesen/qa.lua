@@ -293,6 +293,12 @@ end
 function OPS.apu(st) emu.write(0x2140 + st[3], st[4], emu.memType.snesMemory) end   -- apu port value: CPU -> APU port 0-3
 function OPS.pokew(st) wr(st[3], st[4]) wr(st[3] + 1, st[4] >> 8) end
 function OPS.cell(st) wr(0x1052 + st[3], st[4]) end
+function OPS.actor_free(st)   -- actor_free actor: its cell and the soft blocks next to it gone (2-4: a hidden one out, room to walk)
+  local c = r(0x16AA + st[3])
+  wr(0x1052 + c, 0)
+  for _, d in ipairs({1, -1, 16, -16}) do if r(0x1052 + c + d) == 0x30 then wr(0x1052 + c + d, 0) end end
+end
+function OPS.actor_cell(st) wr(0x1052 + r(0x16AA + st[3]), st[4]) end   -- actor_cell actor value: its cell's $1052 (2-4: a hidden enemy's block gone)
 function OPS.item(st)
   local c = cell_of(st[3])
   if st[5] then c = c + st[5] end
@@ -322,10 +328,11 @@ end
 -- flame x y: the first enemy of type $0C goes to the cell and tries its attack at once ($1ECA = $FF; nothing once it attacked: steps can repeat it), the other enemies
 -- go to the corner (1, 1) and lose their OBJ contact with the seats (actor x/y, cell, object)
 local flamed = false
+local flame_moved = false    -- (an attack of its own before it was put there does not count)
 function OPS.flame(st)
   local first = true
   for a = 5, 23 do
-    if r(0x17FA + a) ~= 0xFF and r(0x16C2 + a) == 0x0C and r(0x1D4E + a) == 0x32 then flamed = true end
+    if flame_moved and r(0x17FA + a) ~= 0xFF and r(0x16C2 + a) == 0x0C and r(0x1D4E + a) == 0x32 then flamed = true end
   end
   if flamed then return end
   for a = 5, 23 do
@@ -334,6 +341,7 @@ function OPS.flame(st)
       local x, y = 1, 1
       if first and r(0x16C2 + a) == 0x0C then
         x, y, first = st[3], st[4], false
+        flame_moved = true
         wr(0x1ECA + a, 0xFF)
       end
       local c = r(0x16AA + a)
@@ -583,6 +591,15 @@ function OPS.watchw(st)
     W(string.format("WW %d %d %02X%04X %04X %02X", k, s["ppu.scanline"], s["cpu.k"], s["cpu.pc"], a & 0xFFFF, v))
   end, emu.callbackType.write, st[3], st[4])
 end
+-- execp a until: "EP k pc p x y db" at each execution of a (24-bit) until frame `until` (research)
+function OPS.execp(st)
+  local stop = st[4]
+  emu.addMemoryCallback(function()
+    if k > stop then return end
+    local s = emu.getState()
+    W(string.format("EP %d %06X %02X %04X %04X %02X", k, st[3], s["cpu.ps"], s["cpu.x"], s["cpu.y"], s["cpu.dbr"]))
+  end, emu.callbackType.exec, st[3], st[3])
+end
 -- caller a until: "CA k pc ret" at each execution of a (24-bit) until frame `until`: the JSL return address
 -- (stack bytes S+1..S+3) and the one below it (research)
 function OPS.caller(st)
@@ -770,6 +787,7 @@ local function begin(i)
     return
   end
   flamed = false
+  flame_moved = false
   watch, forced, invincible, runs, killing, extra_pads, burning, clown_burn, burnt = {}, {}, sc.invincible ~= false, 0, false, {}, 0, 0, {}
   dsp_on = false
   shows = {}

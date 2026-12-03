@@ -223,6 +223,8 @@ gs_sound:
     beq .gate
     cmp #!GATE_STAGE3
     beq .gate
+    cmp #!GATE_STAGE4
+    beq .gate
     cmp #$1C
     pla
     bcs .no

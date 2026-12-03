@@ -266,6 +266,8 @@ def main():
           f"{vo['bytes']} bytes of ROM; rings " + ", ".join(f"${r:04X} ({n} blocks{', with B' if sh else ''}{f', start {lw} semitones lower' if lw else ''})"
                                                 for r, n, sh, lw in vo["rings"]))
 
+    recs = sb1_enemies.relocate_types(rb)       # enemy records with types $40 on (2-4's), after every change of one
+    print(f"enemy records: types 1-$42 at ${recs:06X}")
     rb.set_title("SUPER BOMBERMAN 6")
     world_map.check_shared(rb)                  # the map drivers' parts read from other data
     rb.fix_checksum()

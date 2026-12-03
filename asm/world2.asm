@@ -62,6 +62,8 @@ w2_gate:
     beq +
     cmp #!STAGE3
     beq +
+    cmp #!STAGE4
+    beq +
     jmp .over
 +   lda.l !GATETIME
     inc
@@ -78,8 +80,17 @@ w2_gate:
     bra .end
 +   cmp #!GATEWAIT+!GATESTEP
     bne +
+    pha
     lda #$04                    ; it opens: Gate Opening (2-2's)
     jsr gate_sound
+    pla
++   pha
+    lda.l $7E1031
+    cmp #!STAGE4
+    beq .four
+    pla
+    cmp #!GATEWAIT+!GATESTEP
+    bne +
     ldx #$00
     bra .draw
 +   ldx #$06
@@ -114,6 +125,40 @@ w2_gate:
     plb
     plp
     rtl
+; 2-4: one cell, its pictures 1 .. 7 (7 open) every !GATE4STEP frames from the Gate Opening sound on
+.four:
+    pla
+    sec
+    sbc #!GATEWAIT+!GATESTEP
+    bcc .end
+    bit #!GATE4STEP-1
+    bne .end
+    lsr
+    lsr
+    inc                         ; (picture 0 = closed, in the map: 1 .. 7 from the sound on)
+    cmp #$08
+    bcs .end
+    pha
+    tax
+    lda.l gate4_ids,x
+    pha
+    ldx #!GATECELL4
+    stx $AE
+    sta.l $7E2400,x
+    sta.l $7E2500,x
+    lda $1B7C
+    jsl $C007B8
+    lda #$00
+    xba
+    pla
+    jsl $C0420A
+    sep #$30
+    pla
+    cmp #$07
+    bne .end
+    lda #$00
+    sta $1052+!GATECELL4
+    bra .over
 
 ; A = the request game_sfx's gs_sound reads with group 2 $33 (PKIND)
 gate_sound:
@@ -159,6 +204,8 @@ gate_cells:
     db !GATECELLS,!GATECELLS,!GATECELLS,!GATECELLS,!GATECELLS,!GATECELLS
 gate_ids:
     db !GATEIDS
+gate4_ids:
+    db !GATE4IDS
 
 ; 2-2's hatch (JSL, world1's clear op): as SB6 Unity's EndStageGateAnimated: !HWAIT frames, the unlocking sound (2-1's
 ; clip), !HSTEP frames, then portal_task (asm/world1.asm, !HREQ) makes the portal object, which is the hatch sliding away

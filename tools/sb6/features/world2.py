@@ -23,7 +23,11 @@
 * SB5's map without the outer ring of springs (OUTER_SPRINGS), the gate of SB6 Unity's 2-3 (assets/world2/door23.png, 3 open
   pictures) in 2-1's cells, opened by the same w2_gate with the same sounds.
 * SB6 Unity's PoyoTank / PoyoMole (sb1_enemies.KINDS, features/poyo.py) and their mounts.
-2-4 to 2-7 are SB5 zone 2 stages until the owner picks theirs. Music: 2-1 to 2-3 = features/sb1_music.py "w21m" - "w23m",
+2-4 ($27, SB5's 2-12, two arenas and a corridor):
+* SB6 Unity's 2-4 gate, 3 x 2 cells with the shutter at (7, 1) as the other World 2 gates (GATE4, assets/world2/door24.png, 8 pictures, BG palette 7), _stage24.
+* SB5's RoboDash and SB6 Unity's RedMechaBomb / MunchieJump / Blocker (sb1_enemies.KINDS, asm/w24.asm), hidden in soft
+  blocks: they come out as soon as theirs has burnt (HIDDEN_WAIT), blinking and harmless for HIDDEN_SHIELD frames.
+2-5 to 2-7 are SB5 zone 2 stages until the owner picks theirs. Music: 2-1 to 2-4 = features/sb1_music.py "w21m" - "w24m",
 the others SB5's.
 """
 import os
@@ -39,13 +43,14 @@ from ..snesgfx import encode_4bpp
 ASSETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "assets", "world2")
 ASM = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "asm", "world2.asm")
 NEXT_WORLD = 0x2B                  # World 3's first stage (SB5's)
-CHAIN = [                          # (stage id, number, next stage): SB5's 2-1 2-8 2-9 (toys) 2-3 (castle) 2-10 2-11 (toys) 2-12
-    (0x1C, 1, 0x23), (0x23, 2, 0x24), (0x24, 3, 0x1E), (0x1E, 4, 0x25), (0x25, 5, 0x26), (0x26, 6, 0x27),
-    (0x27, 7, NEXT_WORLD),        # (the other furnace stages, $20-$22, have no safe start for P3 / P4)
+CHAIN = [                          # (stage id, number, next stage): SB5's 2-1 2-8 2-9 (toys) 2-12 2-10 2-11 (toys) 2-3 (castle)
+    (0x1C, 1, 0x23), (0x23, 2, 0x24), (0x24, 3, 0x27), (0x27, 4, 0x25), (0x25, 5, 0x26), (0x26, 6, 0x1E),
+    (0x1E, 7, NEXT_WORLD),        # (the other furnace stages, $20-$22, have no safe start for P3 / P4)
 ]
 STATUE, ROBOT, BOMB, TOY, TOY2 = 0x09, 0x0A, 0x0B, 0x0D, 0x0E
 FLAME, EMBER, GURORIN = 0x0C, 0x10, 0x38
 PTANK, PMOLE = 0x3B, 0x37
+ROBODASH_T = 0x0F
 # stages whose enemies are placed here: (x, y, type); 6 or more walking cells away from the four corners
 # (tools/coop4_check.py). Stages not listed keep SB5's.
 ENEMIES = {
@@ -54,6 +59,8 @@ ENEMIES = {
     0x1E: [(7, 2, STATUE), (5, 8, STATUE), (7, 8, ROBOT), (9, 8, STATUE), (9, 6, ROBOT)],
     0x24: [(9, 7, PTANK), (3, 7, PMOLE), (5, 5, PTANK), (11, 7, PMOLE)],
     0x25: [(3, 7, TOY), (5, 9, TOY2), (7, 7, TOY2), (9, 9, TOY2), (11, 7, TOY)],
+    # 2-4: Unity's two of each, made in the corridor and hidden there until asm/w24.asm puts them in soft blocks
+    0x27: [(7, 6, ROBODASH_T), (7, 6, ROBODASH_T), (7, 6, 0x40), (7, 7, 0x41), (7, 7, 0x42)],
 }
 # world map markers 2-1..2-7 (centre of each on the screen, like world1.MARKERS): up the ships
 MARKERS = [(131, 176), (131, 148), (82, 122), (180, 122), (131, 118), (131, 88), (131, 56)]
@@ -84,6 +91,25 @@ GATE3_PAL = 4                      # BG palette (CGRAM $40): the walls'; SB5 lea
 GATE3_COLORS = [(40, 104, 168), (88, 144, 200), (128, 200, 240), (192, 96, 48), (232, 136, 88), (248, 192, 136)]
 GATE3_IDS = []                     # (filled by _stage23: the two steps' metatiles, then the open picture's)
 THEME3, ARC3, MAP3_PTR, THEME3_IDS = 10, 9, 0xD0A2DC, 18
+# 2-4 (SB5's 2-12, stage $27: map $1C, theme $0B, set 4 archive / palette $0A): SB6 Unity's 2-4 gate, 3 x 2 cells as
+# Unity's Stage_2-4 draws them ((6, 0)-(8, 1): BigLigthRigth and DoorDOwn's first pictures over 2-4Tiles 41 / 42 / 41 flipped)
+# with the shutter (2-4Tiles 50-53, 66-69: closed, then rolled up a step each 4 frames, Unity's openAnimSeconds 0.5) in the
+# bottom middle one (GATE4 = (7, 1), the other World 2 gates' door cell); its 20 colors made 15 (assets/world2/door24.png,
+# grays a step apart merged) in BG palette 7; its enemies all come out of soft blocks (HIDDEN: Unity's
+# EnemySpawnDestructibleTileHandler)
+GATE4_STAGE = 0x27
+GATE4 = (7, 1)
+GATE4_PAL, GATE4_PICS = 7, 8
+GATE4_STEP = 4
+GATE4_PNG = "door24.png"           # assets/world2: 48 x 256, the 8 pictures of the 3 x 2 cells
+THEME4, ARC4, MAP4_PTR, MAP4, THEME4_IDS = 11, 10, 0xD0A2E8, 0xD0ABCE, 38
+GATE4_IDS = []                     # (filled by _stage24: the 8 pictures' metatile at GATE4, the shutter's cell)
+# hidden enemies: (type, how many) -> random soft blocks 6 or more walking cells from every corner (asm/w24.asm)
+ROBODASH = 0x0F
+HIDDEN_WAIT, HIDDEN_SHIELD = 1, 120    # frames: block gone -> enemy out (at once: the owner's call, Unity waits 0.5 s);
+                                       # blinking, untouchable (2 s)
+HIDDEN_FAR = 6                     # cells across + down from the nearest corner
+REDMECH, MUNCHIE, BLOCKER = 0x40, 0x41, 0x42
 SPRING_ID, FLOOR3_ID = 0x11, 0x03
 # SB5's outer ring of springs, gone (the inner ten stay)
 OUTER_SPRINGS = [(x, y) for y in (2, 10) for x in (3, 5, 7, 9, 11)] + [(x, y) for x in (2, 12) for y in (3, 5, 7, 9)]
@@ -138,6 +164,10 @@ OLD_DATA = [  # (region, start, size, crc32, purpose); an LZ's first byte stays 
     ("free_d0_theme10", 0xD00A56, 144, 0xB61D0C7F, "freed SB5 theme $0A metatiles"),
     ("free_cc_type3b", 0xCC16C2, 342, 0x78CFC6F4, "freed SB5 type $3B tiles (set 8 archive $30; placed by no stage)"),
     ("free_d0_coll10", 0xD08196, 18, 0xB94F4AE9, "freed SB5 theme $0A collision"),
+    ("free_cd_stage10", 0xCD6698, 2141, 0x4710A119, "freed SB5 2-12 stage tiles (set 4 archive $0A)"),
+    ("free_d0_map1c", 0xD0ABCF, 57, 0x159430E7, "freed SB5 stage map $1C"),
+    ("free_d0_theme11", 0xD00AE6, 304, 0xA26D588E, "freed SB5 theme $0B metatiles"),
+    ("free_d0_coll11", 0xD081A8, 38, 0x06D79DD0, "freed SB5 theme $0B collision"),
 ]
 STAGE_DATA = ("free_cd_stage7", "free_d0_map10", "free_d0_theme7", "free_d0_coll7")
 
@@ -209,8 +239,8 @@ def _door(tiles, frames=None, pal=DOOR_PAL, first=MAGNET_ID + 4, spare=None):
         return t | pal << 10
     meta, ids = [], []
     for fr in frames or door_frames():
-        for cy in (0, 16):
-            for cx in (0, 16, 32):
+        for cy in range(0, fr.shape[0], 16):
+            for cx in range(0, fr.shape[1], 16):
                 w = tuple(word(fr[cy + y:cy + y + 8, cx + x:cx + x + 8].copy()) for y in (0, 8) for x in (0, 8))
                 if w not in meta:
                     meta.append(w)
@@ -399,6 +429,68 @@ def _stage23(rb):
     rb.patch(MAP3_PTR, b"\xf6\xaa\xd0", rb.le24(a), "2-3: map $18")
 
 
+def _stage24(rb):
+    """2-4: the gate's 3 x 2 cells (8 pictures: the shutter rolls up in the bottom middle one) as tiles of set 4 archive $0A
+    (after its own) and metatiles of theme $0B (after its own), its 15 colors in BG palette 7 (set 4 palette $0A grown
+    to it: nothing in the stage draws with it); map $1C with the closed picture at gate4_cells()."""
+    from PIL import Image
+    e = 0xE30000 + _w(rb, 0xC01C96 + 2 * 4) + 8 * (ARC4 - 1)
+    size, src = _w(rb, e + 2), int.from_bytes(rb.d[off(e) + 4:off(e) + 7], "little")
+    if (size, src) != (0xB80, 0xCD6697):
+        raise BuildError("world2: set 4 archive $0A is not SB5's")
+    tiles = _lz(rb, src, size)
+    pt = 0x810000 + _w(rb, 0xC00379 + 2 * 4) + 2 * (ARC4 - 1)
+    p = 0x810000 + _w(rb, pt)
+    if (_w(rb, p), _w(rb, p + 2)) != (32, 80):
+        raise BuildError("world2: set 4 palette $0A is not SB5's")
+    mt, ct = _w(rb, 0xD00000 + 2 * (THEME4 - 1)), _w(rb, 0xD08000 + 2 * (THEME4 - 1))
+    if (mt, ct) != (0x0AE6, 0x81A8):
+        raise BuildError("world2: theme $0B is not SB5's")
+    ids = THEME4_IDS
+    if any(_w(rb, 0xD00000 + mt + 8 * i + 2 * k) >> 10 & 7 == GATE4_PAL for i in range(ids) for k in range(4)):
+        raise BuildError(f"world2: theme $0B draws with palette {GATE4_PAL}")
+    im = Image.open(os.path.join(ASSETS, GATE4_PNG)).convert("RGB")
+    if im.size != (48, 32 * GATE4_PICS):
+        raise BuildError(f"assets/world2/{GATE4_PNG} must be 48 x {32 * GATE4_PICS}")
+    px = np.array(im).astype(int) >> 3
+    colors = sorted({tuple(int(v) for v in c) for row in px for c in row}, key=sum)
+    if len(colors) > 15:
+        raise BuildError(f"{GATE4_PNG}: {len(colors)} colors (15 at most)")
+    pal = [0] + [r | g << 5 | b << 10 for r, g, b in colors] + [0] * (15 - len(colors))
+    old = bytes(rb.d[off(p):off(p) + 4 + 2 * 80])
+    a = rb.alloc(["free_81_stage45", "free_81_stage2", "free_81", "free_81_tankpal", "bank81"], struct.pack("<HH", 32, 96) + old[4:] + struct.pack("<16H", *pal),
+                 f"2-4: set 4 palette $0A + palette {GATE4_PAL} (the gate's colors)")
+    rb.patch(pt, rb.le16(p & 0xFFFF), rb.le16(a & 0xFFFF), "2-4: set 4 palette $0A (grown to palette 7)")
+    idx = np.array([[1 + colors.index(tuple(int(v) for v in c)) for c in row] for row in px], np.uint8)
+    newtiles, meta, cells = _door(tiles, [idx[32 * k:32 * k + 32] for k in range(GATE4_PICS)], GATE4_PAL, ids)
+    GATE4_IDS[:] = cells[4::6]                       # (the bottom middle cell: the shutter)
+    if any(cells[6 * k + c] != cells[c] for k in range(GATE4_PICS) for c in (0, 1, 2, 3, 5)):
+        raise BuildError(f"{GATE4_PNG}: only the bottom middle cell may change between the pictures")
+    mdata = bytes(rb.d[off(0xD00000 + mt):off(0xD00000 + mt) + 8 * ids]) + struct.pack(f"<{len(meta)}H", *meta)
+    coll = bytes(rb.d[off(0xD00000 + ct):off(0xD00000 + ct) + ids]) + b"\x80" * (len(meta) // 4)
+    if int.from_bytes(rb.d[off(MAP4_PTR):off(MAP4_PTR) + 3], "little") != MAP4:
+        raise BuildError("world2: map $1C is not SB5's")
+    grid = bytearray(_lz(rb, MAP4, 256))
+    gc = gate4_cells()
+    if [grid[c] for c in gc] != [0x04, 0x04, 0x04, 0x03, 0x03, 0x03]:
+        raise BuildError("world2: 2-4's gate cells are not top wall over floor")
+    for k, c in enumerate(gc):
+        grid[c] = cells[k]
+    _free(rb, ("free_cd_stage10", "free_d0_map1c", "free_d0_theme11", "free_d0_coll11"))
+    _arc_patch(rb, e, newtiles, ["free_cd_stage10", "free_cd_stage9", "free_cd_stage8", "free_c9_sheets"], "2-4: stage tiles (set 4 archive $0A) + the gate")
+    for a0, data, what in ((0xD00000 + 2 * (THEME4 - 1), mdata, "metatiles"), (0xD08000 + 2 * (THEME4 - 1), coll, "collisions")):
+        a = rb.alloc(["free_d0_theme11", "free_d0_coll11", "free_d0_theme8", "free_d0_coll8", "d0"], data,
+                     f"2-4: theme $0B {what} + the gate")
+        rb.patch(a0, bytes(rb.d[off(a0):off(a0) + 2]), rb.le16(a & 0xFFFF), f"2-4: theme $0B {what}")
+    a = rb.alloc(["free_d0_map1c", "free_d0_map18", "free_d0_map17", "free_d4_options", "bulk"], lz.compress(bytes(grid)),
+                 "2-4: map $1C (gate)")
+    rb.patch(MAP4_PTR, rb.le24(MAP4), rb.le24(a), "2-4: map $1C")
+
+
+def gate4_cells():
+    return [16 * y + x for y in (GATE4[1] - 1, GATE4[1]) for x in (GATE4[0] - 1, GATE4[0], GATE4[0] + 1)]
+
+
 def _fires(rb):
     """SB5's ember (type $0B's record, tiles, colors) in type $10's slot and its red flame (type $0C) in one 15-color
     palette: the cheapest pair of colors (pixels of the rarer one x distance) merged until 15 are left."""
@@ -549,6 +641,7 @@ def apply(rb):
     fires = _fires(rb)
     _stage22(rb)
     _stage23(rb)
+    _stage24(rb)
     _free(rb, ("free_cc_type37", "free_cc_type3b"))   # (the Gurorin replaced set 8 archive $32, the Poyos
     #   archive $30: sb1_enemies.apply)
     reg = rb.regions["c5"]
@@ -559,6 +652,8 @@ def apply(rb):
         "GATETIME": f"${GATE_TIME:06X}", "GATEWAIT": str(GATE_WAIT), "GATEMID": str(GATE_MID),
         "GATECELL": f"${16 * GATE[1] + GATE[0]:02X}", "GATECELLS": ",".join(f"${c:02X}" for c in gate_cells()),
         "GATEIDS": ",".join(str(i) for i in GATE_IDS + HATCH_IDS + GATE3_IDS), "STAGE3": f"${GATE3_STAGE:02X}", "STAGE2": f"${HATCH_STAGE:02X}",
+        "STAGE4": f"${GATE4_STAGE:02X}", "GATECELL4": f"${16 * GATE4[1] + GATE4[0]:02X}", "GATE4STEP": str(GATE4_STEP),
+        "GATE4IDS": ",".join(str(i) for i in GATE4_IDS),
         "HREQ": f"${HATCH_REQ:06X}", "HMADE": f"${HATCH_MADE:06X}", "GATESTEP": str(HATCH_STEP), "HWAIT": str(HATCH_WAIT), "HSTEP": str(HATCH_STEP),
         "HLOAD": str(HATCH_LOAD), "HPASS": str(HATCH_PASS)})
     start, end = reg.cursor, syms["end"]

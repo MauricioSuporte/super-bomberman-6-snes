@@ -65,7 +65,9 @@ Super Bomberman 6: SNES ROM hack of *Super Bomberman 5 (USA)*. See README.md
   edited ones get new tiles. Palettes equal to his share his ids `$5A + n`.
   Animations over 32 tiles are streamed pose by pose (<= 16 tiles each,
   double-buffered page, `bomber_stream` / `stream_nmi` in asm/bombers.asm).
-* World 2: `features/world2.py` (`CHAIN`, `ENEMIES`, 2-1's magnets, bomb enemy and exit gate = no portal; 2-2 = SB5's furnace `$23`: vents, the Gurorin, its hatch; 2-3 = SB5's toys `$24`: inner springs, its gate, PoyoTank / PoyoMole and their mounts = `features/poyo.py` + `asm/poyo.asm`, Louie characters 8 / 7, sounds `features/poyo_sfx.py` (ARAM kept on every stage); docs/ROM_MAP.md "World 2"); 2-4 to 2-7
+* World 2: `features/world2.py` (`CHAIN`, `ENEMIES`, 2-1's magnets, bomb enemy and exit gate = no portal; 2-2 = SB5's furnace `$23`: vents, the Gurorin, its hatch; 2-3 = SB5's toys `$24`: inner springs, its gate, PoyoTank / PoyoMole and their mounts = `features/poyo.py` + `asm/poyo.asm`, Louie characters 8 / 7, sounds `features/poyo_sfx.py` (ARAM kept on every stage); 2-4 = SB5's 2-12 `$27`: Unity's 3 x 2 gate (BG palette 7) with its shutter at (7, 1)
+  as the others, 2 RoboDash + one each of Unity's RedMech / Munchie / Blocker (types `$40-$42`, records relocated by `sb1_enemies.relocate_types`)
+  hidden in soft blocks, `asm/w24.asm`; docs/ROM_MAP.md "World 2"); 2-5 to 2-7
   are provisional SB5 stages the owner replaces one by one. Its stages go through every stage suite, coop4 and flames.
 * Title OPTIONS: `features/options.py` turns it into a title submenu (DISCORD ->
   QR code from `assets/options/discord_qr.png`, BG3 set 5 arrangements 6-7);

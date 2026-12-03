@@ -60,6 +60,13 @@ def _horn_side(h):
     return [(h, 16)] + [(h + i, 3) for i in range(1, 5)] + [(h + 5, 16)] + [(h + i, 3) for i in range(4, -1, -1)]       # tools/sb1_enemy_frames.py: SB1 piece (dx, dy) -> SB5 piece (dx, dy - 1)
 # page 1: a second mapping table, ids from MAP_FIRST again, for the kinds whose animations come after every
 # page 0 kind's (asm/bombers.asm enemy_map tells them apart by the object's animation, !ENANIM2)
+W24_ARC, W24_PAL = 0x39, 0x10      # 2-4's sheet: set 8 archive (a new entry) and palette (type $10's old one)
+SET8_ARCS = 0x38                 # SB5's set 8 archive table: ids 1-$38 (set 6's table follows it)
+EXTRA_TYPES = {}                 # type ($40 on) -> 16-byte record (relocate_types)
+W24_ASM = os.path.join(ROOT, "asm", "w24.asm")
+W24_REGION = "music_fe"
+ROBODASH = 0x0F
+SYMS = {}
 KINDS = {
     # (start: the record's animation, shown from the enemy's creation: the spring faces down, as SB1's)
     "spring": dict(type=0x02, sheet="sb1_2-1_spring", routine="sb1_spring", cell=SB1_CELL, fit=True, page=1,
@@ -111,9 +118,24 @@ KINDS = {
                      hits=2, start=1, use=(0x30, 0x34),
                      anims=[[(c + 2, 9), (c + 1, 9), (c, 9), (c + 1, 9)] for c in (14, 8, 17, 11)]
                      + [[(20, 4), (21, 4)], [(22, 15), (23, 60)], [(23, 15), (22, 60)]]),
+    # 2-4: SB6 Unity's RedMechaBomb, MunchieJump and Blocker (Sprites/Enemies, tools/unity_enemy_sheet.py: sheet sb6_w24) on one
+    # sheet of 64 tiles in one OBJ palette, as asm/w24.asm actors (with SB5's RoboDash, type $0F: 2 enemy palettes). New
+    # types $40-$42 (EXTRA_TYPES: the record table grows, relocate_types), a new set 8 archive (W24_ARC: the table grows)
+    # and set 8 palette $10 (type $10's, unused since 2-2's ember took the fires' palette: new data). Cells: RedMech walk
+    # down 0-1, up 2-3, left 4-5, right 6-7, land 8-10, bomb 11-13; Munchie down 14-16, up 17-18, left 19-20, right 21-22;
+    # Blocker left 23-25, right 26-28. Unity's frame times (RedMech 0.25 s, Munchie 0.05 / 0.083 s, Blocker 0.167 s).
+    "redmech": dict(type=0x40, sheet="sb6_w24", routine="sb6_redmech", cell=(32, 32, 8, 16), fit=True, page=5, hits=2,
+                    use=(W24_ARC, W24_PAL), pal="w24", anims=[[(6, 15), (7, 15)], [(0, 15), (1, 15)], [(4, 15), (5, 15)], [(2, 15), (3, 15)],
+                                                   [(c, 15) for c in (8, 9, 10, 11, 12, 13, 12, 11, 12, 13, 12, 12, 12, 10, 9, 8)]]),
+    "munchie": dict(type=0x41, sheet="sb6_w24", routine="sb6_munchie", cell=(32, 32, 8, 16), fit=True, page=5, hits=1,
+                    use=(W24_ARC, W24_PAL), pal="w24", anims=[[(21, 5), (22, 5)], [(14, 3), (15, 3), (16, 3), (15, 3)], [(19, 5), (20, 5)],
+                                                   [(17, 6), (18, 6)]]),
+    "blocker": dict(type=0x42, sheet="sb6_w24", routine="sb6_blocker", cell=(32, 32, 8, 16), fit=True, page=5, hits=1,
+                    use=(W24_ARC, W24_PAL), pal="w24", anims=[[(26, 10), (27, 10), (28, 10)]] + [[(23, 10), (24, 10), (25, 10)]] * 3),
 }
 ORDER = sorted(KINDS, key=lambda n: KINDS[n].get("page", 0))   # page 0 kinds first (stable)
-PAGES = 5                        # (page 4: the mounts, features/poyo.py)
+PAGES = 6                        # (page 4: the mounts, features/poyo.py; their animations before page 5's)
+MOUNT_PAGE = 4
 # 1-7's boss = SB1 2-8's clown mask (tools/sb1_clown_frames.py): CLOWN_PICS pictures of CLOWN_W x CLOWN_H (row 0;
 # row 1 = the same in SB1's red flash palette), its center (SB1 obj x, y - 32) at CLOWN_CENTER; drawn on BG2
 # (asm/sb1_enemies.asm clown) in BG palettes CLOWN_PALS of the 1-7 arena (features/sb1_stages.py "sb1_4-8")
@@ -642,13 +664,16 @@ def clown_alloc(rb, bg):
         raise BuildError(f"clown: its pictures went to ${a:06X}, the code reads ${CLOWN_AT:06X}")
 
 
-def code(rb, bg, po):
+def code(rb, bg, po, mount_anims=0):
     from .. import asar
     from .world1 import NEXT_WORLD
     region = rb.regions[CODE_REGION]
     anims, aid = {}, ANIM_FIRST                          # each kind's first animation (apply() hands them out in order)
     for name in ORDER:
         k = KINDS[name]
+        if k.get("page", 0) > MOUNT_PAGE and mount_anims is not None:
+            aid += mount_anims                           # (the mounts' before page 5's)
+            mount_anims = None
         anims[name] = aid
         aid += len(k["anims"])
     runs, syms = asar.assemble_into(rb.d, ASM, {"ORG": f"${region.cursor:06X}",
@@ -675,7 +700,52 @@ def code(rb, bg, po):
             raise BuildError(f"sb1_enemies.asm wrote outside its section at file offset {o:06X}")
         out[o:o + len(d)] = d
     rb.alloc(CODE_REGION, bytes(out[off(start):off(end)]), "SB1 enemies: routines, 1-7's clown (asm/sb1_enemies.asm)")
+    from . import world2
+    reg = rb.regions[W24_REGION]
+    runs, wsyms = asar.assemble_into(rb.d, W24_ASM, {
+        "ORG": f"${reg.cursor:06X}", "ARED": f"${anims['redmech']:02X}", "AMUN": f"${anims['munchie']:02X}",
+        "ABLK": f"${anims['blocker']:02X}", "STAGE": f"${world2.GATE4_STAGE:02X}", "WAIT": str(world2.HIDDEN_WAIT),
+        "SHIELD": str(world2.HIDDEN_SHIELD), "FAR": str(world2.HIDDEN_FAR), "ROBO": f"${ROBODASH:02X}",
+        "AFIRST": f"${KINDS['redmech']['type']:02X}"})
+    start, end = reg.cursor, wsyms["end"]
+    out = bytearray(rb.d)
+    for o, d in runs:
+        if not (off(start) <= o and o + len(d) <= off(end)):
+            raise BuildError(f"w24.asm wrote outside its section at file offset {o:06X}")
+        out[o:o + len(d)] = d
+    rb.alloc(W24_REGION, bytes(out[off(start):off(end)]), "2-4: its enemies, hidden in soft blocks (asm/w24.asm)")
+    SYMS.update(wsyms)
+    syms = dict(syms, **{k: v for k, v in wsyms.items() if k != "end"})
     return syms
+
+
+def _record(rb, t, old, new, label):
+    if t < 0x40:
+        rb.patch(RECORDS + 16 * (t - 1), old, new, label)
+    else:
+        EXTRA_TYPES[t] = new + b"\x00"
+
+
+def _grow_set8(rb):
+    """Set 8's archive table (bank $E3) copied with one more entry, W24_ARC (RoboDash's flags; size and data set by apply)."""
+    at = 0xE30000 + _w(rb, 0xC01C96 + 2 * 8)
+    if at != 0xE3BF80 or W24_ARC != SET8_ARCS + 1:
+        raise BuildError("SB1 enemies: set 8's archive table is not SB5's")
+    tab = bytes(rb.d[off(at):off(at) + 8 * SET8_ARCS])
+    a = rb.alloc("e3_tables", tab + tab[8 * (0x11 - 1):8 * 0x11], "set 8 archive table + 2-4's enemies (id $39)")
+    rb.patch(0xC01C96 + 2 * 8, b"\x80\xbf", rb.le16(a & 0xFFFF), "set 8 archive table: one more entry")
+
+
+def relocate_types(rb):
+    """The enemy records ($C3:005C, types 1-$3F) copied with EXTRA_TYPES after them, read there by SB5's 4 readers
+    (last thing in the build: every in-place change of a record is in the copy)."""
+    if sorted(EXTRA_TYPES) != list(range(0x40, 0x40 + len(EXTRA_TYPES))):
+        raise BuildError("SB1 enemies: new types must follow $3F")
+    tab = bytes(rb.d[off(RECORDS):off(RECORDS) + 16 * 0x3F]) + b"".join(EXTRA_TYPES[t] for t in sorted(EXTRA_TYPES))
+    a = rb.alloc(W24_REGION, tab, f"enemy records, types 1-${0x3F + len(EXTRA_TYPES):02X}")
+    for at, opc in ((0xC3000A, 0xBF), (0xC3003E, 0xBF), (0xC34284, 0xBF), (0xC34D57, 0xBF)):
+        rb.patch(at, bytes([opc, 0x5C, 0x00, 0xC3]), bytes([opc]) + rb.le24(a), "enemy records: the copy with types $40 on")
+    return a
 
 
 def apply(rb, po, mounts):
@@ -683,7 +753,8 @@ def apply(rb, po, mounts):
     for name, start, size, crc, purpose in OLD_DATA:      # (the new archives go there first)
         rb.free_old(name, start, size, crc, purpose)
     bg = clown_bg()
-    syms = code(rb, bg, po)
+    syms = code(rb, bg, po, len(mounts["scripts"]))
+    _grow_set8(rb)
     arc_tab = 0xE30000 + _w(rb, 0xC01C96 + 2 * 8)
     pal_tab = 0x810000 + _w(rb, 0xC00379 + 2 * 8)
     base_rec = bytes(rb.d[off(RECORDS + 16 * (BASE_TYPE - 1)):off(RECORDS + 16 * (BASE_TYPE - 1)) + 15])
@@ -691,13 +762,22 @@ def apply(rb, po, mounts):
     sheets = {}                                          # sheet -> (its first mapping, archive, palette)
     groups = {}                                          # palette group -> set 8 palette of its first kind
     anim_page = [None] * PAGES                           # each page's first animation
+    from . import poyo                                   # the mounts Tank and Mole: type 7 objects too
+
+    def add_mounts():
+        pages[MOUNT_PAGE].extend(mounts["maps"])
+        anim_page[MOUNT_PAGE] = ANIM_FIRST + len(all_scripts)
+        poyo.anims(rb, anim_page[MOUNT_PAGE], po)
+        all_scripts.extend(b"".join(bytes([MAP_FIRST + m, n]) for m, n in a) + b"\x00\x00" for a in mounts["scripts"])
     for name in ORDER:
         k = KINDS[name]
+        if k.get("page", 0) > MOUNT_PAGE and anim_page[MOUNT_PAGE] is None:
+            add_mounts()
         all_maps = pages[k.get("page", 0)]
         if anim_page[k.get("page", 0)] is None:
             anim_page[k.get("page", 0)] = ANIM_FIRST + len(all_scripts)
         rec = RECORDS + 16 * (k["type"] - 1)
-        old = bytes(rb.d[off(rec):off(rec) + 15])
+        old = base_rec if k["type"] >= 0x40 else bytes(rb.d[off(rec):off(rec) + 15])
         arc_id, pal_id = k.get("use", (old[0], old[1]))
         if k["sheet"] in sheets:                         # a second kind on the same sheet: its maps, archive, palette
             first, a0, p0 = sheets[k["sheet"]]
@@ -710,7 +790,7 @@ def apply(rb, po, mounts):
                 r = syms[k["routine"]]
                 new = new[:9] + bytes([r & 0xFF, r >> 8 & 0xFF, r >> 16]) + new[12:]
             new = new[:14] + bytes([k.get("hits", new[14])])
-            rb.patch(rec, old, new, f"SB1 enemy {name}: type ${k['type']:02X} record (type 01's walk, {k['sheet']})")
+            _record(rb, k["type"], old, new, f"SB1 enemy {name}: type ${k['type']:02X} record (type 01's walk, {k['sheet']})")
             all_scripts += built["scripts"]
             info[name] = dict(type=k["type"], tiles=built["tiles"], frames=0, colors=len(built["colors"]))
             continue
@@ -732,7 +812,10 @@ def apply(rb, po, mounts):
         data = struct.pack("<HH", _w(rb, stock), 16) + b"".join(struct.pack("<H", c) for c in cols)
         if _w(rb, stock + 2) != 16:
             raise BuildError(f"SB1 enemy {name}: set 8 palette {pal_id} is not a 16-color entry")
-        if own_pal:
+        if own_pal and pal_id == W24_PAL:              # (its old data is freed by world2: new data)
+            a = rb.alloc(["free_81_tankpal", "bank81"], data, f"SB1 enemy {name}: OBJ palette (set 8 palette {pal_id})")
+            rb.patch(pt, bytes(rb.d[off(pt):off(pt) + 2]), rb.le16(a & 0xFFFF), f"SB1 enemy {name}: set 8 palette {pal_id}")
+        elif own_pal:
             rb.patch(stock, bytes(rb.d[off(stock):off(stock) + len(data)]), data,
                      f"SB1 enemy {name}: OBJ palette (set 8 palette {pal_id}, in place)")
         # record: type 01's, with this kind's archive, palette, animations (shown from its creation: `start`)
@@ -742,16 +825,15 @@ def apply(rb, po, mounts):
             r = syms[k["routine"]]
             new = new[:9] + bytes([r & 0xFF, r >> 8 & 0xFF, r >> 16]) + new[12:]
         new = new[:14] + bytes([k.get("hits", new[14])])
-        rb.patch(rec, old, new, f"SB1 enemy {name}: type ${k['type']:02X} record (type 01's walk, own pictures)")
+        _record(rb, k["type"], old, new, f"SB1 enemy {name}: type ${k['type']:02X} record (type 01's walk, own pictures)")
         all_maps += built["maps"]
         all_scripts += built["scripts"]
         info[name] = dict(type=k["type"], tiles=built["tiles"], frames=len(built["maps"]), colors=len(built["colors"]),
                           rec=rec)
-    from . import poyo                                   # the mounts Tank and Mole: type 7 objects too
-    pages[4].extend(mounts["maps"])
-    anim_page[4] = ANIM_FIRST + len(all_scripts)
-    poyo.anims(rb, anim_page[4], po)
-    all_scripts += [b"".join(bytes([MAP_FIRST + m, n]) for m, n in a) + b"\x00\x00" for a in mounts["scripts"]]
+    if anim_page[MOUNT_PAGE] is None:
+        add_mounts()
+    rec = RECORDS + 16 * (ROBODASH - 1) + 9               # 2-4's RoboDash: hidden in a block first (asm/w24.asm)
+    rb.patch(rec, b"\x5a\x4b\xc3", rb.le24(syms["w24_robo"]), "2-4: RoboDash (type $0F) hidden in a soft block first")
     if max(MAP_FIRST + len(m) for m in pages) > 0x100 or ANIM_FIRST + len(all_scripts) > MAP_FIRST:
         raise BuildError("SB1 enemies: too many mappings / animations")
     mt = _table(rb, pages[0], f"SB1 enemies: T 7 mappings from ${MAP_FIRST:02X}")
