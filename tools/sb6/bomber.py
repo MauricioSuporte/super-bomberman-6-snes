@@ -724,7 +724,7 @@ def _stock_anim(br, a, maps, cells, split=False):
                 if want.setdefault(c, v) != v:
                     return None
     for (t, y, x), v in want.items():
-        tiles[t][y, x] = v
+        tile(t)[y, x] = v               # (a pixel made transparent may be in a tile not read yet)
 
     result = []
     for m in maps:

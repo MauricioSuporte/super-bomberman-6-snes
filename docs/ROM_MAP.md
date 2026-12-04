@@ -1146,7 +1146,7 @@ script accumulator (`61` = add).
   "sb1_4-8"), a color = its normal and its red value (23 pairs). Pictures
   and both palette sets: 10 KB at `$C8:0000` (`free_c8_sheets`, put
   there by `clown_alloc` after `bombers.free_stock_sheets`; the code, in
-  `free_d6`, is assembled first with that address). Body = enemy type 07
+  `music_fe` since 2-7's Sun Mask (`free_d6` was too small), is assembled first with that address). Body = enemy type 07
   (record: routine `clown`, empty mapping; its OBJ tiles / palette are the
   shots' and explosions', `assets/enemies/sb1_2-8_fx.png`, drawn by
   `clown_oam` into OAM slots 104-127 after SB5's builder, `JSL` at
@@ -1451,11 +1451,12 @@ script accumulator (`61` = add).
 
 ## World 2 (`tools/sb6/features/world2.py`, `asm/world2.asm`)
 
-* Chain (`world2.CHAIN`, wired by `world1.chain`: doors, portal, numbers 2000 + n): `$1C $23 $24 $27 $25 $26 $1E` = 2-1..2-7,
-  then `$2B`. 2-5 to 2-7 are SB5's for now; zone 2's other furnace stages (`$20-$22`) are left out: `$20` / `$21` place
-  their soft blocks from a fixed list (`$0E24` set, no random scatter), and P3 / P4 have no safe start on any of them.
-  ZONE2's markers (`$C21070` index 1) list only these seven.
-* Enemies placed by `world2.ENEMIES` (`A2 x y type`): `$1C`, `$23`, `$1E`, `$24`, `$25` (SB5's had starts within 6 cells of a corner).
+* Chain (`world2.CHAIN` + `world2.BOSSES`, wired by `world1.chain`: doors, portal, numbers 2000 + n): `$1C $23 $24 $27 $25 $26`
+  = 2-1..2-6, then 2-7 = `$6A` (a boss record, as 1-7's `$68`), then `$2B`. SB5's other zone 2 stages (`$1D-$22`) are left out:
+  `$20` / `$21` place their soft blocks from a fixed list (`$0E24` set, no random scatter), and P3 / P4 have no safe start on
+  any of them; their maps `$11-$16` are freed (`free_d0_maps11`). ZONE2's markers (`$C21070` index 1) list only these
+  seven, at SB6 Unity's world map positions.
+* Enemies placed by `world2.ENEMIES` (`A2 x y type`): `$1C`, `$23`, `$24`, `$25` (SB5's had starts within 6 cells of a corner).
 * Magnets (2-1): theme 7's ids 28-31 (collision `$80`, hard) = facing right / down / left / up, tiles `$165-$174` of set 4
   archive 7, palette 5, SB6 Unity's 2-1 tiles 155, 156, 157, 154 (`assets/world2/magnet.png`, its ten colors are the palette's). A resting bomb on the side a magnet faces, in its row / column, 2+ cells away, with a clear way,
   gets SB5's kick toward it (`sm_pull`, from `mg_rest`). A flame reaching a magnet turns it a quarter clockwise
@@ -1606,8 +1607,9 @@ script accumulator (`61` = add).
   / `$C1:6980`: two spotlights, one a frame (x `$0C5F` / `$0CAF`, y `$0C87` / `$0CD7`, speeds `$0CFF` / `$0D27` / `$0D4F` /
   `$0D77`), each moving its speed every other frame inside x `$24-$E0`, y `$38-$C0`, a new speed of 1-2 at random
   (`JSL $C01DEB`) at an edge; `$C1:29ED` draws its circle into SB5's window HDMA tables, `$0F94` = table pair): here
-  `w25_dark` keeps `$0308` / `$0313-$0317`, sets color window = window 1, `$0313` = `$20`, `$0314` = `$A6` (subtract the
-  fixed color `DARK_SUB` from BG2, BG3, the backdrop: the flames, on BG1, and every sprite stay lit) and HDMA channel 7
+  `w25_dark` keeps `$0308` / `$0313-$0317`, sets color window = window 1, `$0313` = `$20`, `$0314` = `$A2` (subtract the
+  fixed color `DARK_SUB` from BG2 and the backdrop: the flames, on BG1, every sprite and BG3 stay lit; BG3 holds the stage
+  intro's STAGE 2-5 and the pause menu's text, which `$A6` darkened too: the pause draws no panel while HDMA 7 is ours) and HDMA channel 7
   (`$033E` / `$0AEA` bit 7) indirect on WH0/WH1 from the fixed table `w25_win` (ROM, its pairs in the same bank: the HUD's
   lines whole, the lives tab's columns, then no window down to line 224). SB5's spotlights were tried and taken out (the
   owner's call). `w25_lit` puts the registers back; the next stage's set-up (`$C0:322E`) clears `$033E` and the color
@@ -1637,6 +1639,68 @@ script accumulator (`61` = add).
   note after the 14.7 s intro; `sb1_song.py --row-range 185 210 --loop 10835`: the log repeats too little for the loop search),
   3890 of the MIDI's 4680 notes matched. 6909 notes in 130 s: subroutines of 4 rows (`BAR_ROWS`) so that the song leaves
   ARAM for the stage voices (ring of 216 blocks at `$D568`, with part B; "start" 12 semitones lower: `START_STEPS`, 47 -> 57 fps).
+
+* 2-6 (`$26`, SB5's 2-11; `world2.STAGE6`): SB6 Unity's Stage_2-6 top room (`tools/unity_stage26.py`, `sb1_stages` "sb6_2-6",
+  theme `$2D` through `w2_theme`), a 13 x 9 field (rows 3-11). Unity's 14 gold rings = SB5's fixed soft blocks (op `FF F1`
+  list 0, SB5's `$20`'s, repointed to `RINGS6`, then `FF F2`: no random scatter) holding one each of bomb, skate, fire and
+  SB6's blue glove (power glove `$0C`; `stage_items` had `$0A`, the geta, by mistake). The boss = SB6 Unity's Magnet Bomber: SB5's rival (op `FF 7C`, seat 4, SB5's tables of character 5) drawn as
+  character 10 (`bombers.BOSS_CHARS`, `tools/boss_sheet.py`, `assets/bombers/char10_*`), 3 hits, fire 5, no kick (only its magnet
+  bombs), AI level 1 (Battle's NORMAL). Its last hit does not kill it (Unity's BossEscapeOnLastLife, `world2.ESC6_*`, `asm/world2.asm` `w26_*`,
+  `!ESC` = `$7F:FB05`): `$C4:2D36` (hearts / death) -> `w26_hit` sets `!ESC` = 1; from then `$C4:2CF0` (a bomber's hit test)
+  -> `w26_guard` gives nobody a hit, `w26_escape` (from `w26_intro`) empties the seats' pads and the boss's update runs
+  without SB5's AI (`world2.ai_gate`: `$C4:0152` is a bomber's whole update, JSR `$0164` hit flag, `$2C26` cell, `$0174`
+  the AI, `$2F1F` pad, `$30DD` move; only `$0174` is skipped, `w26_ai` sets its pad). `ESC6_DROP` frames on, with no bomb
+  ticking (`$0E40` other than 0 / a remote's `$FF`) and no flame or bomb (`$1152` bit 4; bit 3 = a bomber) on its cell,
+  its magnet bomb item `$0F` drops there (`$C5:4557`, `$AE` = cell) and `$1D50` goes to 0: SB5's clear task
+  (`$C5:3B4E`, once) runs the clear script, the door op opens Unity's 2-5Gate (`GATE6`, (6, 1)-(8, 2)) as 2-5's, with
+  its sounds, and makes the portal (`!ESC` 2). `ESC6_GO` frames after the gate cell (7, 2) is floor it walks there
+  (3: `w26_walk`, breadth-first distances `w26_bfs` in `$7F:EB00`, queue `$7F:EE00`; walls, blocks (`$1052 & $E8`), bombs
+  in the way; again every 32 frames; no way for `ESC6_GIVEUP` frames: gone where it stands); at the cell's middle (4)
+  `w26_guard` ends it as SB5's death state's last frame (`$C4:36D2`, `$164A` = 1, `$15A2` bit 7, out through `$C4:2D68`;
+  no death animation or sound, its sprite hidden: `$085F` odd) and the seats go on (5). On its way `$C4:2C45` ->
+  `w26_cell` hides the cell's item and portal bits (`$1CCB`) from it; its death task's `DEC $1D50` / item
+  (`$C4:3DB3`) -> `w26_dead` skips both. Checked by `qa_check.py w2` `s26_end`. A rival's start runs the record's type 08
+  script, which only boss records had: 2-6 gets an empty one (`STAGE_ROOTS`). Its seats start at 1-6's spots (the owner's
+  call): P1 / P2 at `world2.START6` (5, 9) / (9, 9) through the record's op `21`, P3 / P4 two cells beside them (`anchors`'
+  boss path; `e4_boss_check` counts `$26` as a boss stage). SB5's springs (type 06 `FF F3 7`) and their tile animation
+  (`FF E3`, it rewrote the gate's stairs) are dropped (`world1.DROP_OPS`). Every bomb of the Magnet Bomber is SB6's magnet
+  bomb (`world2.MAGNET_BOMBS`: its abilities `$20`, `world1` ABIL4; `asm/magnet.asm`: seat 4's bombs are all magnet bombs,
+  `mg_place` / `mg_anim` at `$C5:1C46`, and `mg_find` looks for the players, seats 0-3, for a bomb whose owner `$0E68` is 4:
+  Unity's MagnetBomb targetLayer "Player"). Start (Unity's boss intro, `asm/world2.asm` `w26_intro` from `intro_pads`,
+  `!W26` = `$7F:FB04`): no "start" voice (`voice_sfx.NO_START`: clip 0 count 0, the load puts the cornered sound's part B
+  at the ring's top), the music `START6_MUSIC` (178) frames after the start jingle's request, SB5's own timing (the
+  jingle's notes key on up to ~85 frames in but its last one rings until ~150-178: at 100 the music cut it; SB5's request,
+  the type 0E script, is gone: `sb1_music.OWN_START`), the four seats' pads and the Magnet Bomber's held `START6_HOLD`
+  (60) frames more, the seats facing up until then (`w26_intro` carry -> world1's `hold_up`, as 1-6) and the Magnet
+  Bomber on its idle `$15` facing down from the fade in (world1's `boss_idle`, set as SB5's own idle `$C4:3A5E`: way 1
+  picks `$14` + base 1 = `$15`, then facing 2 again; way 2 would give `$16`, its death; `w26_shield` again when SB5 starts play).
+  Its own `$15` (Unity's Idle 0-1-2-3-2) has an end, after which SB5 gave it its stand pose (`$C4:2DF8`: `$07A0` = `$FF`
+  -> `JSR $4318`, the start pose `$46` + facing - 1, queued as a strip): through a bank `$C4` stub (`free_c4_mine`)
+  world1's `boss_stop` asks for the idle again instead, so it loops until the release. `!W26` / `!ESC` are cleared at
+  each load of the stage (`w2_theme`'s 2-6 path: a round again may come without a song upload); SB5's AI writes the
+  rival's pad after `intro_pads`, so `world2.ai_gate` (in SB5's freed mine setup, bank `$C4`) runs seat 4's update without
+  it meanwhile. No start shield (`$C4:2B16` -> `w26_shield`; SB5's rejoin shield `$C4:28CF` stays). Checked by
+  `qa_check.py w2` (`s26_start`). Music `w26m` (the owner's boss.mid, SB2's "Boss"; its bass on the saw-like `$05`
+  with the bass envelope, entry `$22`: `$09` sounded dull and boomy next to Unity's Stage_2-6.wav; its organ runs an
+  octave lower and its orchestra hits at their own pitch and louder, `_ORGAN26` / `_HIT26`: the loop's last bars' 1-8 kHz
+  were 8-10 dB under Unity's).
+* 2-7 (`$6A`, `world2.STAGE7`): SB5's zone 3 boss arena record (`$C7:2066`) without its rival root and portal roots
+  (`world1.chain`; `world1.DROP_OPS`: type 01's `10`, type 04's `FF F1`; SB5's boss start `FF 7B 04`, two rivals, becomes 1-7's
+  `FF 7B 02`), its type 02 script `2A 12 27 13 0B 09 0C 91` = SB6 Unity's Stage_2-7 room (`tools/unity_stage27.py`,
+  `sb1_stages` "sb6_2-7": theme 9, archive `$13`, palette `$12`, map `$91`, flames drawn over the floor: `flames_only`).
+  Four seats fight (co-op's three-seat rule of SB5's `$6A` is gone: `c4_boss_slots`). Started by `FF 1A F6 0B` (world1
+  `STAGE_OPS`, op 11: `ANIMSTART` then `sun_start`). The boss: SB6 Unity's Sun Mask on 1-7's clown engine
+  (`asm/sb1_enemies.asm` `sun_*`, `!CKIND` = 1; faces `features/sunmask.py` from `assets/enemies/sb6_sunmask.png`: 7 faces
+  of 96 x 96 cut in 8 x 8 tiles, a tile equal to another flipped stored once, BG palettes 3 / 6, a face over 64 tiles gets
+  its most alike ones merged; stars, heart, eyes = `assets/enemies/sb6_sun_fx.png` by `tools/sun_assets.py`). Phases
+  (`!CPH`): 0 hidden 120 frames, 1 down from behind the HUD (60 frames, y `$D0` -> `$58`), 2 intro (90 frames: its eyes look
+  down, turn round once, look down; players held: `$7F:E019` = `$A5`), 3 fight (diagonal bounce at `$79` per axis inside x
+  `$38-$B8`, y `$48-$A0`; every 300 frames a wink = 8 stars, or a kiss = a heart that homes on the nearest seat for 360
+  frames; a flame on the heart -> angry 360 frames: 60 still, then it chases at `$60`), 4 hurt (30 frames), 5 dying (300
+  frames of explosions), 6 blink, 7 = 1-7's end (`ph_sunk`, victory, `$2B`). 10 hits, invulnerable 120 frames after one
+  (BG2 blinks), red below half, touch radius 24. Eyes = OBJ (priority 2, behind the face's priority-1 tiles) at the
+  center +-12 x, -3 y, 8 directions. Music `w27m` (the owner's boss-machine.mid); "good" with the boss clear jingle
+  (`voice_sfx.END_STAGES`). QA: `qa_check.py boss27`.
 
 ## SB1 2-8's clown (Super Bomberman (USA), HiROM, file offset = address & `$3FFFFF`)
 

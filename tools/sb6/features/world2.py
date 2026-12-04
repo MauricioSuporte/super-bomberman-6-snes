@@ -31,8 +31,8 @@
 theme THEME5 through asm/world2.asm w2_theme), Unity's 2-5Gate at 2-4's place (GATE5), a light switch (SWITCH5:
 asm/world2.asm w25_light), SB5 3-11's fragile floor in Unity's tiles (FRAGILE5, FF FB list 5 instead of the springs),
 SB6 Unity's Pikarin and Kuragarin (ENEMIES, sb1_enemies.KINDS "pikarin" / "kuragarin", asm/w24.asm: twice as fast in the
-dark / lit). 2-6 and 2-7 are SB5 zone 2 stages until the owner picks theirs. Music: 2-1 to 2-5 =
-features/sb1_music.py "w21m" - "w25m", the others SB5's.
+dark / lit). 2-6 ($26, SB5's 2-11) = SB6 Unity's Stage_2-6 room with its gold rings and the Magnet Bomber (STAGE6 below);
+2-7 = the Sun Mask's boss fight in SB5's zone 3 arena $6A (STAGE7, BOSSES). Music: features/sb1_music.py "w21m" - "w27m".
 """
 import os
 import struct
@@ -43,14 +43,20 @@ from .. import asar, lz
 from ..rombuild import BuildError
 from ..romlib import off
 from ..snesgfx import encode_4bpp
+from . import start_shield
 
 ASSETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "assets", "world2")
 ASM = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "asm", "world2.asm")
 NEXT_WORLD = 0x2B                  # World 3's first stage (SB5's)
-CHAIN = [                          # (stage id, number, next stage): SB5's 2-1 2-8 2-9 (toys) 2-12 2-10 2-11 (toys) 2-3 (castle)
-    (0x1C, 1, 0x23), (0x23, 2, 0x24), (0x24, 3, 0x27), (0x27, 4, 0x25), (0x25, 5, 0x26), (0x26, 6, 0x1E),
-    (0x1E, 7, NEXT_WORLD),        # (the other furnace stages, $20-$22, have no safe start for P3 / P4)
+STAGE7 = 0x6A                      # 2-7: the Sun Mask's room = SB5's zone 3 boss arena (as 1-7's $68)
+CHAIN = [                          # (stage id, number, next stage): SB5's 2-1 2-8 2-9 (toys) 2-12 2-10 2-11 (toys)
+    (0x1C, 1, 0x23), (0x23, 2, 0x24), (0x24, 3, 0x27), (0x27, 4, 0x25), (0x25, 5, 0x26), (0x26, 6, STAGE7),
 ]
+# 2-7 = a boss record as 1-7's (features/world1.py chain: SB5's rival root and its portal roots out, the boss's routine
+# ends the stage into NEXT_WORLD): SB6 Unity's Sun Mask (asm/sb1_enemies.asm sun_*, features/sunmask.py) in Unity's
+# Stage_2-7 room (tools/unity_stage27.py, features/sb1_stages.py "sb6_2-7")
+BOSSES = [(STAGE7, 0xC72066, NEXT_WORLD)]
+STAGES = [c[0] for c in CHAIN] + [b[0] for b in BOSSES]      # 2-1 .. 2-7
 STATUE, ROBOT, BOMB, TOY, TOY2 = 0x09, 0x0A, 0x0B, 0x0D, 0x0E
 PIKA, KURA = 0x43, 0x44          # 2-5's Unity enemies (sb1_enemies.KINDS)
 FLAME, EMBER, GURORIN = 0x0C, 0x10, 0x38
@@ -61,15 +67,17 @@ ROBODASH_T = 0x0F
 ENEMIES = {
     0x1C: [(7, 3, ROBOT), (9, 5, ROBOT), (5, 8, STATUE), (7, 8, STATUE), (3, 5, BOMB)],
     0x23: [(7, 3, FLAME), (5, 8, FLAME), (9, 4, EMBER), (9, 8, EMBER), (7, 9, GURORIN)],
-    0x1E: [(7, 2, STATUE), (5, 8, STATUE), (7, 8, ROBOT), (9, 8, STATUE), (9, 6, ROBOT)],
     0x24: [(9, 7, PTANK), (3, 7, PMOLE), (5, 5, PTANK), (11, 7, PMOLE)],
     # 2-5: SB6 Unity's Pikarin (type $43) and Kuragarin ($44): sb1_enemies.KINDS "pikarin", "kuragarin", asm/w24.asm
     0x25: [(3, 7, PIKA), (11, 7, PIKA), (5, 9, KURA), (9, 9, KURA)],
     # 2-4: Unity's two of each, made in the corridor and hidden there until asm/w24.asm puts them in soft blocks
     0x27: [(7, 6, ROBODASH_T), (7, 6, ROBODASH_T), (7, 6, 0x40), (7, 7, 0x41), (7, 7, 0x42)],
 }
-# world map markers 2-1..2-7 (centre of each on the screen, like world1.MARKERS): up the ships
-MARKERS = [(131, 176), (131, 148), (82, 122), (180, 122), (131, 118), (131, 88), (131, 56)]
+# world map markers 2-1..2-7 (centre of each on the screen, like world1.MARKERS): SB6 Unity's WorldMap.unity
+# Canvas/SafeFrame4x3/World2/Stage1-7 (anchored at the screen's centre: x 128 + ax, y 112 - ay), moved as the ship
+# under it (its SB2 Worlds_n sprite, camera (19, -1)) lies in assets/world_map/zone2_ships.png: 2-1 the bottom ship,
+# 2-2 the right one, 2-3 the castle, 2-4 the left one, 2-5 / 2-6 / 2-7 the hub's row
+MARKERS = [(128, 174), (180, 117), (128, 64), (80, 119), (108, 117), (128, 117), (148, 117)]
 
 MAGNET_STAGE = 0x1C
 MAGNETS = [(5, 5, 0), (9, 7, 3)]   # (x, y, way faced at the start: 0 right 1 down 2 left 3 up); odd cells
@@ -144,6 +152,42 @@ def _dark_defs():
     return {"DKC": f"${DARK_SUB:02X}", "HUDL": str(DARK_HUD[0]), "TABL": str(DARK_HUD[1]), "TOP": str(sum(DARK_HUD)),
             "TABX0": str(hud.TAB_X), "TABX1": str(hud.TAB_X + hud.TAB_W - 1)}
 GATE5_IDS = []                     # (filled by _stage25: pictures 1 .. GATE5_PICS, the six cells' metatiles each)
+# 2-6 ($26, SB5's 2-11, a toy stage): SB6 Unity's Stage_2-6 top room (tools/unity_stage26.py, features/sb1_stages.py
+# "sb6_2-6": theme THEME6 past SB5's, w2_theme), a field of 13 x 9 (rows 3-11). Unity's 14 gold rings (Destructible_2-5,
+# never back) = SB5's fixed soft blocks: list RING_LIST of op FF F1 (SB5's zone-2 list 0, $20's) then FF F2 (no random
+# scatter, $0E24); its items (Unity's StageSettings: bomb, fire, skate, power glove) in them. The boss: SB6 Unity's
+# Magnet Bomber = SB5's rival bomber (op FF 7C, seat 4, character MAGNET_RIVAL for SB5's tables) drawn as character 10
+# (features/bombers.py BOSS_CHARS, tools/boss_sheet.py): 3 hits (the owner's call; Unity's prefab has 6), fire 5, kick;
+# its last hit sends it away (ESC6_*): $1D50 goes to 0 and the gate (Unity's 2-5Gate at (6, 1)-(8, 2), its opening GATE6)
+# opens as 2-5's, it walks into it.
+STAGE6 = 0x26
+THEME6 = 0x2D
+THEME6_TABLES = []
+STAGE6_INFO = {}
+RINGS6 = [(5, 4), (9, 4), (2, 5), (4, 5), (10, 5), (12, 5), (2, 7), (12, 7), (2, 9), (4, 9), (10, 9), (12, 9), (5, 10),
+          (9, 10)]
+# a rival's start (SB5 $C5:3D0E, once the stage plays) runs the record's type 08 script, which only boss records had (their
+# `02 00`: op 02, $0AEE = $80, no pause): 2-6 gets an empty one (a missing type ran a script at $00:0000: a crash), so it
+# keeps its pause
+STAGE_ROOTS = {STAGE6: [(0x08, b"\x00")]}
+RING_LIST = 0                      # FF F1's list 0 (SB5's $20 = zone 2's 2-2, not played): repointed to RINGS6
+RING_PTRS = 0xC239D6
+GATE6 = (7, 2)
+GATE6_IDS = []
+SPAWN6 = 0xC62F43                  # $26's op 21 (P1 x y, P2 x y)
+START6 = ((5, 9), (9, 9))          # P1 / P2's start: 1-6's boss fight spots (the owner's call); P3 (3, 9), P4 (11, 9)
+MAGNET_AT = (7, 7)                 # where FF 7C puts it (Unity's boss starts in the middle of the room)
+MAGNET_RIVAL = 5                   # (SB5's AI / stats tables of character 5, as 1-6's rivals: asm/world1.asm rival_stats)
+MAGNET_STATS = (3, 5, 3, False, 1, 3)      # (no kick: only its magnet bombs) hits, fire, bombs, kick, AI level (Battle's NORMAL), speed (world1.RIVAL_STATS' order)
+MAGNET_BOMBS = True                        # every bomb of it is SB6's magnet bomb, pulled toward the players (asm/magnet.asm)
+# 2-6's start (asm/world2.asm w26_intro): the music START6_MUSIC frames after the start jingle's request (SB5's own
+# music request, ~178 frames in: the jingle's last note rings until then), everyone held START6_HOLD frames more (1 s, the
+# owner's call), the four seats facing up (1-6's hold_up); no "start" voice (voice_sfx.NO_START), no start shield
+START6_MUSIC, START6_HOLD = 178, 60
+# its last hit (Unity's BossEscapeOnLastLife, asm/world2.asm w26_*): the players stop, nobody can be hit; ESC6_DROP frames
+# on (and no ticking bomb left) its magnet bomb item drops where it stands and the gate opens (its sounds); ESC6_GO frames
+# after the gate is open it walks to the gate cell (a path around walls, blocks and bombs) and is gone, then the players go on
+ESC6_DROP, ESC6_GO, ESC6_GIVEUP = 60, 30, 0x400          # frames (GIVEUP: no way to the gate, gone where it stands)
 SPRINGS5 = (0xC62DD1, "FF F3 06 FF E3", f"FF FB {FRAGILE_LIST:02X} 00 00")   # (a type 06 root: its fragile floor, as 3-11's)
 # hidden enemies: (type, how many) -> random soft blocks 6 or more walking cells from every corner (asm/w24.asm)
 ROBODASH = 0x0F
@@ -182,7 +226,7 @@ ENEMY_ARC, ENEMY_PAL, STATUE_PAL = 0x0D, 0x0B, 0x09
 RECORDS = 0xC3005C
 BOMB_REC = bytes.fromhex("0402380705010600005a4bc386070103")    # SB5's type 02
 ORANGE_REC = bytes.fromhex("0d0b38080b000800005a4bc318080202")  # SB5's type $0B
-TOY_STAGES, TOY_KICK_PAL = (0x24, 0x26), 0x2B   # (2-5, $25, has its own: sb1_stages.KICK)
+TOY_STAGES, TOY_KICK_PAL = (0x24,), 0x2B   # (2-5 / 2-6 have their own: sb1_stages.KICK)
 OLD_DATA = [  # (region, start, size, crc32, purpose); an LZ's first byte stays (the decompressor of the data before
               # it reads it). Named only by their tables (and the freed stock OBJ sheet table)
     ("free_cb_bombenemy", 0xCB300E, 1106, 0x533C096F, "freed SB5 bomb enemy tiles (set 8 archive $0D)"),
@@ -211,6 +255,9 @@ OLD_DATA = [  # (region, start, size, crc32, purpose); an LZ's first byte stays 
     ("free_cd_stage10", 0xCD6698, 2141, 0x4710A119, "freed SB5 2-12 stage tiles (set 4 archive $0A)"),
     ("free_d0_map1c", 0xD0ABCF, 57, 0x159430E7, "freed SB5 stage map $1C"),
     ("free_d0_theme11", 0xD00AE6, 304, 0xA26D588E, "freed SB5 theme $0B metatiles"),
+    # SB5's 2-2 to 2-7 maps $11-$16 (LZ, one after another): named only by the type 02 scripts of SB5's stages $1D-$22,
+    # which no SB6 stage, world map marker or demo reaches (World 2 = $1C, $23-$27, $6A)
+    ("free_d0_maps11", 0xD0A867, 562, 0xAF40B421, "freed SB5 stage maps $11-$16 (stages $1D-$22, out of the chain)"),
     ("free_d0_coll11", 0xD081A8, 38, 0x06D79DD0, "freed SB5 theme $0B collision"),
 ]
 STAGE_DATA = ("free_cd_stage7", "free_d0_map10", "free_d0_theme7", "free_d0_coll7")
@@ -558,6 +605,35 @@ def _stage25(rb):
                 hole=next(iter(hole.values())), ptrs=ptrs)
 
 
+def _stage26(rb):
+    """2-6: its gate pictures' metatiles (GATE6_IDS, cells gate6_cells()), FF F1's list RING_LIST = its rings."""
+    info = STAGE6_INFO
+    if "variants" not in info:
+        raise BuildError("world2: 2-6's stage pictures are not set (build.py, from sb1_stages)")
+    v, grid = info["variants"], info["grid"]
+    gate = [(c & 15, c >> 4) for c in gate6_cells()]
+    ids = []
+    for k in range(1, GATE5_PICS + 1):
+        got = v[f"sb6_2-6_gate{k}"]
+        if set(got) - set(gate):
+            raise BuildError(f"world2: 2-6's gate picture {k} changes cells out of the gate's: {sorted(set(got) - set(gate))}")
+        ids += [got.get(xy, int(grid[xy[1], xy[0]])) for xy in gate]
+    GATE6_IDS[:] = ids
+    rb.patch(SPAWN6, bytes.fromhex("21 01 01 0D 01"), bytes([0x21, *START6[0], *START6[1]]),
+             "2-6: P1 / P2 start as 1-6's (P3 / P4 two cells beside them: asm/coop_e4.asm anchors' boss spots)")
+    for x, y in RINGS6:
+        if grid[y, x] in (0,) or (x % 2 == 0 and y % 2 == 0) or not (1 <= x <= 13 and 3 <= y <= 11):
+            raise BuildError(f"world2: 2-6's ring ({x}, {y}) is not on its floor")
+    at = RING_PTRS + 3 * RING_LIST
+    lst = bytes(16 * y + x for x, y in sorted(RINGS6, key=lambda v: (v[1], v[0]))) + b"\x00"
+    a = rb.alloc("bulk", lst, "2-6: its gold rings (FF F1 list 0)")
+    rb.patch(at, bytes.fromhex("093AC2"), rb.le24(a), "FF F1 list 0 (SB5's $20, not played) -> 2-6's rings")
+
+
+def gate6_cells():
+    return [16 * y + x for y in (GATE6[1] - 1, GATE6[1]) for x in (GATE6[0] - 1, GATE6[0], GATE6[0] + 1)]
+
+
 def gate4_cells():
     return [16 * y + x for y in (GATE4[1] - 1, GATE4[1]) for x in (GATE4[0] - 1, GATE4[0], GATE4[0] + 1)]
 
@@ -705,6 +781,44 @@ def capture(rb):
     BASE["ember_colors"] = [_w(rb, p + 4 + 2 * k) for k in range(_w(rb, p + 2))]
 
 
+def ai_gate(rb):
+    """(After magnet.apply, which frees the mine setup.) 2-6: a bomber's update ($C4:0152, JSL'd every frame for each
+    bomber, $8D = seat: JSR $0164 hit flag, JSR $2C26 cell, JSR $0174 SB5's AI (its pad), JSR $2F1F pad, JSR $30DD move)
+    runs without the AI for the Magnet Bomber while its start holds the seats or while it flees: asm/world2.asm w26_ai
+    (carry) sets its pad instead. Bank $C4 code (JSR from $C4:0152), in SB5's freed mine setup (features/magnet.py):
+        jsr $0164 / lda $8D / cmp #4 / bne back / jsl w26_ai / bcc back
+        jsr $2C26 / bcs out / jsr $2F1F / jsr $30DD     ; $C4:0155-$0163 without the AI
+    out: pla / pla / rtl                                ; (out of $C4:0152)
+    back: rts"""
+    ai = SYMS["ai6"]
+    code = bytes([0x20, 0x64, 0x01, 0xA5, 0x8D, 0xC9, 0x04, 0xD0, 20, 0x22, ai & 0xFF, ai >> 8 & 0xFF, ai >> 16,
+                  0x90, 14, 0x20, 0x26, 0x2C, 0xB0, 6, 0x20, 0x1F, 0x2F, 0x20, 0xDD, 0x30, 0x68, 0x68, 0x6B, 0x60])
+    if code[29] != 0x60 or code[26] != 0x68:
+        raise BuildError("2-6: AI gate layout")
+    at = rb.alloc("free_c4_mine", code, "2-6: the Magnet Bomber's update without SB5's AI while its start holds the "
+                                        "seats or it flees (asm/world2.asm w26_ai)")
+    if at >> 16 != 0xC4:
+        raise BuildError("2-6: the AI gate must be in bank $C4")
+    rb.patch(0xC40152, bytes.fromhex("20 64 01"), bytes([0x20, at & 0xFF, at >> 8 & 0xFF]),
+             "a bomber's update: through 2-6's gate (world2.ai_gate)")
+
+
+def _jsl(a):
+    return bytes([0x22, a & 0xFF, a >> 8 & 0xFF, a >> 16])
+
+
+def _escape(rb, syms):
+    """2-6's end (ESC6_*, asm/world2.asm w26_*): SB5's bomber hit, death and cell code send the Magnet Bomber away."""
+    rb.patch(0xC42D36, bytes.fromhex("BD 62 16 F0 15 DE 62 16"), _jsl(syms["w26_hit"]) + bytes.fromhex("B0 14 EA EA"),
+             "2-6: the Magnet Bomber's last hit sends it away (w26_hit; BCS $2D50 = death)")
+    rb.patch(0xC42CF0, bytes.fromhex("BD A2 15 89 04"), _jsl(syms["w26_guard"]) + bytes([0xEA]),
+             "2-6: nobody is hit while the Magnet Bomber flees; its end at the gate (w26_guard)")
+    rb.patch(0xC42C45, bytes.fromhex("8D CB 1C 89 40 F0 32"), _jsl(syms["w26_cell"]) + bytes.fromhex("F0 33 EA"),
+             "2-6: the fleeing Magnet Bomber takes no item, no portal (w26_cell)")
+    rb.patch(0xC43DB3, bytes.fromhex("CE 50 1D 20 ED 3D"), _jsl(syms["w26_dead"]) + bytes.fromhex("EA EA"),
+             "2-6: the Magnet Bomber that fled leaves $1D50 alone (w26_dead)")
+
+
 def apply(rb):
     err = _enemy(rb)
     _toy_kick(rb)
@@ -714,13 +828,14 @@ def apply(rb):
     _stage23(rb)
     _stage24(rb)
     s5 = _stage25(rb)
+    _stage26(rb)
     _free(rb, ("free_cc_type37", "free_cc_type3b"))   # (the Gurorin replaced set 8 archive $32, the Poyos
     #   archive $30: sb1_enemies.apply)
-    if len(THEME5_TABLES) != 2:
-        raise BuildError("world2: 2-5's theme tables are not set (build.py, from sb1_stages)")
+    if len(THEME5_TABLES) != 2 or len(THEME6_TABLES) != 2:
+        raise BuildError("world2: 2-5's / 2-6's theme tables are not set (build.py, from sb1_stages)")
     at, old, new = SPRINGS5
     rb.patch(at, bytes.fromhex(old), bytes.fromhex(new), "2-5: no springs (SB5's FF F3 6 / FF E3 left out)")
-    _free(rb, ("free_d0_map19", "free_c2_springs6", "free_c2_fragptrs"))
+    _free(rb, ("free_d0_map19", "free_c2_springs6", "free_c2_fragptrs", "free_d0_maps11"))
     reg = rb.regions["c5"]
     runs, syms = asar.assemble_into(rb.d, ASM, {
         "THEMEX": f"${THEME5:02X}", "THEMEMT": f"${THEME5_TABLES[0] & 0xFFFF:04X}", "THEMECT": f"${THEME5_TABLES[1] & 0xFFFF:04X}",
@@ -728,8 +843,12 @@ def apply(rb):
         "FIRST": str(MAGNET_ID), "CELLS": ",".join(f"${16 * y + x:02X}" for x, y, _ in MAGNETS),
         "WAYS": ",".join(str(w) for _, _, w in MAGNETS),
         "GATETIME": f"${GATE_TIME:06X}", "GATEWAIT": str(GATE_WAIT), "GATEMID": str(GATE_MID),
-        "GATECELL": f"${16 * GATE[1] + GATE[0]:02X}", "GATECELLS": ",".join(f"${c:02X}" for c in gate_cells() * (len(GATE_IDS + HATCH_IDS + GATE3_IDS + GATE5_IDS) // 6)),
-        "GATEIDS": ",".join(str(i) for i in GATE_IDS + HATCH_IDS + GATE3_IDS + GATE5_IDS), "STAGE3": f"${GATE3_STAGE:02X}", "STAGE2": f"${HATCH_STAGE:02X}",
+        "GATECELL": f"${16 * GATE[1] + GATE[0]:02X}", "GATECELLS": ",".join(f"${c:02X}" for c in gate_cells() * (len(GATE_IDS + HATCH_IDS + GATE3_IDS + GATE5_IDS) // 6)
+                                                       + gate6_cells() * (len(GATE6_IDS) // 6)),
+        "GATEIDS": ",".join(str(i) for i in GATE_IDS + HATCH_IDS + GATE3_IDS + GATE5_IDS + GATE6_IDS),
+        "STAGE6": f"${STAGE6:02X}", "GATE6OFF": str(len(GATE_IDS + HATCH_IDS + GATE3_IDS + GATE5_IDS)),
+        "GATECELL6": f"${16 * GATE6[1] + GATE6[0]:02X}", "THEMEX6": f"${THEME6:02X}",
+        "THEMEMT6": f"${THEME6_TABLES[0] & 0xFFFF:04X}", "THEMECT6": f"${THEME6_TABLES[1] & 0xFFFF:04X}", "STAGE3": f"${GATE3_STAGE:02X}", "STAGE2": f"${HATCH_STAGE:02X}",
         "STAGE4": f"${GATE4_STAGE:02X}", "GATECELL4": f"${16 * GATE4[1] + GATE4[0]:02X}", "GATE4STEP": str(GATE4_STEP),
         "GATE4IDS": ",".join(str(i) for i in GATE4_IDS),
         "HREQ": f"${HATCH_REQ:06X}", "HMADE": f"${HATCH_MADE:06X}", "GATESTEP": str(HATCH_STEP), "HWAIT": str(HATCH_WAIT), "HSTEP": str(HATCH_STEP),
@@ -739,7 +858,10 @@ def apply(rb):
         "SWCELL": f"${16 * SWITCH5[1] + SWITCH5[0]:02X}", "SWLIT": f"${s5['sw_lit']:02X}", "SWDARK": f"${s5['sw_dark']:02X}",
         "CRACKID": f"${s5['crack']:02X}", "HOLEID": f"${s5['hole']:02X}",
         "FRAGPTRS": ",".join(f"${b:02X}" for b in s5["ptrs"]),
-        "FRAGCELLS": ",".join(f"${16 * y + x:02X}" for x, y in FRAGILE5)})
+        "FRAGCELLS": ",".join(f"${16 * y + x:02X}" for x, y in FRAGILE5),
+        "W26MUSIC": str(START6_MUSIC), "W26GO": str(START6_MUSIC + START6_HOLD), "FUSE": f"${start_shield.FUSE:02X}",
+        "ESCDROP": str(ESC6_DROP), "ESCGO": str(ESC6_GO), "ESCGIVEUP": str(ESC6_GIVEUP >> 6), "MAGITEM": "$0F",
+        "GATEY6": f"${16 * GATE6[1]:02X}"})   # noqa
     start, end = reg.cursor, syms["end"]
     out = bytearray(rb.d)
     for o, d in runs:
@@ -756,6 +878,8 @@ def apply(rb):
              b"\x22" + rb.le24(syms["w2_theme"]) + b"\xEA" * 19,"field set-up: theme tables (asm/world2.asm w2_theme: 2-5's theme)")
     SYMS["start"], SYMS["gate"], SYMS["hatch"] = syms["w2_magnets_start"], syms["w2_gate_start"], syms["w2_hatch_start"]
     SYMS["light"] = syms["w25_light_start"]
+    SYMS["intro6"], SYMS["shield6"], SYMS["ai6"] = syms["w26_intro"], syms["w26_shield"], syms["w26_ai"]  # (start_shield.py: shield6)
+    _escape(rb, syms)
     for at in (0xC15389, 0xC15390, 0xC15397):     # (LDA $C23BE4,X: the list's 3 bytes)
         rb.patch(at, rb.le24(FRAGILE_PTRS), rb.le24(syms["w25_lists"]), "FF FB (fragile floor): list pointers with 2-5's (asm/world2.asm w25_lists)")
     rb.patch(0xC15409, bytes.fromhex("BF 16 3C C2"), bytes([0x22]) + rb.le24(syms["w25_crack"]),
@@ -764,7 +888,13 @@ def apply(rb):
 
 
 def stage_enemies(stage):
-    """`A2 x y type` scripts of a World 2 stage whose enemies are placed here, else None."""
+    """`A2 x y type` scripts of a World 2 stage whose enemies are placed here, else None (2-6: its rival, the Magnet Bomber
+    (FF 7C seat - 1, x, y, character), and its rings (FF F1 list, FF F2: no random soft block))."""
+    if stage == STAGE6:
+        # FF 7B 1 first (SB5's boss start $C4:3C60, as 1-6's first duel: the rival's AI pointers $0FEA/$0FEF + seat;
+        # without it the AI jumped through $0000)
+        return [bytes([0xFF, 0x7B, 0x01, 0xFF, 0x7C, 0x03, MAGNET_AT[0], MAGNET_AT[1], MAGNET_RIVAL, 0x00]),
+                bytes([0xFF, 0xF1, RING_LIST, 0xFF, 0xF2, 0x00])]
     if stage not in ENEMIES:
         return None
     return [bytes([0xA2, x, y, t, 0x00]) for x, y, t in ENEMIES[stage]]

@@ -45,16 +45,18 @@ STAGES = [(0x0D, "w1", 0x2300), (0x11, "w2", 0x2300), (0x18, "w3", 0x2400), (0x1
           (0x23, "w22m", 0x5800),          # 2-2: the owner's stage-2.mid, SB2's own song of its furnace stage (same samples)
           (0x24, "w23m", 0x5800),          # 2-3: the owner's stage-3.mid, SB2's own song of its 3-1, as 2-2's
           (0x27, "w24m", 0x5800),          # 2-4: the owner's stage-4.mid, SB2's own song of its 4-1, as 2-2's
-          (0x25, "w25m", 0x5800)]          # 2-5: the owner's stage-5.mid, SB2's own song of its 5-1, as 2-2's
+          (0x25, "w25m", 0x5800),          # 2-5: the owner's stage-5.mid, SB2's own song of its 5-1, as 2-2's
+          (0x26, "w26m", 0x5800),          # 2-6: the owner's boss.mid (SB2's "Boss"), mapped by instrument as 2-1's
+          (0x6A, "w27m", 0x5800)]          # 2-7 (SB5's zone 3 boss arena $6A): the owner's boss-machine.mid, as 2-6's
 # songs made by tools/midi_song.py from a MIDI (sb1_w5m_song.txt: khinsider's level.mid) play the samples of an
 # SB1 song's sound RAM image: song name -> image name
 IMAGES = {"bossm": "boss", "w1m": "w1", "w2m": "w2", "w3m": "w3", "w4m": "w4", "w5m": "w5", "w6m": "w6"}
 # songs whose image is not sb1_stage_<name>.bin (also from $0800), and their drums (one line; default DRUMS)
 IMAGE_FILES = {"w21m": "sb2_world_map.bin", "w22m": "sb2_world_map.bin", "w23m": "sb2_world_map.bin", "w24m": "sb2_world_map.bin",
-               "w25m": "sb2_world_map.bin"}
+               "w25m": "sb2_world_map.bin", "w26m": "sb2_world_map.bin", "w27m": "sb2_world_map.bin"}
 SONG_DRUMS = {"w21m": (0x02, 0x0B), "w22m": (0x02, 0x03, 0x07, 0x0B, 0x0C), "w23m": (0x02, 0x07, 0x0B, 0x0C, 0x1C),
-              "w24m": (0x02, 0x03, 0x07, 0x0B), "w25m": (0x02,)}
-BAR_ROWS = {"w21m": 8, "w22m": 8, "w23m": 8, "w24m": 8, "w25m": 4}                # rows a subroutine covers (default a bar, 16): half bars save 900 bytes there
+              "w24m": (0x02, 0x03, 0x07, 0x0B), "w25m": (0x02,), "w26m": (0x02, 0x0B), "w27m": (0x02, 0x0B)}
+BAR_ROWS = {"w21m": 8, "w22m": 8, "w23m": 8, "w24m": 8, "w25m": 4, "w26m": 8, "w27m": 8}                # rows a subroutine covers (default a bar, 16): half bars save 900 bytes there
 # 1-6's duels load SB5's boss music (id $0F = set $35 + song $0E, kept for 1-7) and play it after the intro:
 # their type 01 scripts' FF A0 0F (load, while the stage loads) and 42 0F 00 (play, ~500 frames in; another id
 # than the one loaded would upload it then: ~90 frames frozen) name id 6 instead (ZONE1's, which sb1m_song
@@ -76,11 +78,15 @@ SLOW_RATE = {}
 # the song does not play then; no "start" (it plays before the music)
 GOOD_RING = {"w2": 0x00}
 VOICE_INST_CROWD = 30   # 1-6 (the crowd owns instrument 29 / entry $3E): instrument nothing of its set defines
-SONG_UNITS = {"w5": (12,), "w5m": (12,), "w3m": (16,), "w6m": (12,), "w21m": (12,), "w22m": (12,), "w23m": (12,), "w24m": (12,), "w25m": (12,)}
-MUSIC_SCRIPTS = {0x68: (0xC71D71, 0xC71D80), 0x67: (0xC71B93, 0xC71BA2), 0x69: (0xC71F1D, 0xC71F2C), 0x6B: (0xC7215A, 0xC72169)}
+SONG_UNITS = {"w5": (12,), "w5m": (12,), "w3m": (16,), "w6m": (12,), "w21m": (12,), "w22m": (12,), "w23m": (12,), "w24m": (12,), "w25m": (12,), "w26m": (12,), "w27m": (12,)}
+MUSIC_SCRIPTS = {0x68: (0xC71D71, 0xC71D80), 0x67: (0xC71B93, 0xC71BA2), 0x69: (0xC71F1D, 0xC71F2C), 0x6B: (0xC7215A, 0xC72169),
+                 0x6A: (0xC7200E, 0xC7201D)}
 # 2-1's and 2-2's scripts: load (FF A0 07) and play (42 07 00) music id 7, ZONE2's -> id 6, as World 1's
 ZONE2_SCRIPTS = {0x1C: (0xC62637, 0xC62645), 0x23: (0xC62C24, 0xC62C2C), 0x24: (0xC62D0B, 0xC62D19),
-                 0x27: (0xC62F7B, 0xC62F8D), 0x25: (0xC62DC9, 0xC62DD7)}
+                 0x27: (0xC62F7B, 0xC62F8D), 0x25: (0xC62DC9, 0xC62DD7), 0x26: (0xC62EAA, 0xC62EB8)}
+# stages whose music request is made by our code (2-6: asm/world2.asm w26_intro, right after the start jingle): their
+# type 0E script (SB5's request ~178 frames after the jingle) ends at once
+OWN_START = (0x26,)
 SB5_SET, SB5_SONG = 0x2C, 0x05       # SB5's ZONE1 song: its sequence (set), its samples (song)
 # SB5 directory entries the jingles name but never play: only the start jingle's percussion records (no key-on
 # of it in Mesen, the jingle keeps its percussion off) -> a silent block (2187 bytes saved)
@@ -983,7 +989,11 @@ def apply(rb, sound_dir, b_lo, portal_table=None, voice_table=None, corner_table
     for stage, (load, play) in ZONE2_SCRIPTS.items():
         rb.patch(load, bytes.fromhex("42 06 04 FF A0 07"), bytes.fromhex("42 06 04 FF A0 06"),
                  f"stage ${stage:02X} loads music id 6 (its own song through sb1m_song)")
-        rb.patch(play, bytes.fromhex("42 07 00"), bytes.fromhex("42 06 00"), f"stage ${stage:02X} plays music id 6")
+        if stage in OWN_START:
+            rb.patch(play, bytes.fromhex("42 07 00"), bytes(3),
+                     f"stage ${stage:02X}: no music request from its script (asm/world2.asm w26_intro asks for id 6)")
+        else:
+            rb.patch(play, bytes.fromhex("42 07 00"), bytes.fromhex("42 06 00"), f"stage ${stage:02X} plays music id 6")
     table.append(0xFF)
     t = rb.alloc("bulk", bytes(table), "SB1 music: stage -> upload list")
     if corner_table is not None:      # stages whose song keeps B free, without voices: B sent with the song

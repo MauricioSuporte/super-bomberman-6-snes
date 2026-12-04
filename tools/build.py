@@ -195,10 +195,13 @@ def main():
           f"{it['colors']} colors + the blinking border, mean error {it['error']:.1f} (Lab; build/items_preview.png)")
     world2.THEME5_TABLES[:] = stages["sb6_2-5"]["ext"]["theme"]   # 2-5's theme past SB5's (asm/world2.asm w2_theme)
     world2.STAGE5_INFO.update(stages["sb6_2-5"])                   # its gate / switch / fragile floor metatiles
+    world2.THEME6_TABLES[:] = stages["sb6_2-6"]["ext"]["theme"]   # 2-6's theme (w2_theme)
+    world2.STAGE6_INFO.update(stages["sb6_2-6"])                   # its gate's metatiles
     w2 = world2.apply(rb)
     print(f"world 2: 2-1's magnets at {world2.MAGNETS}, SB5's bomb enemy in the statues' palette (mean error "
           f"{w2['err']:.1f}, 5-bit squared); 2-2's fires: {w2['fires'][1]} colors merged to 15 (mean error {w2['fires'][0]:.1f})")
     mag = magnet.apply(rb)
+    world2.ai_gate(rb)               # (in the mine setup magnet.apply frees)
     sit = stage_items.apply(rb)
     print("magnet bomb: item $0F (SB5's mine, freed) -> SB6's magnet bomb (kicked toward an enemy in its row / "
           f"column); code ${mag['mg_alloc']:06X}-${mag['end_c5']:06X}")
@@ -270,7 +273,7 @@ def main():
                                                 for r, n, sh, lw in vo["rings"]))
 
     recs = sb1_enemies.relocate_types(rb)       # enemy records with types $40 on (2-4's), after every change of one
-    print(f"enemy records: types 1-$42 at ${recs:06X}")
+    print(f"enemy records: types 1-${0x3F + len(sb1_enemies.EXTRA_TYPES):02X} at ${recs:06X}")
     rb.set_title("SUPER BOMBERMAN 6")
     world_map.check_shared(rb)                  # the map drivers' parts read from other data
     rb.fix_checksum()

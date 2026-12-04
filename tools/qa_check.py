@@ -22,6 +22,8 @@ Suites (tools/qa/suites.py has the scenarios and the ids they look for):
   music    each World 1 stage's music plays (Hudson driver), the title / save menu music, fps without input
   boss16   1-6: intro (players held, rival walks in), white -> black -> Golden, crowd / death sounds, items,
            the kick drop, victory, 1-7 next
+  boss27   2-7: the Sun Mask (intro hold, descent, eyes, winks / kisses, angry, hits, red, death, win, World 3,
+           its faces in VRAM = the sheet)
   boss17   1-7: intro (players held facing up, no idle), lights out with the hole (1P and 4P: no lit lines,
            the NMI ends in the vblank), 8 hits, red below half,
            death explosions, victory, mode $1C
@@ -117,9 +119,10 @@ def _jobs():
     out["boss16"].append((S.out_fx(0x67), S.b16_out_scenarios(), S.b16_out_eval(None), "s67_out_boss16"))
     out["boss17"] = [(S.stage_fx(0x68), S.b17_scenarios(), S.b17_eval(None)),
                      (S.B17_1P, S.b17_dark_scenarios(), S.b17_dark_eval(None))]
-    for st in (0x67, 0x68):
-        name = "boss16" if st == 0x67 else "boss17"
-        sc = S.hold16_scenarios() if st == 0x67 else S.hold17_scenarios()
+    out["boss27"] = [(S.stage_fx(S.SUN_STAGE), S.b27_scenarios(), S.b27_eval(None))]
+    for st in (0x67, 0x68, 0x6A):
+        name = {0x67: "boss16", 0x68: "boss17", 0x6A: "boss27"}[st]
+        sc = {0x67: S.hold16_scenarios, 0x68: S.hold17_scenarios, 0x6A: S.hold27_scenarios}[st]()
         for fx in (S.Fixture(f"s{st:02X}_4p_hold", stage=st, ready=30), S.mount_fx(st), S.black_fx(st)):
             out[name].append((fx, sc, S.hold_eval_for(st, fx), f"{fx.name}_{name}"))
     out["fx"] = [(S.FX_A, S.fx_scenarios(), S.fx_eval(S.FX_A))]
@@ -138,7 +141,7 @@ def _jobs():
     out["wmap"] = [(S.stage_fx(st), S.wmap_scenarios(st), S.wmap_eval(st), f"s{st:02X}_4p_wmap")
                    for st in S.PAUSE_STAGES]
     out["wmap"].append((S.stage_fx(0x0D), S.wmap_music_scenarios(), S.wmap_music_eval, "s0D_wmap_music"))
-    out["portal"] = [(S.portal_fx(st), S.portal_scenarios(st), {S.GATE_STAGE: S.gate_eval, S.HATCH_STAGE: S.hatch_eval, S.GATE3_STAGE: S.gate3_eval, S.GATE4_STAGE: S.gate4_eval, S.GATE5_STAGE: S.gate5_eval}.get(st) or S.portal_eval(st), f"s{st:02X}_portal")
+    out["portal"] = [(S.portal_fx(st), S.portal_scenarios(st), {S.GATE_STAGE: S.gate_eval, S.HATCH_STAGE: S.hatch_eval, S.GATE3_STAGE: S.gate3_eval, S.GATE4_STAGE: S.gate4_eval, S.GATE5_STAGE: S.gate5_eval, S.GATE6_STAGE: S.gate6_eval}.get(st) or S.portal_eval(st), f"s{st:02X}_portal")
                      for st in S.PORTAL_NEXT]
     out["portal"].append((S.portal_fx(0x0D), S.clock_carry_scenarios(), S.clock_carry_eval, "s0D_clock_carry"))
     out["spawn"].append((S.SHIELD_FX, S.shield_scenarios(), S.shield_eval, "s0D_shield"))
@@ -146,6 +149,8 @@ def _jobs():
     out["items"] = [(S.stage_fx(st), S.items_scenarios(), S.items_eval(st), f"s{st:02X}_4p_items")
                     for st in S.PORTAL_NEXT if st not in S.WORLD2]     # (World 2 keeps SB5's lists for now)
     out["w2"] = [(S.portal_fx(0x1C), S.w2_scenarios(), S.w2_eval, "s1C_w2"),
+                 (S.voice_fx(0x26), S.start26_scenarios(), S.start26_eval, "s26_start"),
+                 (S.voice_fx(0x26), S.end26_scenarios(), S.end26_eval, "s26_end"),
                  (S.w24_fx(), S.w24_scenarios(), S.w24_eval, "s27_w24"),
                  (S.w25_fx(), S.w25_scenarios(), S.w25_eval, "s25_w25"),
                  (S.portal_fx(0x23), S.gur_scenarios(), S.gur_eval, "s23_w2"),
@@ -160,7 +165,8 @@ def _jobs():
                  (S.PO_FX, S.po_spring_scenarios()[1:], S.po_jump_eval, "s24_poyo_jump"),
                  (S.PO_MIX_FX[1], S.po_spring_scenarios()[1:], S.po_jump_eval, "s24_louie_jump")] + [
                  (f, S.po_mix_scenarios(), S.po_mix_eval(f.mounts, f in S.PO_MIX_FX), f.name) for f in S.PO_MIX_FX + S.PO_NEXT_FX] + [
-                 (f, S.po_sfx_scenarios(400 if f.stage == 0x68 else 0), S.po_sfx_eval(f.stage), f"{f.name}_sfx") for f in S.PO_SFX_FX]
+                 (f, S.po_sfx_scenarios(400 if f.stage in (0x68, 0x6A) else 0, f.stage == S.SUN_STAGE,
+                                                3 if f.stage in (0x26, S.SUN_STAGE) else 1, f.stage == 0x26), S.po_sfx_eval(f.stage), f"{f.name}_sfx") for f in S.PO_SFX_FX]
     out["items"].append((S.FX_A, S.magnet_scenarios(), S.magnet_eval(S.FX_A), f"{S.FX_A.name}_magnet"))
     out["items"].append((S.LA_FX, S.magnet_louie_scenarios(), S.magnet_louie_eval, "s0D_la_magnet"))
     out["louies"] = [(S.LA_FX, S.louie_scenarios_a(), S.louie_eval("a")), (S.LB_FX, S.louie_scenarios_b(), S.louie_eval("b")),
@@ -249,6 +255,7 @@ def main():
     need = [fx for fx in fixtures.values()
             if not os.path.exists(engine.state_path(fx))]
     if need:
+        engine.fresh_sram()
         print(f"booting {len(need)} fixture(s): {', '.join(f.name for f in need)}", flush=True)
         with ThreadPoolExecutor(JOBS) as ex:
             list(ex.map(lambda fx: engine.run(fx, [], tag=f"{fx.name}_boot"), need))

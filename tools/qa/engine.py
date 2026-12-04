@@ -16,6 +16,16 @@ OUT = os.path.join(ROOT, "build", "qa")
 LUA = os.path.join(ROOT, "tools", "mesen", "qa.lua")
 
 
+def fresh_sram(rom=None):
+    """Moves Mesen's battery save of the ROM aside (Saves/<rom name>.srm -> .srm.last): runs that clear stages save the
+    game, and a boot from the title then crossed the world map another way (a stale save on old 2-7 broke it; QA
+    fixtures reached their stage 62 frames later and timed scenarios failed). Call before booting from the title."""
+    rom = rom or ROM
+    srm = os.path.join(os.path.dirname(MESEN), "Saves", os.path.splitext(os.path.basename(rom))[0] + ".srm")
+    if os.path.exists(srm):
+        os.replace(srm, srm + ".last")
+
+
 def rom_sha1():
     return hashlib.sha1(open(ROM, "rb").read()).hexdigest()[:12]
 

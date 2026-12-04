@@ -28,6 +28,7 @@
 ;   n = 8  (2-1, type 04) the magnets' task (asm/world2.asm w2_magnets_start)
 ;   n = 9  (2-4, type 04) its enemies hidden in soft blocks (asm/w24.asm hide_start)
 ;   n = 10 (2-5, type 04) its light switch (asm/world2.asm w25_light_start)
+;   n = 11 (2-7, type 04) its Sun Mask (asm/sb1_enemies.asm sun_start: 1-7's clown's engine)
 ;   n = 2  (type 0C) players on the door: like op $12 ($C2:0C67), the sum
 ;          of seat + 1 of the live bombers on the cell -> $0373, JSL $C174D1;
 ;          the seat SB5 saw stepping on the portal ($1CC8 = seat | $80,
@@ -103,6 +104,14 @@ endif
     jsl !LIGHTSTART             ; 10: 2-5's light switch (asm/world2.asm w25_light_start)
     plp
     rtl
++   cmp #11-10                  ; (A = n - 10 here)
+    bne +
+if !ANIMSTART
+    jsl !ANIMSTART              ; 11: 2-7's flames over its floor (asm/stage_anim.asm)
+endif
+    jsl !SUNSTART               ;     and its Sun Mask (asm/sb1_enemies.asm sun_start)
+    plp
+    rtl
 +   lda #$00                    ; 3: forget, start the picking task
     sta.l !DX
     rep #$10                    ; and clear the SB1 enemies' state (asm/sb1_enemies.asm $7F:F700-$7F:F77F,
@@ -144,6 +153,8 @@ if !PORTALKIND
     beq ++
     cmp #!GATESTAGE5
     beq ++
+    cmp #!GATESTAGE6
+    beq ++
     cmp #!GATESTAGE
     bne +
 ++  jsl !GATESTART              ; 2-1, 2-3, 2-4, 2-5: its gate opens (asm/world2.asm), portal_task waits for it
@@ -181,6 +192,11 @@ center:
     cmp #!GATESTAGE4
     bne +
     lda #!GATEROW4              ; 2-4: its own cell
+    sta.l !DY
+    rts
++   cmp #!GATESTAGE6
+    bne +
+    lda #!GATEROW6              ; 2-6: its gate one row lower
     sta.l !DY
     rts
 +   cmp #!GATESTAGE
@@ -286,6 +302,8 @@ portal_task:
     beq +
     cmp #!GATESTAGE5
     beq +
+    cmp #!GATESTAGE6
+    beq +
     cmp #!GATESTAGE2
     bne ++
     lda #$01                    ; (2-2: asm/world2.asm goes on)
@@ -337,6 +355,8 @@ w1_kind:
     cmp #!GATESTAGE4
     beq +++
     cmp #!GATESTAGE5
+    beq +++
+    cmp #!GATESTAGE6
     beq +++
     cmp #!GATESTAGE3
     bne +
@@ -502,10 +522,12 @@ touch:
 ; 1-7's clown (enemy type !CLOWN_TYPE) is tested on the 3 x 3 cells around it
 ; instead (asm/sb1_enemies.asm clown_hit).
 knight_hit:
-    lda $16C2,x                 ; 1-7's clown: flames on the 3 x 3 cells around it
+    lda $16C2,x                 ; 1-7's clown, 2-7's Sun Mask: their own flame tests
     cmp #!CLOWN_TYPE
+    beq ++
+    cmp #!SUN_TYPE
     bne +
-    jsl !CLOWNHIT
+++  jsl !CLOWNHIT
     bcc .none
     jml $C349F3
 +   lda $1052,y
@@ -606,7 +628,7 @@ rival_pal:
     bne .stock
     phx
     jsr duel
-    ldx #$02
+    ldx #$03
 -   cmp.l .stages,x
     beq .ours
     dex
@@ -626,9 +648,9 @@ rival_pal:
     plx
     rtl
 .stages:
-    db !RIVAL1, !RIVAL2, !RIVAL3
+    db !RIVAL1, !RIVAL2, !RIVAL3, !RIVAL4
 .ids:
-    db !PAL1, !PAL2, !PAL3
+    db !PAL1, !PAL2, !PAL3, !PAL4
 
 !DST = $7FFBFD                  ; the duel being fought (its stage id: !RIVAL1/2/3; 1-6 is all stage !RIVAL1)
 !RESP = $7FFBFE                 ; 1 while next_rival creates the rival (rival_pal / rival_stats read !DST)
@@ -656,7 +678,7 @@ rival_stats:
     bne .out
     phx
     jsr duel
-    ldx #$02
+    ldx #$03
 -   cmp.l .stages,x
     beq .found
     dex
@@ -682,21 +704,58 @@ rival_stats:
     plx
     rtl
 .stages:
-    db !RIVAL1, !RIVAL2, !RIVAL3
+    db !RIVAL1, !RIVAL2, !RIVAL3, !RIVAL4
 .hp:
-    db !HP1, !HP2, !HP3
+    db !HP1, !HP2, !HP3, !HP4
 .fire:
-    db !FIRE1, !FIRE2, !FIRE3
+    db !FIRE1, !FIRE2, !FIRE3, !FIRE4
 .bombs:
-    db !BOMBS1, !BOMBS2, !BOMBS3
+    db !BOMBS1, !BOMBS2, !BOMBS3, !BOMBS4
 .abil:
-    db !ABIL1, !ABIL2, !ABIL3
+    db !ABIL1, !ABIL2, !ABIL3, !ABIL4
 .level:
-    db !LEVEL1, !LEVEL2, !LEVEL3
+    db !LEVEL1, !LEVEL2, !LEVEL3, !LEVEL4
 .speed:
-    db !SPEED1&$FF, !SPEED2&$FF, !SPEED3&$FF
+    db !SPEED1&$FF, !SPEED2&$FF, !SPEED3&$FF, !SPEED4&$FF
 .speedhi:
-    db !SPEED1>>8, !SPEED2>>8, !SPEED3>>8
+    db !SPEED1>>8, !SPEED2>>8, !SPEED3>>8, !SPEED4>>8
+
+; $C4:3A31 (a seat's animation strip: X = seat, DB $80, M / X 8-bit): [sheet, row] of animation $A8 - $1692,X from the
+; character's table ($80:BB66 + 2 * $16C2,X) into $AB / $AC, as SB5; the rival of !RIVAL4 (2-6's Magnet Bomber) reads the
+; boss character's table !BOSSTAB instead (features/bombers.py BOSS_CHARS; its mappings: asm/bombers.asm bomber_ours)
+boss_row:
+    lda $16C2,x
+    asl a
+    tay
+    rep #$20
+    lda $BB66,y
+    sta $BD
+    sep #$20
+    lda $A8
+    sec
+    sbc $1692,x
+    asl a
+    tay
+    cpx #$04
+    bne .stock
+    lda.l $7E1031
+    cmp #!RIVAL4
+    bne .stock
+    phx
+    tyx
+    lda.l !BOSSTAB,x
+    sta $AB
+    lda.l !BOSSTAB+1,x
+    sta $AC
+    plx
+    rtl
+.stock:
+    lda ($BD),y
+    sta $AB
+    iny
+    lda ($BD),y
+    sta $AC
+    rtl
 
 ; FF 1A F6 07 (1-6's duels, type 04): SB1 World 5's intro. The rival (seat
 ; 4) starts in the stands' corridor at (7, 1) (its FF 7C op); the task holds
@@ -848,6 +907,8 @@ exit_task:
 ; nothing, the Golden Bomber the kick ($0B)
 rival_item:
     lda.l $7E1031
+    cmp #!RIVAL4                ; 2-6's Magnet Bomber: nothing (its gate opens)
+    beq .none
     cmp #!RIVAL1
     bne .sb5
     lda.l !DST
@@ -1058,7 +1119,10 @@ item_pool:
 start_up:
     lda.l $7E1031
     cmp #$68
+    beq +
+    cmp #!SUN_STAGE
     bne .rts
++
     lda.l !CLOWNHOLD
     cmp #$A5
     bne .rts
@@ -1175,17 +1239,80 @@ up_base:
     sbc $1692,x
     rts
 
+; 2-6's Magnet Bomber (seat 4) from the fade in to the release (asm/world2.asm w26_intro's carry): its idle ($15, looping, front) facing down, whatever it
+; showed before (a round again kept its last facing); SB5's frames-standing count ($17E2) kept at 1 as world1's hold_up
+; does, so SB5's own idle / stand never restarts it. A new animation only when it shows another one ($C4:3C24: A + $1692
+; + facing - 1).
+boss_idle:
+    lda.l $7E15A6
+    bmi .rts                    ; (not made yet)
+    lda #$01
+    sta.l $7E17E6
+    lda.l $7E17FE
+    cmp #$FF
+    beq .rts
+    tax
+    lda.l $7E079F,x
+    sec
+    sbc.l $7E1696
+    cmp #$14                    ; (its idle: $15 shown = $14 + its base 1)
+    bne +
+    lda.l $7E1636
+    cmp #$02
+    beq .rts
++   ldx #$04
+    ldy #$01                    ; as SB5's idle ($C4:3A5E): way 1 picks it, $15 = Unity's Idle (frames 0-3 ping-pong;
+    lda #$14                    ; way 2 gave $16, its death), then it faces down again
+    jsl $C43C24
+    lda #$02
+    sta.l $7E1632,x
+.rts:
+    rts
+
+; $C4:2DF8 through world1.py's bank $C4 stub (X = seat, Y = its object; JSL): an animation of it is over, SB5 would give it
+; its stand pose ($C4:4318: the start pose $46 + facing - 1). 2-6's Magnet Bomber before its release (asm/world2.asm
+; !W26 not $FF, no escape): its idle again (Unity's Idle loops; its own $15 has an end), carry set (no stand pose).
+boss_stop:
+    cpx #$04
+    bne .sb5
+    lda.l $7E1031
+    cmp #!RIVAL4
+    bne .sb5
+    lda.l $7FFB05
+    bne .sb5
+    lda.l $7FFB04
+    cmp #$FF
+    beq .sb5
+    phy
+    ldy #$01                    ; (its idle $15, facing down: boss_idle)
+    lda #$14
+    jsl $C43C24
+    lda #$02
+    sta.l $7E1632,x
+    ply
+    sec
+    rtl
+.sb5:
+    clc
+    rtl
+
 intro_pads:
     php
     sep #$30
-    jsr start_up
+    jsl !INTRO6                 ; 2-6's start: music, then everyone held 1 s (asm/world2.asm w26_intro); its end
+    bcc +
+    jsr hold_up                 ; (carry: held at its start, the seats face up as in 1-6, the boss on its idle)
+    jsr boss_idle
++   jsr start_up
     lda.l !CLOWNHOLD            ; 1-7's clown holds the players (its intro and death, asm/sb1_enemies.asm)
     cmp #$A5
     bne .rival
     lda.l $7E1031
     cmp #$68
+    beq +
+    cmp #!SUN_STAGE
     bne .rival
-    ldx #$03
++   ldx #$03
 -   stz $2C,x
     stz $31,x
     stz $36,x
@@ -1644,6 +1771,8 @@ print "SYM mount_stand ", hex(mount_stand)
 print "SYM w1_op ", hex(w1_op)
 print "SYM knight_hit ", hex(knight_hit)
 print "SYM rival_item ", hex(rival_item)
+print "SYM boss_stop ", hex(boss_stop)
+print "SYM boss_row ", hex(boss_row)
 print "SYM rival_sfx ", hex(rival_sfx)
 print "SYM stage_last ", hex(stage_last)
 print "SYM end ", hex(pc())

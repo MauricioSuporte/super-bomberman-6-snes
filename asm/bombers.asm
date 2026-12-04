@@ -73,6 +73,21 @@ bomber_ours:
     SBC #$10
     CMP $16C2,X
     BNE .no
+if !BOSSCH
+    CPX #$04                        ; the rival of !BOSSST as character !BOSSRIV: the boss character's tables
+    BNE .char                       ; (features/bombers.py BOSS_CHARS)
+    CMP #!BOSSRIV
+    BNE .char
+    LDA.l $7E1031
+    CMP #!BOSSST
+    BNE .notboss
+    LDX.b #3*!BOSSCH
+    SEC
+    RTS
+.notboss
+    LDA #!BOSSRIV
+.char
+endif
     ASL A
     CLC
     ADC $16C2,X

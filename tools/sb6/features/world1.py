@@ -253,7 +253,7 @@ STAGE_OPS = {0x6B: [(4, "stands blink"), (7, "rival walks in"), (6, "crowd anima
              0x67: [(7, "rival walks in"), (6, "crowd animated")], 0x69: [(7, "rival walks in"), (6, "crowd animated")], 0x68: [(5, "electric fence")], 0x10: [(6, "bumpers animated")],
              0x17: [(6, "hard block lights blink")],
              world2.MAGNET_STAGE: [(8, "magnets")], world2.GATE4_STAGE: [(9, "enemies hidden in soft blocks")],
-             world2.STAGE5: [(10, "light switch")]}
+             world2.STAGE5: [(10, "light switch")], world2.STAGE7: [(11, "Sun Mask")]}
 BOSSES = [                         # (boss stage, its first portal root, next stage)
     (0x67, 0xC71BE3, 0x69),        # 1-6, first duel (white)
     (0x69, 0xC71F6D, 0x6B),        # 1-6, second duel (black)
@@ -273,7 +273,7 @@ MARKER_ZONES = 0xC21070
 # flag is centred on the digit, screen line = picture line + 1 (features/world_map.py) -> x = cx - 4, y = cy + 6
 MARKERS = [(64, 166), (113, 160), (167, 150), (175, 80), (119, 124), (63, 83), (119, 94)]
 # SB5's boss marker on ZONE3 whose stage is World 1's now (1-6's $6B): taken out (ZONE2's markers are all replaced)
-MARKERS_DROP = {2: (0x6B,)}
+MARKERS_DROP = {2: (0x6B, world2.STAGE7)}
 
 
 def markers(rb):
@@ -300,8 +300,8 @@ def markers(rb):
     rb.patch(at, bytes(rb.d[off(at):off(at) + size]), (new + bytes(4)).ljust(size, b"\x00"),
              "World 1 map: markers 1-1..1-7 (x, y, stage, label n)")
     at, old = table(1)                 # World 2: its seven stages (the rest of SB5's zone 2 goes)
-    new = b"".join(bytes([cx - 4, cy + 6, c[0], n]) for n, ((cx, cy), c) in
-                   enumerate(zip(world2.MARKERS, world2.CHAIN), 1))
+    new = b"".join(bytes([cx - 4, cy + 6, st, n]) for n, ((cx, cy), st) in
+                   enumerate(zip(world2.MARKERS, world2.STAGES), 1))
     size = 4 * len(old) + 4
     rb.patch(at, bytes(rb.d[off(at):off(at) + size]), (new + bytes(4)).ljust(size, b"\x00"),
              "World 2 map: markers 2-1..2-7 (x, y, stage, label n)")
@@ -373,14 +373,14 @@ def code(rb, arena, anim_start=0, clown=None, portal_defs=None):
     defs = {"ORG": f"${region.cursor:06X}", "KNIGHT_STAGE": f"${KNIGHT_STAGE:02X}",
             "W1ARC": f"${arena['ext']['arc']:06X}", "BLINK": f"${blink:06X}", "BLINKN": str(nrows),
             "GATE": f"${gate:06X}", "GATEN": str(grows), "RIVALCHAR": str(RIVAL_CHAR), "INTROY": f"${INTRO_ROW * 16:02X}",
-            "ANIMSTART": f"${anim_start:06X}", "CLOWNSTART": f"${clown['start']:06X}", "MAGSTART": f"${world2.SYMS['start']:06X}",
+            "ANIMSTART": f"${anim_start:06X}", "CLOWNSTART": f"${clown['start']:06X}", "SUNSTART": f"${clown['sun']:06X}", "SUN_TYPE": f"${sb1_enemies.KINDS['sunbody']['type']:02X}", "SUN_STAGE": f"${world2.STAGE7:02X}", "MAGSTART": f"${world2.SYMS['start']:06X}", "INTRO6": f"${world2.SYMS['intro6']:06X}",
             "GATESTART": f"${world2.SYMS['gate']:06X}", "GATESTAGE": f"${world2.MAGNET_STAGE:02X}",
             "RIDE": f"${poyo.RIDE:06X}", "GATESTAGE3": f"${world2.GATE3_STAGE:02X}", "GATESTAGE2": f"${world2.HATCH_STAGE:02X}", "GATESTART2": f"${world2.SYMS['hatch']:06X}",
             "BOILERKIND": f"${world2.boiler_kind(rb) & 0xFFFF:04X}",
             "HREQ": f"${world2.HATCH_REQ:06X}", "HMADE": f"${world2.HATCH_MADE:06X}", "GATEROW": f"${world2.GATE[1]:02X}",
             "GATESTAGE4": f"${world2.GATE4_STAGE:02X}", "GATEROW4": f"${world2.GATE4[1]:02X}",
             "HIDESTART": f"${sb1_enemies.SYMS['hide_start']:06X}", "LIGHTSTART": f"${world2.SYMS['light']:06X}",
-            "GATESTAGE5": f"${world2.STAGE5:02X}",
+            "GATESTAGE5": f"${world2.STAGE5:02X}", "GATESTAGE6": f"${world2.STAGE6:02X}", "GATEROW6": f"${world2.GATE6[1]:02X}",
             "CLOWNHIT": f"${clown['hit']:06X}", "CLOWNHOLD": f"${clown['hold']:06X}", "CLOWN_TYPE": f"${sb1_enemies.KINDS['clownbody']['type']:02X}"}
     defs.update(portal_defs or {"PORTALKIND": "0"})
     pool = ITEM_POOL
@@ -404,6 +404,17 @@ def code(rb, arena, anim_start=0, clown=None, portal_defs=None):
         defs[f"BOMBS{k + 1}"] = str(bombs)
         defs[f"ABIL{k + 1}"] = "$02" if kick else "$00"
         defs[f"LEVEL{k + 1}"] = str(level)
+    # 2-6's Magnet Bomber: the 4th rival (world2.MAGNET_*), drawn as the boss character (features/bombers.py BOSS_CHARS)
+    from . import bombers
+    if world2.MAGNET_RIVAL != RIVAL_CHAR:
+        raise BuildError("world1: rival_pal gives every rival character RIVAL_CHAR's SB5 tables; 2-6's is MAGNET_RIVAL")
+    boss = bombers.BOSS_INFO[min(bombers.BOSS_CHARS)]
+    hits, fire, bombs, kick, level, speed = world2.MAGNET_STATS
+    defs.update(RIVAL4=f"${world2.STAGE6:02X}", PAL4=f"${boss['pal_id']:02X}", SPEED4=f"${0xE0 + 0x20 * (speed - 1):04X}",
+                HP4=str(hits - 1), FIRE4=str(fire), BOMBS4=str(bombs), LEVEL4=str(level),
+                # kick + SB6's magnet bomb ($20: features/magnet.py; every bomb of seat 4 is one, aimed at the players)
+                ABIL4=f"${(0x02 if kick else 0) | (0x20 if world2.MAGNET_BOMBS else 0):02X}",
+                BOSSTAB=f"${boss['table']:06X}")
     runs, syms = asar.assemble_into(rb.d, ASM, defs)
     start, end = region.cursor, syms["end"]
     out = bytearray(rb.d)
@@ -436,6 +447,18 @@ def code(rb, arena, anim_start=0, clown=None, portal_defs=None):
     for stage, at in RIVAL_OPS.items():
         rb.patch(at, bytes([0xFF, 0x7C, 0x03, 0x07, 0x03]), bytes([0xFF, 0x7C, 0x03, 0x07, 0x01]),
                  f"boss ${stage:02X}: the rival starts in the stands' corridor (7, 1) (asm/world1.asm intro_task)")
+    rb.patch(0xC43A31, bytes.fromhex("BD C2 16 0A A8 C2 20 B9 66 BB 85 BD E2 20 A5 A8 38 FD 92 16 0A A8 B1 BD 85 AB C8 B1 BD 85 AC"),
+             jsl("boss_row", 4) + bytes([0x80, 0x3A50 - 0x3A37]) + bytes([0xEA] * 25),
+             "a seat's animation strip: 2-6's rival reads the Magnet Bomber's [sheet, row] table (asm/world1.asm boss_row)")
+    # $C4:2DF8 (an animation over: JSR $4318, SB5's 'just stopped' stand pose) through a bank $C4 stub in SB5's freed mine
+    # setup (features/magnet.py): jsl boss_stop / bcs + / jmp $4318 / + rts (2-6's Magnet Bomber loops its idle)
+    st = syms["boss_stop"]
+    stub = bytes([0x22, st & 0xFF, st >> 8 & 0xFF, st >> 16, 0xB0, 0x03, 0x4C, 0x18, 0x43, 0x60])
+    at = rb.alloc("free_c4_mine", stub, "2-6: the Magnet Bomber's idle loops until its release (asm/world1.asm boss_stop)")
+    if at >> 16 != 0xC4:
+        raise BuildError("world1: boss_stop's stub must be in bank $C4")
+    rb.patch(0xC42DF8, bytes.fromhex("20 18 43"), bytes([0x20, at & 0xFF, at >> 8 & 0xFF]),
+             "an animation over: 2-6's Magnet Bomber plays its idle again before the release (asm/world1.asm boss_stop)")
     rb.patch(0xC43E10, bytes.fromhex("BD CA B9 F0 04 22 57 45 C5"), jsl("rival_item", 9),
              "rival death: its item ($C4:B9CA); in 1-6 only the Golden Bomber drops kick (asm/world1.asm rival_item)")
     # SB1: a rival bomber dies with the player's death sound (SB5 skipped it for CPU bombers, $101F); 1-6's
@@ -474,12 +497,20 @@ DROP_OPS = {0x10: {0x06: [bytes.fromhex("FF 8D DA"), bytes.fromhex("FF 8D DB"), 
             # 1-7: SB5's arena scatters 16 soft blocks (type 01 `10 10`, $0E1F -> $C5:0160); the SB1 4-8 arena
             # has none (its soft block picture is the floor: they were invisible)
             0x68: {0x01: [bytes([0x10])]},
+            # 2-6 (SB5's toy stage 2-11 as Unity's room): SB5's springs (FF F3 7: on the walls of the smaller field) and
+            # their animation (FF E3: it rewrote tiles the gate's stairs use)
+            0x26: {0x06: [bytes.fromhex("FF F3"), bytes.fromhex("FF E3")]},
+            # 2-7 (SB5's zone 3 boss arena): the same, and its fixed soft blocks (FF F1 list $10): Unity's room has none
+            # and SB5's boss start FF 7B 04 (its two rival seats: seat 4 died at the start) is 1-7's FF 7B 02
+            world2.STAGE7: {0x01: [bytes([0x10]), (bytes.fromhex("FF 7B 04"), bytes.fromhex("FF 7B 02"))],
+                            0x04: [bytes.fromhex("FF F1")]},
             # 1-6's duels: the same 16 random soft blocks, drawn as the floor (SB1's tournament arena has none)
             0x67: {0x01: [bytes([0x10])]}, 0x69: {0x01: [bytes([0x10])]}, 0x6B: {0x01: [bytes([0x10])]}}
 
 
 def _drop_ops(rb, a, prefixes):
-    """The script at a (to its 00) without the ops starting with one of the prefixes. Operand lengths: op n
+    """The script at a (to its 00) without the ops starting with one of the prefixes (or, for a (prefix,
+    replacement) pair, with that op replaced: same length). Operand lengths: op n
     at $C2:0AF5+n-1, FF n at $C2:09D8+n-1, FE n at $C2:094D+n-1 (tools/scriptdis.py)."""
     out = bytearray()
     while True:
@@ -492,7 +523,10 @@ def _drop_ops(rb, a, prefixes):
         else:
             ln = 1 + rb.d[off(0xC20AF5) + op - 1]
         b = bytes(rb.d[off(a):off(a) + ln])
-        if not any(b.startswith(x) for x in prefixes):
+        swap = [n for x, n in (p for p in prefixes if isinstance(p, tuple)) if b == x]
+        if swap:
+            out += swap[0]
+        elif not any(b.startswith(x) for x in prefixes if not isinstance(x, tuple)):
             out += b
         a += ln
 
@@ -520,10 +554,12 @@ def chain(rb):
                                              not in KEEP_ENEMIES[stage] for t, a in entries):
                 continue
             repl = DROP_OPS.get(stage, {})
-            if any(t in repl for t, _ in entries):
-                ents = [(t, rb.alloc("bulk", _drop_ops(rb, a, repl[t]),
+            extra = world2.STAGE_ROOTS.get(stage, []) if world == 2 and any(t == 0x01 for t, _ in entries) else []
+            if any(t in repl for t, _ in entries) or extra:     # (2-6: a rival's type 08 in the first root, as SB5's
+                ents = [(t, rb.alloc("bulk", _drop_ops(rb, a, repl[t]),        # boss records: SB5 finds it there)
                                      f"World 1: stage ${stage:02X} type {t:02X} script without some ops")
                          if t in repl else a) for t, a in entries]
+                ents += [(t, rb.alloc("bulk", scr, f"World {world}: stage ${stage:02X} type {t:02X} script")) for t, scr in extra]
                 r = rb.alloc("bulk", b"".join(bytes([t]) + p(a) for t, a in ents) + bytes(1),
                              f"World 1: stage ${stage:02X} root with new scripts")
             kept.append(r)
@@ -544,7 +580,7 @@ def chain(rb):
         word = 1000 * world + num
         rb.patch(NUMBERS + 2 * stage, old, bytes([word & 0xFF, word >> 8]), f"World {world}: stage ${stage:02X} shows {world}-{num:02d}")
         report.append(f"{world}-{num} = ${stage:02X}")
-    for stage, root, nxt in BOSSES:
+    for stage, root, nxt in BOSSES + world2.BOSSES:
         rec, roots = _roots(rb, stage)
         portal = [e for r, e in roots if r == root]
         if not portal:

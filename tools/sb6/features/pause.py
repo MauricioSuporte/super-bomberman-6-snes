@@ -225,11 +225,11 @@ def hdma_table(box):
 
 
 def boss_numbers():
-    """Stages $67-$70 (SB5's bosses, whose number SB5 does not write): world << 4 | stage of World 1's."""
-    from . import world1
+    """Stages $67-$70 (SB5's bosses, whose number SB5 does not write): world << 4 | stage (World 1's, 2-7)."""
+    from . import world1, world2
     out = [0] * 10
-    for stage, num in [(s, 6) for s, _ in world1.RIVALS] + [(0x68, 7)]:
-        out[stage - 0x67] = 1 << 4 | num
+    for world, stage, num in [(1, s, 6) for s, _ in world1.RIVALS] + [(1, 0x68, 7), (2, world2.STAGE7, 7)]:
+        out[stage - 0x67] = world << 4 | num
     return out
 
 QUEUE_LAST_LINE = 250      # SB5's VRAM queue (NMI $C0:04E0) starts an entry only before this scanline

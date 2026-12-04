@@ -65,17 +65,30 @@ STAGES = {
                     script=(0xC71D8F, "2A 1B 27 1F 0B 27 0C 8F", "2A 04 27 04 0B 04 0C 8F")),
     # 2-5 (stage $25, SB5's 2-10: map $19 its own): SB2 5-4's 13 x 11 drawn with SB6 Unity's 2-5 tiles (tools/unity_stage25.py).
     # Its theme / archive / palette ids are past SB5's: theme EXT_THEME (tables named by asm/world2.asm w2_theme), archive and
-    # palette id $F4 after the kicked blocks' (ext_late: entries appended to the World 1 ids, arc_entry / pal_lookup); its
+    # palette id $F5 after the kicked blocks' (ext_late: entries appended to the World 1 ids, arc_entry / pal_lookup); its
     # base tiles / palette layout = 1-4's (archive / palette 2: the stage's BG palettes 2-6)
     # Its exit (world2.GATE5: the gate's flanks and opening are walls), light switch and fragile floor (collision $40: SB5's
     # scatter puts no soft block there, as on 3-11's igloo) and their other pictures (variants: name, collision or None =
     # the cell's own; world2 reads their metatile ids)
-    "sb6_2-5": dict(stage=0x25, theme=0x2C, map=0x19, arc=0xF4, pal=0xF4, src_arc=2, src_pal=2, ext_late=True, wrap=True,
-                    script=(0xC62DDB, "2A 09 27 09 0A 19 0A", "2A F4 27 F4 0A 19 2C"),
+    "sb6_2-5": dict(stage=0x25, theme=0x2C, map=0x19, arc=0xF5, pal=0xF5, src_arc=2, src_pal=2, ext_late=True, wrap=True,
+                    script=(0xC62DDB, "2A 09 27 09 0A 19 0A", "2A F5 27 F5 0A 19 2C"),
                     coll={**{(world2.GATE5[0] + d, world2.GATE5[1]): 0x80 for d in (-1, 0, 1)},
                           **{c: 0x40 for c in [world2.SWITCH5] + world2.FRAGILE5}},
                     variants=[("sb6_2-5_lit", None), ("sb6_2-5_crack", None), ("sb6_2-5_hole", 0x80)]
                     + [(f"sb6_2-5_gate{k}", None) for k in range(1, world2.GATE5_PICS + 1)]),
+    # 2-6 (stage $26, SB5's 2-11: map $1A its own): SB6 Unity's Stage_2-6 top room (tools/unity_stage26.py), a field of rows 3-11;
+    # theme $2D past SB5's (w2_theme), archive / palette $F6 after 2-5's; its gate's pictures as 2-5's (world2.GATE6); the
+    # rings are soft blocks of FF F1's list (world2.RINGS6), the floor under them Unity's empty socket
+    "sb6_2-6": dict(stage=0x26, theme=0x2D, map=0x1A, arc=0xF6, pal=0xF6, src_arc=2, src_pal=2, ext_late=True, wrap=True,
+                    rows=(3, 11), script=(0xC62EBC, "2A 09 27 09 0A 1A 0A", "2A F6 27 F6 0A 1A 2D"),
+                    variants=[(f"sb6_2-6_gate{k}", None) for k in range(1, world2.GATE5_PICS + 1)]),
+    # 2-7 (SB5's zone 3 boss arena $6A: 1-7's arena, map $91 its own): SB6 Unity's Stage_2-7 (tools/unity_stage27.py), the Sun
+    # Mask's room; theme 9, archive $13 and palette $12 (ids no played stage names any more) in new tables, as 1-7's; no soft
+    # block (its random ones are dropped: features/world1.py DROP_OPS); BG palettes 3 and 6 are the Sun Mask's (asm/sunmask.asm):
+    # its colors are BG palettes 2-5 only, over SB5's palette $12 (bank $81 is full)
+    "sb6_2-7": dict(stage=0x6A, theme=0x09, map=0x91, arc=0x13, pal=0x12, src_arc=0x1F, src_pal=0x1B, new_theme=True,
+                    pal_rows=6, pal_inplace=True, flames_only=True,
+                    script=(0xC7202C, "2A 1B 27 1F 0B 27 0C 91", "2A 12 27 13 0B 09 0C 91")),
 }
 EXT_THEME = 0x2C               # SB5's themes are 1-$2B (word table $D0:0000): an id past them is world2.asm's w2_theme
 EXT_LATE = []                  # ext_late stages' [id, archive entry, palette data] (apply: after the kicked blocks)
@@ -408,6 +421,8 @@ def build(rb, name, spec):
                 fk[32 * (n - lo):32 * (n - lo) + 32] = encs[k]
             frames_.append(bytes(fk))
         shock.append(dict(vram=0x1000 + 16 * lo, frames=frames_, tiles=len(f1), hold=groups[g][1]))
+    if spec.get("flames_only") and not shock:    # no animation, only the flames over its floor (the task sends them):
+        shock.append(dict(vram=0x1000 + 16, frames=[bytes(tiles.data[32:64])], tiles=1, hold=255))   # (tile 1 as is)
     # ---- archive ----
     packed = lz.compress(bytes(tiles.data))
     a = rb.alloc([r for r in ("free_cd_stage2", "free_cd_stage45", "free_c9_sheets", "free_c8_sheets", "obj_f9",
@@ -466,6 +481,9 @@ def build(rb, name, spec):
         if row in PALS[:len(pals)]:
             raise BuildError(f"{name}: palette {row} is the field's")
         put(row, pal)
+    if spec.get("pal_rows"):        # only these BG palettes (2-7: 2-5; 3 and 6 are its boss's, written by its code)
+        cnt = 16 * (spec["pal_rows"] - first_row)
+        colors = colors[:cnt]
     data = struct.pack("<HH", dest, cnt) + b"".join(struct.pack("<H", c) for c in colors)
     regs81 = [r for r in ("free_81_stage45", "free_81_stage2", "bank81") if r in rb.regions]
     if spec.get("ext"):             # pointer words ($F0, the kicked blocks' $F1..) + colors in one bank (pal_lookup
@@ -483,6 +501,12 @@ def build(rb, name, spec):
         if dest != 0x20:
             raise BuildError(f"{name}: palette {src_pal:02X} is not BG palettes 2-6")
         ext["pal_data"] = data
+    elif spec.get("pal_inplace"):   # over the palette's own data (an id no stage names: bank $81 is full)
+        at = 0x810000 + _w(rb, pt)
+        size = 4 + 2 * _w(rb, at + 2)
+        if len(data) > size:
+            raise BuildError(f"{name}: {len(data)} bytes of colors, palette {pal_id:02X} holds {size}")
+        rb.patch(at, bytes(rb.d[off(at):off(at) + len(data)]), data, f"{name}: BG palettes (set 4 palette {pal_id:02X}, in place)")
     else:
         pa = rb.alloc(regs81, data, f"{name}: BG palettes (set 4 palette {pal_id:02X})")
         rb.patch(pt, bytes(rb.d[off(pt):off(pt) + 2]), struct.pack("<H", pa & 0xFFFF), f"{name}: set 4 palette {pal_id}")
@@ -581,10 +605,10 @@ D0_ROOM = ["free_d0_themes45", "free_d0_coll45", "free_d0_maps2", "free_d0_maps1
 # dest 0, 16 colors); a stage drawn here with SB1's soft block gets its own pair of World 1 ids (arc_entry /
 # pal_lookup, after the arena's $F0): stage -> id. SB5's ids stay (stages $0F / $15 / $16 still name them).
 KICK_TABLE = 0x80C21C
-KICK = {"sb1_4-4": 0xF1, "sb1_6-4": 0xF2, "sb6_2-5": 0xF3}
+KICK = {"sb1_4-4": 0xF1, "sb1_6-4": 0xF2, "sb6_2-5": 0xF3, "sb6_2-6": 0xF4}
 # stages whose SB5 kicked block is not one picture (2-5 = SB5's toy stage: 32 colors, several pictures): the animation and
 # the archive whose entry is the model (1-4's: one 16 x 16 picture)
-KICK_MODEL = {"sb6_2-5": (0x0C, 0x26)}
+KICK_MODEL = {"sb6_2-5": (0x0C, 0x26), "sb6_2-6": (0x0C, 0x26)}
 
 
 def kick_blocks(rb):
@@ -628,7 +652,7 @@ def apply(rb):
         rb.free_old(name, start, size, crc, purpose)
     out["kicks"] = kick_blocks(rb)
     ext = [n for n, s in STAGES.items() if s.get("ext")][0]
-    for name, spec in STAGES.items():       # ext_late stages' entries after the kicked blocks' ($F4: 2-5)
+    for name, spec in STAGES.items():       # ext_late stages' entries after the kicked blocks' ($F5: 2-5, $F6: 2-6)
         if spec.get("ext_late"):
             kicks = STAGES[ext]["kicks"]
             if spec["arc"] != spec["pal"] or spec["arc"] != kicks[-1]["id"] + 1:

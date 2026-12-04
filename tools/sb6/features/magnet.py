@@ -47,6 +47,8 @@ def apply(rb):
         rb.patch(at, bytes.fromhex("9E CC 0E"), _jsr(syms["mg_alloc"]), "magnet: a new bomb is not a magnet bomb")
     rb.patch(0xC43050, bytes.fromhex("29 11 99 CC 0E"), bytes([0x22, a & 0xFF, a >> 8 & 0xFF, a >> 16, 0xEA]),
              "magnet: a bomb of an owner with ability $20 is a magnet bomb")
+    rb.patch(0xC51C46, bytes.fromhex("BD 52 17"), _jsr(syms["mg_anim"]),
+             "magnet: 2-6's Magnet Bomber (seat 4) shows every bomb as a magnet bomb")
     # BIT #$20 / BEQ / JSR $3093 (the mine) / BRA -> BRA $307E
     rb.patch(0xC43072, bytes.fromhex("89 20 F0 08 20 93 30"), bytes.fromhex("80 0A EA EA EA EA EA"),
              "magnet: no bomb becomes a mine")

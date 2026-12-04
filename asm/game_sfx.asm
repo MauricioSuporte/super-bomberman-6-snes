@@ -59,7 +59,7 @@ macro c0call(addr)
 endmacro
 ; SB6 stage voices' WRAM (vs_* below; docs/FREE_SPACE.md)
 !vs_on   = $7FFBE8          ; $A5 = the stage loaded with its voices
-!vs_rec  = $7FFBE9          ; its record (offset in !VOICE_TAB / 2: up to 510)
+!vs_rec  = $7FFBE9          ; its record (offset in !VOICE_TAB / 4: up to 1020)
 !vs_clip = $7FFBEA          ; clip in the ring (0 start, 1-3 good), $FF none
 !vs_sent = $7FFBEB          ; word: its blocks in the ring
 !vs_pos  = $7FFBED          ; word: ring block the next one goes to
@@ -226,6 +226,8 @@ gs_sound:
     cmp #!GATE_STAGE4
     beq .gate
     cmp #!GATE_STAGE5
+    beq .gate
+    cmp #!GATE_STAGE6
     beq .gate
     cmp #$1C
     pla
@@ -503,7 +505,14 @@ idle:
 ; boss clear jingle -> good
 vs_ask:
     pha
-    lda.l !vs_on
+    cmp #$20                ; 2-6's start counts from the start jingle (asm/world2.asm w26_intro, !W26)
+    bne +
+    lda #$00
+    sta.l $7FFB05           ; (and its end, !ESC: not yet)
+    inc
+    sta.l $7FFB04
+    lda $01,s
++   lda.l !vs_on
     cmp #$A5
     bne .out
     lda $01,s
@@ -558,6 +567,7 @@ vs_bout:
     phx
     lda.l !vs_rec
     and #$00FF
+    asl a
     asl a
     tax
     sep #$20
@@ -621,11 +631,12 @@ vs_pick:
 +   inc a
     rts
 
-; X (16-bit) = the record in use (vs_rec = its offset / 2). M 8-bit, X 8-bit in.
+; X (16-bit) = the record in use (vs_rec = its offset / 4). M 8-bit, X 8-bit in.
 vs_x:
     rep #$30
     lda.l !vs_rec
     and #$00FF
+    asl a
     asl a
     tax
     sep #$20
@@ -637,6 +648,8 @@ vs_x:
 vs_reset:
     lda #$00
     sta.l !vs_on
+    sta.l $7FFB04           ; (2-6's start, asm/world2.asm !W26: 0 until the start jingle)
+    sta.l $7FFB05           ; (2-6's end, !ESC)
     lda.l !gs_song
     sta.l !vs_song
     cmp #!SB1M_SONG
@@ -650,6 +663,8 @@ vs_reset:
     cmp #!VS_END_ST1
     beq +
     cmp #!VS_END_ST2
+    beq +
+    cmp #!VS_END_ST3
     bne -
 +   lda #!VS_END_KEY
 .key:
@@ -672,6 +687,7 @@ vs_reset:
     bra -
 +   rep #$20
     txa
+    lsr a
     lsr a
     sep #$20
     sta.l !vs_rec
@@ -705,8 +721,10 @@ vs_reset:
     sta.l !vs_delay
     sta.l !vs_bok
     lda.l !VOICE_TAB+14+5*!VS_BCLIP,x   ; a ring of its own: part B stays in ARAM
+    beq ++
+    lda.l !VOICE_TAB+14,x   ; no "start" (voice_sfx.NO_START): its head list put part B at the ring's top
     bne +
-    lda #$01
+++  lda #$01
     sta.l !vs_bok
 +   sep #$10
     lda #$A5
@@ -808,6 +826,7 @@ vs_run:
     rep #$30
     lda.l !vs_rec
     and #$00FF
+    asl a
     asl a
     tax                     ; X = the stage's record
     lda.l !vs_clip

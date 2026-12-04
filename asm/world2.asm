@@ -70,6 +70,8 @@ w2_gate:
     beq +
     cmp #!STAGE5
     beq +
+    cmp #!STAGE6
+    beq +
     jmp .over
 +   lda.l !GATETIME
     inc
@@ -95,6 +97,9 @@ w2_gate:
     cmp #!STAGE4
     beq .four
     cmp #!STAGE5
+    bne +
+    jmp .five
++   cmp #!STAGE6
     bne +
     jmp .five
 +   pla
@@ -195,13 +200,26 @@ w2_gate:
     adc.l !WTMP5
     adc #!GATE5OFF
     tax
-    jsr gate_draw
+    lda.l $7E1031               ; 2-6: its own pictures (the same gate one row lower)
+    cmp #!STAGE6
+    bne +
+    txa
+    clc
+    adc #!GATE6OFF-!GATE5OFF
+    tax
++   jsr gate_draw
     pla
     cmp #!GATE5PICS-1
     bne .end5
+    lda.l $7E1031
+    cmp #!STAGE6
+    bne +
     lda #$00
+    sta $1052+!GATECELL6
+    bra ++
++   lda #$00
     sta $1052+!GATECELL
-    jsl $C021CE
+++  jsl $C021CE
 .end5:
     plb
     plp
@@ -425,6 +443,8 @@ w2_theme:
     and.w #$00FF
     cmp.w #!THEMEX
     beq .own
+    cmp.w #!THEMEX6
+    beq .own6
     dec
     asl
     tax
@@ -439,14 +459,25 @@ w2_theme:
     lda.w #!THEMECT
     sta $9C
     rtl
+.own6:                          ; 2-6's (features/sb1_stages.py "sb6_2-6")
+    lda.w #!THEMEMT6
+    sta $99
+    lda.w #!THEMECT6
+    sta $9C
+    sep #$20                    ; every load of it (a round again too, maybe without a song upload): its start
+    lda #$00                    ; and end from the beginning (w26_intro)
+    sta.l $7FFB04                ; (!W26, !ESC: defined further down)
+    sta.l $7FFB05
+    rep #$20
+    rtl
 
 ; ---------------------------------------------------------------------------
 ; 2-5's light (features/world2.py SWITCH5; SB6 Unity's SwapGroundTileBlackoutHandler) with SB5's Battle stage 4 darkness
 ; (op FF 22 / FF 26 / FF 27 of its load script) without its spotlights. w25_light_start (world1's op FF 1A F6 10, stage
 ; start): dark (!LIGHT 0, as Unity's start) and a task that every frame toggles the light when a flame comes onto the
 ; switch cell ($1052 & 7 from 0): the switch's metatile (!SWLIT / !SWDARK, $7E:2400 / 2500, drawn as the gate's) and the
-; darkness. Dark = the fixed color (!DKC each channel) subtracted from BG2 (the field), BG3 and the backdrop outside color
-; window 1 (BG1, the flames' layer here, and every sprite stay lit); window 1 per line from HDMA channel 7 (as 1-7's
+; darkness. Dark = the fixed color (!DKC each channel) subtracted from BG2 (the field) and the backdrop outside color
+; window 1 (BG1, the flames' layer here, BG3, the texts of the stage intro and the pause, and every sprite stay lit); window 1 per line from HDMA channel 7 (as 1-7's
 ; darkness, asm/sb1_enemies.asm), a fixed table (w25_win): the HUD's lines (whole lines), its lives tab (its columns),
 ; then no window down to the bottom. The stage's set-up ($C0:322E) clears $033E / the color math of the next stage.
 !SPSV = !LIGHT+$0C            ; $7F:EAB0: saved $0308, $0313-$0317
@@ -536,7 +567,8 @@ w25_dark:
     sta.w $0308
     lda #$20                    ; no color math inside it; the fixed color
     sta.w $0313
-    lda #$A6                    ; subtract, on BG2, BG3, the backdrop
+    lda #$A2                    ; subtract, on BG2 and the backdrop (BG3 stays lit: the stage intro's STAGE 2-5
+                                ; and the pause menu's text; SB5's pause has no panel here, HDMA 7 is ours)
     sta.w $0314
     lda #!DKC
     sta.w $0315
@@ -634,7 +666,474 @@ w25_lists:
 w25_cells:
     db !FRAGCELLS, 0
 
+; ---- 2-6's start (features/world2.py START6_*) -------------------------------------------------------------------
+; !W26 = 0 from the stage load (asm/game_sfx.asm vs_reset), 1 at the start jingle's request (vs_ask), then + 1 a frame
+; here up to !W26GO, then $FF. Unity's boss intro: the music right after the jingle (!W26MUSIC frames after its
+; request; SB5's own request, the stage's type 0E script, is gone: features/sb1_music.py), the players and the
+; Magnet Bomber held until !W26GO (1 s after the music), no start shield (w26_shield).
+!W26 = $7FFB04
+!ESC  = $7FFB05                 ; 0, 1 hit, 2 gate opening, 3 walking, 4 at the gate, 5 gone
+!ET   = $7FFB06                 ; frames in the state (word)
+!EDIR = $7FFB08                 ; its pad while it walks
+!QH   = $7FFB09                 ; w26_bfs: queue head, tail, cell, distance
+!QT   = $7FFB0A
+!QC   = $7FFB0B
+!QD   = $7FFB0C
+!DIST = $7FEB00                 ; walking cells from the gate cell, by cell ($FF: no way)
+!QUE  = $7FEE00
+
+; JSL from asm/world1.asm intro_pads (main loop, after the pad reader; M / X 8-bit). Carry set: the four seats face
+; up (world1's hold_up, as in 1-6) and the Magnet Bomber plays its idle (world1's boss_idle), from the stage's start to
+; the end of the hold.
+w26_intro:
+    lda.l $7E1031
+    cmp #!STAGE6
+    beq +
+    clc
+    rtl
++   lda.l !ESC
+    beq +
+    jmp w26_escape
++   lda.l !W26
+    cmp #$FF
+    beq .free
+    cmp #$00
+    beq .face                   ; (before the jingle SB5 holds them itself)
+    inc
+    sta.l !W26
+    cmp #!W26MUSIC
+    bne +
+    lda #$00                    ; the stage music (group 0 id 6, as the script's 42 06 00)
+    xba
+    lda #$06
+    jsl $C00CED
++   lda.l !W26
+    cmp #!W26GO
+    bcc .hold
+    lda #$FF
+    sta.l !W26
+.free:
+    clc
+    rtl
+.hold:
+    ldx #$04                    ; the four seats' pads and the Magnet Bomber's (its AI, run later in the frame, is
+                                ; skipped meanwhile: w26_ai)
+-   stz $2C,x
+    stz $31,x
+    stz $36,x
+    stz $3B,x
+    dex
+    bpl -
+.face:
+    sec
+    rtl
+
+; ---- 2-6's end (Unity's BossEscapeOnLastLife; features/world2.py ESC6_*) --------------------------------------------
+; The Magnet Bomber's last hit (w26_hit) does not kill it: !ESC = 1. From then on nobody can be hit (w26_guard), the
+; players' pads are empty (here) and the boss's AI is skipped (w26_ai). !ESCDROP frames later, once no bomb is ticking
+; and its cell has no flame or bomb, its magnet bomb item drops on its cell and $1D50 goes to 0: SB5's clear task runs
+; the stage's clear script, whose door op opens the gate (w2_gate, its sounds) and makes the portal (2). !ESCGO frames
+; after the gate cell is floor it walks there (3: w26_walk, a path from w26_bfs) and, at the cell's middle (4), is gone
+; (w26_guard: SB5's object end); the players go on (5). Its death task (w26_dead) leaves $1D50 alone; on its way it takes
+; no item and no portal (w26_cell).
+
+w26_escape:
+    phb
+    lda #$80
+    pha
+    plb
+    rep #$20
+    lda.l !ET
+    inc
+    sta.l !ET
+    sep #$20
+    lda.l !ESC
+    cmp #$01
+    beq .hit
+    cmp #$02
+    beq .gate
+    cmp #$03
+    beq .walk
+    cmp #$05
+    bne .held
+    plb                         ; gone: the players go on
+    clc
+    rtl
+.walk:
+    jsr w26_walk
+    bra .held
+.hit:
+    rep #$20
+    lda.l !ET
+    cmp.w #!ESCDROP
+    sep #$20
+    bcc .held
+    jsr w26_ticking
+    bcs .held
+    ldx $16AA+4                 ; its cell
+    lda $1052,x
+    and #$07
+    bne .held
+    lda $1152,x
+    and #$10                    ; (a bomb; bit 3 = a bomber)
+    bne .held
+    stx $AE
+    lda #!MAGITEM               ; its item, as SB5's rival_item ($C5:4557: A = item, $AE = cell)
+    jsl $C54557
+    sep #$30
+    dec $1D50                   ; the stage is clear: the gate opens
+    lda #$02
+    bra .state
+.gate:
+    lda $1052+!GATECELL6
+    bne .zero                   ; (not open yet)
+    rep #$20
+    lda.l !ET
+    cmp.w #!ESCGO
+    sep #$20
+    bcc .held
+    jsr w26_bfs
+    lda #$03
+.state:
+    sta.l !ESC
+.zero:
+    lda #$00
+    sta.l !ET
+    sta.l !ET+1
+.held:
+    ldx #$03                    ; the four seats stand
+-   stz $2C,x
+    stz $31,x
+    stz $36,x
+    stz $3B,x
+    dex
+    bpl -
+    plb
+    clc
+    rtl
+
+; carry set: a bomb is ticking (a slot with a fuse other than a remote bomb's $FF)
+w26_ticking:
+    ldx #19
+-   lda $0E40,x
+    beq +
+    cmp #$FF
+    bne .yes
++   dex
+    bpl -
+    clc
+    rts
+.yes:
+    sec
+    rts
+
+; its pad toward the gate cell: the neighbour cell nearest to it (!DIST, again every 32 frames: bombs go off); at the
+; gate cell's middle: gone. No way for !ESCGIVEUP x 64 frames: gone where it stands.
+w26_walk:
+    lda.l !ET
+    and #$1F
+    bne +
+    jsr w26_bfs
++   lda.l !ET+1
+    cmp #!ESCGIVEUP/4
+    bcs .gone
+    ldx $16AA+4
+    cpx #!GATECELL6
+    bne .way
+    lda $1872+4
+    cmp #!GATEY6+2
+    bcs .up
+.gone:
+    lda #$04
+    sta.l !ESC
+    lda #$00
+    sta.l !EDIR
+    rts
+.up:
+    lda #$08
+    sta.l !EDIR
+    rts
+.way:
+    txa
+    sta.l !QC
+    lda #$00
+    sta.l !EDIR
+    lda #$FF
+    sta.l !QD
+    lda.l !QC
+    inc
+    ldy #$01                    ; right
+    jsr .look
+    lda.l !QC
+    dec
+    ldy #$02                    ; left
+    jsr .look
+    lda.l !QC
+    clc
+    adc #$10
+    ldy #$04                    ; down
+    jsr .look
+    lda.l !QC
+    sec
+    sbc #$10
+    ldy #$08                    ; up
+.look:
+    tax
+    lda.l !DIST,x
+    cmp.l !QD
+    bcs +
+    sta.l !QD
+    tya
+    sta.l !EDIR
++   rts
+
+; !DIST = walking cells to the gate cell (breadth first; walls, blocks, bombs in the way)
+w26_bfs:
+    ldx #$00
+    lda #$FF
+-   sta.l !DIST,x
+    inx
+    bne -
+    lda #$00
+    sta.l !DIST+!GATECELL6
+    sta.l !QH
+    lda #!GATECELL6
+    sta.l !QUE
+    lda #$01
+    sta.l !QT
+.next:
+    lda.l !QH
+    cmp.l !QT
+    beq .done
+    tax
+    inc
+    sta.l !QH
+    lda.l !QUE,x
+    sta.l !QC
+    tax
+    lda.l !DIST,x
+    inc
+    sta.l !QD
+    lda.l !QC
+    inc
+    jsr .try
+    lda.l !QC
+    dec
+    jsr .try
+    lda.l !QC
+    clc
+    adc #$10
+    jsr .try
+    lda.l !QC
+    sec
+    sbc #$10
+    jsr .try
+    bra .next
+.done:
+    rts
+.try:
+    tax
+    and #$0F
+    beq .no
+    cmp #$0F
+    beq .no
+    txa
+    cmp #$10
+    bcc .no
+    cmp #$D0
+    bcs .no
+    lda.l !DIST,x
+    cmp #$FF
+    bne .no
+    lda $1052,x
+    and #$E8
+    bne .no
+    lda $1152,x
+    and #$10                    ; (a bomb; bit 3 = a bomber)
+    bne .no
+    lda.l !QD
+    sta.l !DIST,x
+    lda.l !QT
+    phx
+    tax
+    inc
+    sta.l !QT
+    pla
+    sta.l !QUE,x
+.no:
+    rts
+
+; from world2.py's AI gate ($C4:0152, seat 4's AI, $8D = 4; JSL): carry set = no AI this frame, its pad set here
+w26_ai:
+    lda.l $7E1031
+    cmp #!STAGE6
+    bne .ai
+    lda.l !ESC
+    beq .start
+    cmp #$05
+    beq .ai
+    cmp #$03
+    bne .stand
+    lda.l !EDIR
+    bra .pad
+.start:
+    lda.l !W26
+    beq .ai
+    cmp #$FF
+    beq .ai
+.stand:
+    lda #$00
+.pad:
+    stz $30                     ; its pad ($2C / $31 / $36 / $3B + 4)
+    sta $35
+    stz $3A
+    stz $3F
+    sec
+    rtl
+.ai:
+    clc
+    rtl
+
+; $C4:2D36 (a hit bomber without a vest, X = seat): was LDA $1662,X / BEQ death / DEC $1662,X. Carry set = it dies.
+; 2-6's Magnet Bomber at its last hit: it flees (!ESC = 1) and blinks as after any hit.
+w26_hit:
+    lda $1662,x
+    beq .last
+    dec $1662,x
+    clc
+    rtl
+.last:
+    cpx #$04
+    bne .die
+    lda.l $7E1031
+    cmp #!STAGE6
+    bne .die
+    lda.l !ESC
+    bne .die
+    lda #$01
+    sta.l !ESC
+    lda #$00
+    sta.l !ET
+    sta.l !ET+1
+    clc
+    rtl
+.die:
+    sec
+    rtl
+
+; $C4:2CF0 (a bomber's hit test, X = seat; DB $80): was LDA $15A2,X / BIT #$04 (set: no hit). While the Magnet
+; Bomber flees nobody is hit; at the gate (4) it is gone: SB5's death state at its last frame ($C4:36D2 with $164A = 1:
+; the object ends next frame), no death animation, no sound, its sprite hidden meanwhile.
+w26_guard:
+    lda.l $7E1031
+    cmp #!STAGE6
+    bne .sb5
+    lda.l !ESC
+    beq .sb5
+    cmp #$05
+    beq .sb5
+    cmp #$04
+    bne .safe
+    cpx #$04
+    bne .safe
+    lda #$05
+    sta.l !ESC
+    phy
+    ldy $17FA,x
+    lda #$01
+    sta $085F,y                 ; (odd: the OAM builder skips it)
+    ply
+    sta $164A,x
+    lda $15A2,x
+    ora #$80
+    sta $15A2,x
+    lda #$C4
+    sta $B0
+    lda #$36
+    xba
+    lda #$D2
+    jsl $C422B6
+    pla                         ; out to SB5's SEC / RTS after a death ($C4:2D68)
+    pla
+    pla
+    jml $C42D68
+.safe:
+    lda $15A2,x
+    ora #$04
+    bit #$04
+    rtl
+.sb5:
+    lda $15A2,x
+    bit #$04
+    rtl
+
+; $C4:2C45 (a bomber's new cell X, A = its $1152 without bit 3): was STA $1CCB / BIT #$40 (a portal; bit 7 an item).
+; The fleeing Magnet Bomber takes neither.
+w26_cell:
+    pha
+    lda $8D
+    cmp #$04
+    bne .keep
+    lda.l $7E1031
+    cmp #!STAGE6
+    bne .keep
+    lda.l !ESC
+    beq .keep
+    pla
+    and #$3F
+    pha
+.keep:
+    pla
+    sta $1CCB
+    bit #$40
+    rtl
+
+; $C4:3DB3 (a rival's death task, X = seat): was DEC $1D50 / JSR $3DED (its item). The Magnet Bomber that fled: neither
+; (both came as the gate opened).
+w26_dead:
+    lda.l $7E1031
+    cmp #!STAGE6
+    bne +
+    lda.l !ESC
+    beq +
+    rtl
++   dec $1D50
+    pla                         ; JSR $3DED in bank $C4, back to $C4:3DB9 (BRA $3DD4)
+    pla
+    pla
+    pea $3DB9-1
+    jml $C43DED
+
+; $C4:2B16 (SB5's start shield, X = seat, its $15A2 bit 2 just set; DB $80): was LDA #FUSE / STA $170A,X.
+; 2-6: none (no blinking at its start; a seat joining later gets SB5's rejoin shield, $C4:28CF)
+w26_shield:
+    lda.l $7E1031
+    cmp #!STAGE6
+    beq +
+    lda #!FUSE
+    sta $170A,x
+    rtl
++   lda $15A2,x
+    and #$FB
+    sta $15A2,x
+    stz $170A,x
+    cpx #$04
+    bne +
+    ldy #$01                    ; the Magnet Bomber: SB5 just gave it its start pose ($C4:2AEC): its idle $15 again
+    lda #$14                    ; at once (way 1 as SB5's $C4:3A5E), facing down (world1's boss_idle keeps it; the
+    jsl $C43C24                 ; caller pulls Y back)
+    lda #$02
+    sta $1632,x
++   rtl
+
 end:
+print "SYM w26_intro ", hex(w26_intro)
+print "SYM w26_shield ", hex(w26_shield)
+print "SYM w26_ai ", hex(w26_ai)
+print "SYM w26_hit ", hex(w26_hit)
+print "SYM w26_guard ", hex(w26_guard)
+print "SYM w26_cell ", hex(w26_cell)
+print "SYM w26_dead ", hex(w26_dead)
 print "SYM w2_theme ", hex(w2_theme)
 print "SYM w25_light_start ", hex(w25_light_start)
 print "SYM w25_crack ", hex(w25_crack)

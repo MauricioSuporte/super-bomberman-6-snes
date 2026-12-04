@@ -91,6 +91,8 @@ no_enemies:
     lda $1031
     cmp #$68
     beq .yes
+    cmp #$6A                        ; (2-7's Sun Mask, as 1-7's clown)
+    beq .yes
     clc
     rts
 .yes:

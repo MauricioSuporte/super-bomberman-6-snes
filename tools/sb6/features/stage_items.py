@@ -14,6 +14,7 @@ from ..romlib import off
 ASM = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "asm", "stage_items.asm")
 FIRE, BOMB, SKATE, CONTROL, BOMB_PASS, VEST, CLOCK, ONE_UP, KICK, PIERCE, MAGNET, SEARCH, BOXING, HEART, EGG = \
     0x01, 0x02, 0x03, 0x04, 0x05, 0x07, 0x08, 0x09, 0x0B, 0x0D, 0x0F, 0x10, 0x11, 0x14, 0x15
+GLOVE = 0x0C                            # power glove (lift and throw: SB6's blue glove; $0A is the geta)
 BASIC = [BOMB, FIRE, SKATE]
 # Louie test: this stage hides one egg per Louie and they hatch red, green, pink, yellow, 4, 5, black in the order
 # taken (asm/louie_abilities.asm la_hatch); None = off (random Louies, no extra eggs)
@@ -26,10 +27,11 @@ ITEMS = {
     0x18: BASIC + [BOXING, PIERCE],             # 1-3
     0x10: BASIC + [EGG, SEARCH],                # 1-4
     0x17: BASIC + [ONE_UP, HEART, BOMB_PASS, CONTROL],   # 1-5
+    0x26: [BOMB, SKATE, FIRE, GLOVE],           # 2-6: one each of bomb, speed, fire, blue glove (the owner's call)
 }
 NAMES = {FIRE: "fire", BOMB: "bomb", SKATE: "skate", BOMB_PASS: "bomb pass", VEST: "vest", CLOCK: "clock",
          ONE_UP: "1-up", KICK: "kick", MAGNET: "magnet bomb", BOXING: "boxing glove", HEART: "heart", EGG: "egg",
-         CONTROL: "control bomb", PIERCE: "pierce bomb", SEARCH: "search bomb"}
+         CONTROL: "control bomb", GLOVE: "power glove", PIERCE: "pierce bomb", SEARCH: "search bomb"}
 
 
 def apply(rb):

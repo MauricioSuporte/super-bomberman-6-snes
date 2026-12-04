@@ -292,6 +292,48 @@ def read_midi(path):
     return div, tracks, markers
 
 
+def midi_programs(path):
+    """[[(tick, program)] per track] (program changes, in order)."""
+    d, i, out = open(path, "rb").read(), 14, []
+    while i < len(d):
+        ln = struct.unpack(">I", d[i + 4:i + 8])[0]
+        i += 8
+        end, t, run, pr = i + ln, 0, 0, []
+        while i < end:
+            dt, i = _vlq(d, i)
+            t += dt
+            st = d[i]
+            if st == 0xFF:
+                n, j = _vlq(d, i + 2)
+                i = j + n
+                continue
+            if st in (0xF0, 0xF7):
+                n, j = _vlq(d, i + 1)
+                i = j + n
+                continue
+            if st & 0x80:
+                run = st
+                i += 1
+            if run & 0xF0 in (0xC0, 0xD0):
+                if run & 0xF0 == 0xC0:
+                    pr.append((t, d[i]))
+                i += 1
+                continue
+            i += 2
+        out.append(pr)
+        i = end
+    return out
+
+
+def program_at(progs, t):
+    """The program a track plays a note starting at tick t with (a change a tick or two late still counts)."""
+    p = progs[0][1] if progs else 0
+    for at, v in progs:
+        if at <= t + 2:
+            p = v
+    return p
+
+
 def ref_song(path):
     inst, pitches = {}, {}
     for line in open(path, encoding="utf-8"):
@@ -335,6 +377,56 @@ TABLE = {
                 (2, 0x0E, 48, 0, .049, .012), ((10, 42), 0x02, None, 2.42, .160, .048), (13, 0x1B, 48, 0, .054, .009),
                 (12, 0x21, 48, 0, .026, .024)]),
 }
+# 2-6 (w26m, boss.mid: SB2's "Boss", the Dastardly Bombers' duels) and 2-7 (w27m, boss-machine.mid: "Boss Machine"),
+# khinsider's MIDIs by Joao Buaes: no reference song (a DSP log of SB2's scenes $16 / $17 is another song), mapped by
+# instrument as w21m's entries play the same General MIDI programs there: 37 / 38 bass -> $09, 57 brass and 81 saw
+# lead -> $05, 16 organ -> $0E, 5 electric piano -> $21, 12 marimba -> $0A, 55 orchestra hit -> $06, 69 English horn
+# (the lead) -> $16; drums: 38 snare -> $02, 35 kick -> $0B, hats (42 / 44 / 46) and the splash 55 -> $02 high, 28
+# and the toms (45 / 47 / 48) -> $0B higher. A key (track, None, programs) takes the notes the track plays with them.
+_BASS, _LEAD, _BRASS, _ORGAN, _EP, _MAR, _HIT = (0x09, 191.2, 0), (0x16, 48, 0), (0x05, 48, 0), (0x0E, 48, 0), \
+    (0x21, 48, 0), (0x0A, 48.4, 0), (0x06, 64, -12)
+
+
+def _boss_tracks(drums, kit, lines):
+    """lines: (track, programs, (entry, period, transpose), gain L, gain R), highest priority first."""
+    out = [((t, None, p), e, per, tr, gl, gr) for t, p, (e, per, tr), gl, gr in lines[:2]]
+    out += [((drums, n), e, None, pitch, g, g) for n, e, pitch, g in kit]
+    out += [((t, None, p), e, per, tr, gl, gr) for t, p, (e, per, tr), gl, gr in lines[2:]]
+    return out
+
+
+# 2-6's bass: $09 (w21m's) sounded dull and boomy next to SB6 Unity's Stage_2-6.wav (its upper harmonics 20-40 dB
+# down, 5 dB too much under 120 Hz); Unity's bass keeps its harmonics: the saw-like $05 with the bass's held ADSR
+# (entry $22), quieter
+_BASS26 = (0x22, 48, 0)
+# its organ runs (program 16, beats 84-171: up to note 101) and orchestra hits (program 55, mostly beats 160-171, the loop's
+# end) next to Unity's Stage_2-6.wav (aligned, music-only renders): the organ an octave lower there (its 1-4 kHz 5 dB over
+# Unity's at beats 150-162), the hits at their own pitch and louder (8-10 dB under it at 1-8 kHz at beats 162-171)
+_ORGAN26, _HIT26 = (0x0E, 48, -12), (0x06, 64, 0)
+TABLE["w26m"] = dict(
+    midi="SB2 midi/boss.mid", row=413793 / 4000, level=0x148, beats=(0, 4, 172),
+    inst={0x22: (0xFF, 0xE0, 0x05), 0x02: (0xFF, 0xE0), 0x0B: (0xFF, 0xE0), 0x16: (0xFF, 0xF2), 0x05: (0xFF, 0xEC),
+          0x0E: (0xFF, 0xE0), 0x21: (0xFF, 0xF2, 0x0E), 0x0A: (0xFF, 0xF6), 0x06: (0xFF, 0xF2)}, release=0xBA,
+    tracks=_boss_tracks(8, [(38, 0x02, 1.018, .119), (35, 0x0B, .36, .103), (46, 0x02, 2.42, .070), (44, 0x02, 2.6, .050),
+                            (42, 0x02, 2.42, .060), (28, 0x0B, .5, .080)],
+                        [(1, (37, 38), _BASS26, .070, .066), (2, 69, _LEAD, .060, .070),
+                         (3, 57, _BRASS, .060, .045), (5, (57, 69), _BRASS, .045, .065), (4, 57, _BRASS, .050, .040),
+                         (6, (69, 55), _LEAD, .045, .050), (7, 55, _HIT26, .130, .130), (3, 16, _ORGAN26, .045, .030),
+                         (4, 16, _ORGAN26, .035, .045), (5, 16, _ORGAN26, .040, .030), (6, 16, _ORGAN26, .030, .040),
+                         (4, 5, _EP, .040, .040), (5, 5, _EP, .040, .040), (6, 12, _MAR, .030, .060),
+                         (5, 12, _MAR, .050, .030), (5, 55, _HIT26, .100, .100), (1, 69, _LEAD, .050, .050)]))
+TABLE["w27m"] = dict(
+    midi="SB2 midi/boss-machine.mid", row=352941 / 4000, level=0x148, beats=(0, 0, 232),
+    inst={0x09: (0xFF, 0xE0), **{k: v for k, v in TABLE["w26m"]["inst"].items() if k != 0x22}}, release=0xBA,
+    tracks=_boss_tracks(8, [(38, 0x02, 1.018, .119), (35, 0x0B, .36, .103), (28, 0x0B, .5, .080), (55, 0x02, 2.0, .060),
+                            (47, 0x0B, .6, .070), (48, 0x0B, .7, .070), (42, 0x02, 2.42, .060), (45, 0x0B, .55, .070)],
+                        [(1, (37, 38), _BASS, .095, .090), (2, 69, _LEAD, .060, .070),
+                         (3, (57, 81), _BRASS, .055, .045), (4, 81, _BRASS, .045, .055), (5, 57, _BRASS, .050, .040),
+                         (6, 69, _LEAD, .045, .050), (7, 55, _HIT, .090, .090), (3, 69, _LEAD, .040, .040),
+                         (4, (69, 57), _BRASS, .040, .040), (4, 5, _EP, .040, .040), (6, 5, _EP, .040, .040),
+                         (7, 5, _EP, .040, .040), (5, 16, _ORGAN, .040, .030), (6, 16, _ORGAN, .030, .040),
+                         (7, 16, _ORGAN, .035, .035), (5, 12, _MAR, .030, .050), (6, 12, _MAR, .050, .030),
+                         (7, 12, _MAR, .040, .040)]))
 
 
 def midi_levels(path):
@@ -376,10 +468,13 @@ def convert_table(name):
     b0, b1, b2 = m["beats"]
     unit = lambda t: round((t - b0 * div) * 96 / div)
     busy, voices, out, dropped = [], [], [], {}
+    progs = midi_programs(path)
     for prio, (key, srcn, per, tr, gl, gr) in enumerate(m["tracks"]):
-        k, drum = key if isinstance(key, tuple) else (key, None)
+        k, drum, prog = (key + (None,))[:3] if isinstance(key, tuple) else (key, None, None)
         for t, n, d in tracks[k]:
             if not b0 * div <= t < b2 * div or drum is not None and n != drum:
+                continue
+            if prog is not None and program_at(progs[k], t) not in (prog if isinstance(prog, tuple) else (prog,)):
                 continue
             u, du = unit(t), max(8, round(d * 96 / div))
             pitch = round(0x1000 * (tr if per is None else 440 * 2 ** ((n + tr - 69) / 12) * per / 32000))

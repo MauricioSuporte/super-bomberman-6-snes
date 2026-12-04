@@ -13,8 +13,9 @@
 ;
 ; Boss stages ($67-$6E, `!bossst`): the rival bomber is created in bomber
 ; slot 4 (P5) instead of slot 2 (P3), so up to four players fight it.
-; ZONE3 - D ($6A) has two rivals (slots 3/4): three players fight, P4 sits
-; out with its bomber fields saved for the next stage. Boss stages always
+; SB5's ZONE3 - D ($6A) had two rivals (slots 3/4) and three players: it is
+; 2-7 now (the Sun Mask, no rival), four players fight. The bench (a seat
+; >= !roster sits out, its fields saved) stays for !roster < 4. Boss stages always
 ; use the five-slot layout below, also with one or two players.
 ;
 ; Actor layout in a co-op stage (as in the recomp mod): seats 0-3 = actors
@@ -202,13 +203,8 @@ c4_stage_slots:
     stz !coopst
     jsl e4_coop_rules
     bcc .rts
-    lda $1031
-    cmp #$6A
-    bne +
-    lda #$03                        ; two rivals: P1-P3 fight
-    bra ++
-+   lda #$04
-++  sta !roster
+    lda #$04                        ; (SB5's $6A had two rivals, P1-P3 only: 2-7 now, the Sun Mask)
+    sta !roster
     lda #$01
     sta !coopst
     lda #$04
@@ -1149,10 +1145,13 @@ e4_boss_check:
     lsr a
     bcs .no                         ; Battle
     lda.l $7E1031
+    cmp #$26                        ; 2-6: the Magnet Bomber is a rival (features/world2.py STAGE6)
+    beq .yes
     cmp #$67
     bcc .no
     cmp #$6F
     bcs .no
+.yes:
     plp
     sec
     rtl

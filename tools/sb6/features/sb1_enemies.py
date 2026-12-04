@@ -66,7 +66,8 @@ SET8_ARCS = 0x38                 # SB5's set 8 archive table: ids 1-$38 (set 6's
 SET8_PALS = 0x37                 # SB5's set 8 palette table: ids 1-$37 ($81:8862)
 # 2-5's sheets (Pikarin, Kuragarin): set 8 archives and palettes of their own (both tables grow: _grow_set8)
 W25A_ARC, W25B_ARC, W25A_PAL, W25B_PAL = 0x3A, 0x3B, 0x38, 0x39
-NEW_PALS = (W25A_PAL, W25B_PAL)
+SUN_ARC, SUN_PAL = 0x3C, 0x3A    # 2-7's Sun Mask: its eyes, stars, heart, explosions (features/sunmask.py)
+NEW_PALS = (W25A_PAL, W25B_PAL, SUN_PAL)
 EXTRA_TYPES = {}                 # type ($40 on) -> 16-byte record (relocate_types)
 W24_ASM = os.path.join(ROOT, "asm", "w24.asm")
 W24_REGION = "music_fe"
@@ -150,6 +151,10 @@ KINDS = {
                       use=(W25B_ARC, W25B_PAL),
                       anims=[[(c, 15), (c + 1, 15), (c, 15), (c + 2, 15)] for c in (9, 0, 3, 6)]
                       + [[(c, 6), (c + 1, 6)] for c in (18, 12, 14, 16)]),
+    # 2-7's boss, SB6 Unity's Sun Mask: 1-7's clown's engine (asm/sb1_enemies.asm sun_*, its faces on BG2:
+    # features/sunmask.py); its OBJ effects as the clown's (tools/sun_assets.py: stars, explosions, heart, eyes)
+    "sunbody": dict(type=0x45, sheet="sb6_sun_fx", routine="clown", fx=True, anims=[[(0, 60)]] * 4, page=6,
+                    use=(SUN_ARC, SUN_PAL)),
 }
 ORDER = sorted(KINDS, key=lambda n: KINDS[n].get("page", 0))   # page 0 kinds first (stable)
 PAGES = 7                        # (page 4: the mounts, features/poyo.py; their animations before page 5's)
@@ -165,7 +170,8 @@ CLOWN_TILES = 64                 # tiles per picture (one VRAM buffer)
 CLOWN_RED = 0.4                  # below half its hits: this much of SB1's red flash over its own colors (1 = SB1's)
 CLOWN_DATA = "free_c8_sheets"    # its pictures (one bank: free once bombers.free_stock_sheets ran, clown_alloc)
 CLOWN_AT = 0xC80000              # (the first thing put there: the code is assembled before, with this address)
-CODE_REGION = "free_d6"          # asm/sb1_enemies.asm (bank $E4 is full)
+SUN_REGION = "music_fe"          # the Sun Mask's faces (one bank, read with DB = its bank)
+CODE_REGION = "music_fe"         # asm/sb1_enemies.asm (bank $E4 is full; free_d6 held it until the Sun Mask: 9.9 KB)
 # Starts closer than 6 cells to a seat (4 players: lower corners too) are moved to the nearest cell that is not,
 # tools/coop4_check.py spawn safety.
 # 1-2 (stage $11): 2 of each of SB1 2-1's kinds (SB1 has 4 spring heads; the 2 at (7, 6) and (3, 9) are left out
@@ -182,7 +188,7 @@ STAGE_ENEMIES = {0x11: [(5, 6, "pot"), (5, 3, "pot"), (1, 8, "clown"), (4, 5, "c
                         (7, 3, "horn"), (9, 9, "horn")],
                  # (SB1 (3, 9), (11, 11): next to P3/P4)
                  # 1-7 (stage $68, boss): the clown instead of SB5's rival
-                 0x68: [(7, 4, "clownbody")]}
+                 0x68: [(7, 4, "clownbody")], 0x6A: [(7, 4, "sunbody")]}
 
 
 def _w(rb, a):
@@ -682,7 +688,7 @@ def clown_alloc(rb, bg):
         raise BuildError(f"clown: its pictures went to ${a:06X}, the code reads ${CLOWN_AT:06X}")
 
 
-def code(rb, bg, po, mount_anims=0):
+def code(rb, bg, po, mount_anims=0, sun=None):
     from .. import asar
     from .world1 import NEXT_WORLD
     region = rb.regions[CODE_REGION]
@@ -710,7 +716,7 @@ def code(rb, bg, po, mount_anims=0):
                                                 "APTANK": f"${anims['poyotank']:02X}", "APMOLE": f"${anims['poyomole']:02X}",
                                                 "TANK_TYPE": f"${KINDS['poyotank']['type']:02X}",
                                                 "POSHOT": f"${po['po_shot']:06X}", "PORND": f"${po['po_rnd']:06X}", "POOK": f"${po['po_ok']:06X}",
-                                                "CSTAGE": "$68", "CNEXT": f"${NEXT_WORLD:02X}"})
+                                                "CSTAGE": "$68", "CNEXT": f"${NEXT_WORLD:02X}", **sun_defs(sun)})
     start, end = region.cursor, syms["end"]
     out = bytearray(rb.d)
     for o, d in runs:
@@ -738,6 +744,29 @@ def code(rb, bg, po, mount_anims=0):
     return syms
 
 
+def sun_defs(sun):
+    """asm/sb1_enemies.asm's Sun Mask defines (features/sunmask.py; Unity's SunMaskBoss numbers in frames / pixels:
+    a unit = 16 px, 60 frames a second)."""
+    from . import sunmask, world2
+    a = sun["at"]
+    d = dict(SSTAGE=world2.STAGE7, SNEXT=world2.NEXT_WORLD, SDATA=a & 0xFFFF, SBANK=a >> 16, SLONG=a,
+             SHP=10,                 # Unity's life
+             SWAIT=120, SDOWNT=60, SYTOP=0xD0, SX0=0x78, SY0=0x58,      # hidden, then 1 s coming down (its intro flow)
+             SDOWN=((0x58 + 0x30) << 8) // 60,
+             SINTRO=90, SSPIN=60,    # 0.5 s still, the eyes turn round in 0.5 s, then 0.5 s
+             SVXY=0x79,              # 2.5 units / s on the diagonal: 0.47 px a frame on each axis
+             SXLO=0x38, SXHI=0xB8, SYLO=0x48, SYHI=0xA0,
+             SEVERY=300, SHOLD=60,   # a wink or a kiss every 5 s, its face 1 s
+             SHURT=30, SINV=120, SDIE=300, SOUT=60, SRAD=24,
+             SANGT=360, SFRZ=60, SCHASE=0x60,        # angry: 1 s still, then 5 s after a player
+             SSTAR=8, SSTARD=6, SV=0x199, SVD=0x121,  # stars: 0.5 units out, 6 units / s
+             SHDY=0, SHLIFE=360, SHV=0x99, SHVD=0x6C,  # the heart: 2.25 units / s, 6 s
+             SEYEX=12, SEYEY=3, TEYE=40, TEYEHURT=46, THEART=34,     # sun_fx cells 12-15, 9-11 (tile 32 (j / 8) + 2 (j % 8))
+             PWALK=sunmask.WALK, PHURT=sunmask.HURT, PWINK=sunmask.WINK, PKISS=sunmask.KISS, PANGRY=sunmask.ANGRY,
+             SOX=sunmask.CENTER[0], SOY=sunmask.CENTER[1])
+    return {k: (f"${v:X}" if k in ("SDATA", "SBANK", "SLONG", "SSTAGE", "SNEXT", "SDOWN") else str(v)) for k, v in d.items()}
+
+
 def _record(rb, t, old, new, label):
     if t < 0x40:
         rb.patch(RECORDS + 16 * (t - 1), old, new, label)
@@ -751,8 +780,9 @@ def _grow_set8(rb):
     if at != 0xE3BF80 or W24_ARC != SET8_ARCS + 1:
         raise BuildError("SB1 enemies: set 8's archive table is not SB5's")
     tab = bytes(rb.d[off(at):off(at) + 8 * SET8_ARCS])
-    a = rb.alloc("e3_tables", tab + tab[8 * (0x11 - 1):8 * 0x11] * 3, "set 8 archive table + 2-4's / 2-5's enemies (ids $39-$3B)")
-    rb.patch(0xC01C96 + 2 * 8, b"\x80\xbf", rb.le16(a & 0xFFFF), "set 8 archive table: 3 more entries")
+    a = rb.alloc("e3_tables", tab + tab[8 * (0x11 - 1):8 * 0x11] * 4,
+                 "set 8 archive table + 2-4's / 2-5's enemies, 2-7's Sun Mask (ids $39-$3C)")
+    rb.patch(0xC01C96 + 2 * 8, b"\x80\xbf", rb.le16(a & 0xFFFF), "set 8 archive table: 4 more entries")
 
 
 NEW_PAL_DATA = {}                # set 8 palette id (NEW_PALS) -> its entry (apply; grow_pals writes them)
@@ -769,11 +799,11 @@ def grow_pals(rb):
     # (the table in stage 2's old palette, the colors in the smallest rooms: bank81 and free_81 keep room for the
     # world map's 396-byte table and 2-4's palettes)
     a = rb.alloc(PAL_REGIONS, tab + bytes(2 * len(NEW_PAL_DATA)),
-                 f"set 8 palette table + 2-5's enemies (ids ${SET8_PALS + 1:02X}-${SET8_PALS + len(NEW_PAL_DATA):02X})")
+                 f"set 8 palette table + 2-5's enemies, 2-7's Sun Mask (ids ${SET8_PALS + 1:02X}-${SET8_PALS + len(NEW_PAL_DATA):02X})")
     for k, i in enumerate(sorted(NEW_PAL_DATA)):
-        e = rb.alloc(PAL_REGIONS[1:], NEW_PAL_DATA[i], f"2-5's enemies: OBJ palette (set 8 palette ${i:02X})")
+        e = rb.alloc(PAL_REGIONS[1:], NEW_PAL_DATA[i], f"2-5's enemies / 2-7's boss: OBJ palette (set 8 palette ${i:02X})")
         rb.d[off(a) + 2 * SET8_PALS + 2 * k:off(a) + 2 * SET8_PALS + 2 * k + 2] = rb.le16(e & 0xFFFF)
-    rb.patch(0xC00379 + 2 * 8, b"\x62\x88", rb.le16(a & 0xFFFF), "set 8 palette table: 2 more entries")
+    rb.patch(0xC00379 + 2 * 8, b"\x62\x88", rb.le16(a & 0xFFFF), f"set 8 palette table: {len(NEW_PAL_DATA)} more entries")
     # SB5's table: read only through that pointer (its entries as this build left them: the copy has them)
     rb.free_old("free_81_set8pal", pt, len(tab), zlib.crc32(tab), "freed SB5 set 8 palette table (copied with 2-5's)")
 
@@ -795,7 +825,12 @@ def apply(rb, po, mounts):
     for name, start, size, crc, purpose in OLD_DATA:      # (the new archives go there first)
         rb.free_old(name, start, size, crc, purpose)
     bg = clown_bg()
-    syms = code(rb, bg, po, len(mounts["scripts"]))
+    from . import sunmask
+    sun = sunmask.sun_bg()
+    sun["at"] = rb.alloc(SUN_REGION, sun["data"], f"2-7's Sun Mask: {sunmask.FACES} BG2 faces ({sun['tiles']} tiles 8 x 8, "
+                         f"flipped ones shared), colors")
+    print(f"Sun Mask: {sun['tiles']} tiles, per face {sun['per_face']}, colors {sun['colors']}, merged {len(sun['merged'])}")
+    syms = code(rb, bg, po, len(mounts["scripts"]), sun)
     _grow_set8(rb)
     arc_tab = 0xE30000 + _w(rb, 0xC01C96 + 2 * 8)
     pal_tab = 0x810000 + _w(rb, 0xC00379 + 2 * 8)
@@ -898,7 +933,7 @@ def apply(rb, po, mounts):
     o = syms["clown_oam"]
     rb.patch(0xC00B5D, bytes.fromhex("22 59 14 C0"), bytes([0x22, o & 0xFF, o >> 8 & 0xFF, o >> 16]),
              "main loop, OAM builder: then 1-7's clown's shots and explosions (asm/sb1_enemies.asm clown_oam)")
-    info["_clown"] = dict(pals=bg["pals"], start=syms["clown_start"], hit=syms["clown_hit"], hold=syms["clown_hold"],
+    info["_clown"] = dict(pals=bg["pals"], start=syms["clown_start"], sun=syms["sun_start"], hit=syms["clown_hit"], hold=syms["clown_hold"],
                           bg=bg)
     return defs, info
 

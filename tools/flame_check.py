@@ -32,7 +32,7 @@ import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
-from sb6.features.world1 import BOSSES  # noqa: E402
+from coop4_check import BOSSES  # noqa: E402  (World 1's and 2-7)
 from coop4_check import CHAIN, MESEN, NAMES, ROM  # noqa: E402
 from sb6.features import explosions  # noqa: E402
 
@@ -230,6 +230,8 @@ def run(stage):
 
 
 def main():
+    from qa import engine as _engine
+    _engine.fresh_sram(ROM)                 # (a save left by another run changes the way from the title to the stage)
     stages = [int(a, 16) for a in sys.argv[1:]] or [s for s, _, _ in CHAIN] + [b for b, _, _ in BOSSES]
     with ThreadPoolExecutor(int(os.environ.get("JOBS", "4"))) as ex:
         results = list(ex.map(run, stages))

@@ -52,8 +52,12 @@ FX_D = Fixture("w1_0D_D", picks=((8, 0), (7, 1), (8, 6), (0, 2)))
 CHAR_FX = (FX_A, FX_B, FX_C, FX_D)
 QUAD = ((3, 3), (11, 3), (3, 9), (11, 9))          # each seat's own 5 x 5 arena in 1-1 (no shared flames)
 STAGES = {0x0D: "1-1", 0x11: "1-2", 0x18: "1-3", 0x10: "1-4", 0x17: "1-5", 0x67: "1-6", 0x68: "1-7",
-          0x1C: "2-1", 0x23: "2-2", 0x24: "2-3", 0x27: "2-4", 0x25: "2-5", 0x26: "2-6", 0x1E: "2-7"}
+          0x1C: "2-1", 0x23: "2-2", 0x24: "2-3", 0x27: "2-4", 0x25: "2-5", 0x26: "2-6", 0x6A: "2-7"}
 WORLD2 = tuple(s for s, n in STAGES.items() if n.startswith("2-"))   # (features/world2.py CHAIN)
+
+
+# boss fights: their seats start at 1-6's spots, not in the corners (spawn checks)
+BOSS_ARENAS = (0x67, 0x68, 0x26, 0x6A)
 
 
 def stage_fx(stage):
@@ -380,7 +384,7 @@ MPAUSE_IN, MPAUSE_LEN = 30, 300
 
 
 def music_pause_scenarios(stage):
-    p = 910 if stage == 0x68 else PAUSE_FROM            # (1-7's intro holds the players: as pierce_scenarios)
+    p = 910 if stage in (0x68, 0x6A) else PAUSE_FROM            # (1-7's intro holds the players: as pierce_scenarios)
     if stage == 0x27:                                    # (2-4's song, SB2's 4-1, starts with 4 drum hits over 0.7 s)
         p += 60
     a, b = p + MPAUSE_IN, p + MPAUSE_IN + MPAUSE_LEN
@@ -445,12 +449,12 @@ def spawn_eval(stage):
         seats = [int(x, 16) for x in text.split("seats ")[1].split("\n")[0].split()]
         res.ok(f"{name}: the 4 seats are in the stage", all(c != 0xFF for c in seats), " ".join(f"{c:02X}" for c in seats))
         res.ok(f"{name}: 4 different start cells", len(set(seats)) == 4, " ".join(f"({c & 15},{c >> 4})" for c in seats))
-        if stage not in (0x67, 0x68):
+        if stage not in BOSS_ARENAS:
             where = [((c & 15) >= 8, (c >> 4) >= 7) for c in seats]
             res.ok(f"{name}: P1-P4 start in their own corners (P1 top left, P2 top right, P3 bottom left, P4 bottom right)",
                    all(w == (bool(a), bool(b)) for w, (a, b) in zip(where, CORNERS)),
                    " ".join(f"P{s + 1}({c & 15},{c >> 4})" for s, c in enumerate(seats)))
-        bad = coop4_check.spawn_safety(text, stage not in (0x67, 0x68), stage in coop4_check.FIXED)
+        bad = coop4_check.spawn_safety(text, stage not in BOSS_ARENAS, stage in coop4_check.FIXED)
         res.ok(f"{name}: every start is safe (bomb + hide with any soft blocks, enemies >= 6 cells, shut in)",
                not bad, "; ".join(bad))
         res.ok(f"{name}: nobody dies standing still at the start (stage frames 120-380)", not l.deaths,
@@ -789,6 +793,127 @@ def b17_eval(fx):
 
 
 # ---------------------------------------------------------------- 1-6 / 1-7: the seats while an intro holds them
+# ---------------------------------------------------------------- 2-7: SB6 Unity's Sun Mask (asm/sb1_enemies.asm sun_*)
+# its state: the clown's block $7F:E000 (phase $00, timer $01, picture $07, hits $08, x $0B, y $0D, red $18, held $19, BG2
+# on $1A, invulnerable $3C, kind $3E; shots $80-$87; sun_*: $B8 attack timer, $BB pose, $BC angry (word), $BE eyes'
+# direction, $BF hurt eyes, $C4 heart)
+SUN_STAGE = 0x6A
+SUN_HP, SUN_HURT, SUN_INV = 10, 30, 120          # features/sb1_enemies.py sun_defs SHP, SHURT, SINV
+
+
+def b27_scenarios():
+    st = [[k, "burn_clown", 8] for k in range(330, 4000, 100)]
+    st += [[k, "read", "sun", 0x1E000, 0xE0] for k in range(0, 4000, 5)]
+    st += [[k, "read", "pos", 0x182A, 4] for k in range(0, 300, 5)]
+    st += [[k, "pad", s, ("left", "right", "up", "down")[s], 20] for k in range(5, 300, 40) for s in range(4)]
+    st += [[k, "read", "sunf", 0x1E000, 0x40] for k in range(0, 2000)]       # every frame: eyes, hits, blink
+    st += [[k, "read", "eye", 0x1E0BE, 1] for k in range(0, 600)]
+    st += [[k, "clownpic"] for k in range(100, 3200)]
+    return [Scenario("b27_fight", 4000, steps=st)]
+
+
+def sun_pics_check(res, got):
+    """Every face of the Sun Mask as sent into VRAM (12 x 12 map words, its tiles, the BG palettes) = the sheet's
+    pixels (features/sunmask.py: a face of over 64 tiles has its most alike ones merged: a few pixels off)."""
+    import numpy as np
+    from PIL import Image
+    from sb6.features import sunmask as sm
+    data = sm.sun_bg()
+    pals = dict(zip(sm.SUN_PALS, data["pals"]))
+    img = np.asarray(Image.open(os.path.join(sm.ASSETS, sm.SHEET + ".png")).convert("RGBA"))
+    seen, bad = {}, []
+    for k, v in got:
+        pic, b, m, tiles = v[0], v[1], v[2:2 + 960], v[2 + 960:]
+        first = (0x340, 0x380)[b]
+        wrong = 0
+        for ty in range(12):
+            for tx in range(12):
+                w = m[64 * ty + 2 * tx] | m[64 * ty + 2 * tx + 1] << 8
+                cell = img[8 * ty:8 * ty + 8, sm.SIZE * pic + 8 * tx:sm.SIZE * pic + 8 * tx + 8]
+                want = [-1 if p[3] < 128 else sm._bgr(p) for p in cell.reshape(-1, 4)]
+                t = [-1] * 64
+                if w & 0x3FF:
+                    e = tiles[32 * ((w & 0x3FF) - first):][:32] if first <= (w & 0x3FF) < first + 64 else bytes(32)
+                    pal = pals.get(w >> 10 & 7, [])
+                    for y in range(8):
+                        for x in range(8):
+                            i = sum((e[2 * y + (q & 1) + (q >> 1) * 16] >> (7 - x) & 1) << q for q in range(4))
+                            t[(7 - y if w & 0x8000 else y) * 8 + (7 - x if w & 0x4000 else x)] = \
+                                -1 if not i else (pal[i - 1] if i <= len(pal) else -2)
+                    if not w & 0x2000:
+                        wrong += 64
+                wrong += sum(a != z for a, z in zip(t, want))
+        seen[pic] = wrong
+        if wrong > 96:                              # (face 2: 69 tiles, 5 merged: 62 pixels)
+            bad.append((pic, wrong))
+    res.ok(f"2-7: the Sun Mask's faces sent into VRAM as the sheet (8 x 8 tiles, flipped ones shared)",
+           {0, 1, 2, 3} <= set(seen) and not bad, f"seen {sorted(seen)}, wrong pixels {[(p, n) for p, n in sorted(seen.items()) if n]}")
+
+
+def b27_eval(fx):
+    def ev(logs, boot, tag):
+        res = Result()
+        l = logs["b27_fight"]
+        sun_pics_check(res, l.values.get("clownpic", []))
+        sv = l.values.get("sun", [])
+        phase = [(k, v[0]) for k, v in sv]
+        fight = next((k for k, p in phase if p >= 3), None)
+        res.ok("2-7: the Sun Mask's kind ($7F:E03E = 1)", sv and all(v[0x3E] == 1 for _, v in sv), "")
+        res.ok("2-7 intro: players held ($7F:E019 = $A5) until the fight",
+               fight and any(v[0x19] == 0xA5 for k, v in sv if k < fight) and all(v[0x19] != 0xA5 for k, v in sv
+                                                                                   if fight + 10 < k and v[0] == 3),
+               f"fight from {fight}")
+        pos = l.values.get("pos", [])
+        moved = [k for (k, v), (_, w) in zip(pos, pos[1:]) if fight and k < fight - 5 and v != w]
+        res.ok("2-7 intro: nobody moves", fight is not None and not moved, f"moves at {moved[:5]}")
+        ys = [(k, v[0x0D]) for k, v in sv if v[0] == 1]
+        res.ok("2-7 intro: it comes down from behind the HUD to its place (y $58)",
+               ys and ys[0][1] >= 0xC0 and any(v[0x0D] == 0x58 for k, v in sv if v[0] == 2),
+               f"y {[hex(y) for _, y in ys[::4]]}")
+        ph = dict((k, v[0]) for k, v in l.values.get("sunf", []))
+        dirs = {v[0] for k, v in l.values.get("eye", []) if ph.get(k) == 2}
+        res.ok("2-7 intro: its eyes turn round (8 directions)", dirs == set(range(8)), f"{sorted(dirs)}")
+        xs = [(v[0x0B], v[0x0D]) for k, v in sv if v[0] == 3]
+        res.ok("2-7 fight: it moves, inside its box", len(set(xs)) > 20 and all(0x38 <= x <= 0xB8 and 0x48 <= y <= 0xA0
+                                                                                for x, y in xs), f"{len(set(xs))} places")
+        wink = [k for k, v in sv if v[7] == 2 and any(v[0x80:0x88])]
+        kiss = [k for k, v in sv if v[7] == 3 and v[0xC4] == 1]
+        res.ok("2-7 fight: winks (its face 2, 8 stars)", wink and any(all(v[0x80:0x88]) for k, v in sv if k in wink),
+               f"at {wink[:3]}")
+        res.ok("2-7 fight: kisses (its face 3, a heart)", bool(kiss), f"at {kiss[:3]}")
+        broke = [k for k, v in sv if v[0xC4] >= 2]
+        angry = [k for k, v in sv if v[0xBC] | v[0xBD] << 8]
+        apics = {v[7] for k, v in sv if v[0xBC] | v[0xBD] << 8}
+        res.ok("2-7: a burnt heart makes it angry (faces 4-6)", not broke or (angry and apics >= {4, 5, 6}),
+               f"heart burnt at {broke[:2]}, angry at {angry[:2]}, faces {sorted(apics)}")
+        sf = l.values.get("sunf", [])
+        first = next((k for k, v in sf if v[0] == 4), None)
+        hurt = [k for k, v in sf if first and k >= first and v[0] == 4]
+        hurt = len([k for i, k in enumerate(hurt) if k - first == i])
+        inv = [(k, v) for k, v in sf if first and k > first and v[0x3C]]
+        inv = [(k, v) for i, (k, v) in enumerate(inv) if k - first - 1 == i]
+        blink = [v[0x1A] for k, v in inv]
+        faces = {v[7] for k, v in sf if first and first + 2 <= k < first + SUN_HURT - 2}
+        res.ok(f"2-7 hit: still {SUN_HURT} frames with its hurt face, invulnerable {SUN_INV}, blinking",
+               SUN_HURT <= hurt <= SUN_HURT + 2 and SUN_INV - 2 <= len(inv) + 1 <= SUN_INV + 3 and 0 in blink and 1 in blink
+               and faces == {1}, f"hurt {hurt}, invulnerable {len(inv) + 1}, faces {sorted(faces)}")
+        hs = [v[8] for k, v in sv]
+        res.ok(f"2-7: {SUN_HP} hits to beat it", hs and max(hs) == SUN_HP and 0 in hs, f"hits {sorted(set(hs), reverse=True)}")
+        bad = [(k, v[0x18], v[8]) for k, v in sv if fight and k > fight and v[8] and (v[0x18] == 1) != (v[8] < SUN_HP // 2)]
+        res.ok("2-7: red colors exactly below half its hits", not bad, f"wrong at {bad[:4]}")
+        dead = next((k for k, p in phase if p >= 5), None)
+        res.ok("2-7: death explosions (sound $2C)", dead and len([k for k, c in l.cmds if c == 0x2C and k > dead]) >= 10, "")
+        res.ok("2-7: victory: all seats $20", all(VICTORY in l.anim_ids(s) for s in range(4)),
+               " ".join(f"P{s + 1} {_ids(l.anim_ids(s, dead or 0))}" for s in range(4)))
+        res.ok("2-7: boss victory music (request 0/$0F)", any((g, i) == (0, 0x0F) for _, g, i in l.reqs), "")
+        res.ok("2-7: next mode $2B (World 3)", any(m == 0x2B for _, m in l.modes), f"modes {l.modes}")
+        res.ok("2-7: no seat died", not l.deaths or all(k > (dead or 0) for k, _ in l.deaths), f"{l.deaths}")
+        res.ok("2-7: >= 50 fps", all(r >= 50 for k, r in l.fps if 120 < k < (dead or 3000)),
+               f"worst {min([r for k, r in l.fps if 120 < k < (dead or 3000)] or [0])}")
+        return res
+    return ev
+
+
 # Held: 1-6 while a rival walks in or the stands blink before the Golden ($7F:FBD4 = 1 / 3), 1-7 while the clown
 # appears ($7F:E019 = $A5, its phase $7F:E000 < 3). Every seat faces up ($1632 = 4) in the stand pose of its state:
 # on foot $49, on a Louie ($1782 bit 7) its riding animation up (base $05/$09/$0D/$11 + 3), never SB5's idle ($15,
@@ -886,10 +1011,17 @@ def hold17_scenarios():
                      watch=tuple(MOUNT0 + s for s in range(4)))]
 
 
+def hold27_scenarios():
+    """2-7's intro (the Sun Mask comes down, its eyes turn): held as 1-7's (`$7F:E019` = $A5, phases 0-2)."""
+    return [Scenario("hold27", 620, steps=hold_steps(0x6A, 620) +
+                     [[k, "pad", s, ("left", "right", "up", "down")[s], 20] for k in range(5, 400, 40) for s in range(4)],
+                     watch=tuple(MOUNT0 + s for s in range(4)))]
+
+
 def hold_eval_for(stage, fx):
     def ev(logs, boot, tag):
         res = Result()
-        name = "hold16" if stage == 0x67 else "hold17"
+        name = {0x67: "hold16", 0x68: "hold17", 0x6A: "hold27"}[stage]
         hold_eval(res, logs[name], stage, fx, f"{STAGES[stage]} held{' (Louies)' if fx.mounts else ''}")
         return res
     return ev
@@ -968,10 +1100,14 @@ def one_fx(stage):
 
 
 def spawn_out_scenarios(stage, out=(2, 3)):
-    t = 600 if stage == 0x68 else 270           # (1-7: the clown's intro holds every pad, Start too)
+    t = 600 if stage in (0x68, 0x6A, 0x26) else 270     # (1-7 / 2-7 / 2-6: the boss's intro holds every pad, Start too)
     st = [[k, "spawn"] for k in range(0, 260, 5)]
     st += [[t - 5, "poke", 0x1D23, 3]] + [[t + 30 * i, "pad", s, "start", 3] for i, s in enumerate(out)]
     end = t + 30 * len(out) + 40
+    if stage == SUN_STAGE:           # 2-7: the Sun Mask at the top middle, no wink / kiss: its bounce reaches a seat that stands
+        st += [[k, "poke", 0x1E000 + i, v] for k in range(300, end, 4) for i, v in ((0x0B, 0x78), (0x0D, 0x48), (0xB9, 0x7F))]
+    if stage == GATE6_STAGE:         # 2-6: its rival (the Magnet Bomber, actor 4) held in the middle: it hunts a seat that stands
+        st += [[k, "place", 4, 7, 7] for k in range(1, end, 4)] + [[k, "poke", 0x1662 + 4, 9] for k in range(1, end, 4)]
     st += [[end, "spawn"], [end, "read", "pals", 0x16DA, 4], [end, "read", "chars", 0x16C2, 4],
            [end, "read", "picks", 0x1FF02, 4], [end, "read", "cols", 0x1FF08, 4]]
     return [Scenario("sp_out", end + 10, steps=st, invincible=False)]
@@ -1000,7 +1136,7 @@ def spawn_out_eval(stage, out=(2, 3)):
         seats, pts = field(text, "seats"), field(text, "points")
         res.ok(f"{name}: the chosen seats in the stage, the others out",
                all((seats[s] == 0xFF) == (s in out) for s in range(4)), " ".join(f"{c:02X}" for c in seats))
-        if stage not in (0x67, 0x68):
+        if stage not in BOSS_ARENAS:
             where = [((c & 15) >= 8, (c >> 4) >= 7) for c in pts]
             res.ok(f"{name}: the out seats' spawn cells in their corners",
                    all(where[s] == tuple(map(bool, CORNERS[s])) for s in out),
@@ -1009,7 +1145,7 @@ def spawn_out_eval(stage, out=(2, 3)):
         lines = text.split("\n")
         as_in = "\n".join("seats " + " ".join(f"{c if s not in out else pts[s]:02X}" for s, c in enumerate(seats))
                           if x.startswith("seats ") else x for x in lines)
-        bad = coop4_check.spawn_safety(as_in, stage not in (0x67, 0x68), stage in coop4_check.FIXED)
+        bad = coop4_check.spawn_safety(as_in, stage not in BOSS_ARENAS, stage in coop4_check.FIXED)
         res.ok(f"{name}: every spawn cell is safe (bomb + hide with any soft blocks, enemies >= 6 cells,"
                " shut in)", not bad, "; ".join(bad))
         after = field(snap[-1][1], "seats") if snap[-1][0] >= 260 else [0xFF] * 4
@@ -1266,7 +1402,7 @@ def fx_eval(fx):
 # 1-7 intros hold the players longer); then Start opens the pause menu and Start again resumes. A second scenario,
 # "plain", does the same without a bomb: its HUD and pause menu are the reference (same frames, same clock).
 def pierce_dumps(stage):
-    return tuple(range(300, 900, 8)) if stage in (0x67, 0x68) else tuple(range(200, 330, 6))
+    return tuple(range(300, 900, 8)) if stage in BOSS_ARENAS else tuple(range(200, 330, 6))
 
 
 PAUSE_STAGES = tuple(s for s in STAGES if s != 0x67)      # 1-6 has no pause ($1D1A = 8, docs/ROM_MAP.md)
@@ -1721,6 +1857,8 @@ def hud_top_scenarios(stage):
         st += [[k, "poke", 0x170A + s, 0] for k in (6, 150, 200)]      # no start shield blink in the shots
         st += [[200, "pad", s, "up", 140]]
     st.append([22, "evict", 3])                 # (frozen enemies of the top rows: a rider next to one loses its Louie)
+    if stage == GATE6_STAGE:                    # (2-6's rival, a bomber the clock does not stop: no bombs)
+        st += [[k, "poke", 0x4EBD + 4, 0] for k in range(1, TOP_SHOTS[-1], 4)]
     for k in TOP_SHOTS:
         st += _hud_shot(k, f"top{k}") + [[k, "read", f"top{k}_xy", 0x182A, 24], [k, "read", f"top{k}_y", 0x1872, 24]]
     return [Scenario("h_top", TOP_SHOTS[-1] + 5, steps=st)]
@@ -1787,7 +1925,7 @@ PORTAL_SFX_CMD = 0x62                    # features/portal_sfx.py CMD (SB1's bel
                                          # instead of SB5's $57 when the portal asks for group 2 $33)
 PORTAL_TYPE = 6
 PORTAL_NEXT = {0x0D: 0x11, 0x11: 0x18, 0x18: 0x10, 0x10: 0x17, 0x17: 0x67,
-               0x1C: 0x23, 0x23: 0x24, 0x24: 0x27, 0x27: 0x25, 0x25: 0x26, 0x26: 0x1E, 0x1E: 0x2B}
+               0x1C: 0x23, 0x23: 0x24, 0x24: 0x27, 0x27: 0x25, 0x25: 0x26, 0x26: 0x6A}
 PORTAL_FROM, PORTAL_TO = 120, 340        # the cell's soft block goes at PORTAL_FROM; per-frame reads until PORTAL_TO
 
 
@@ -1797,7 +1935,7 @@ def portal_fx(stage):
 
 def portal_scenarios(stage):
     c = PORTAL_CELL
-    PORTAL_TO = HATCH_TO if stage == HATCH_STAGE else globals()["PORTAL_TO"]
+    PORTAL_TO = HATCH_TO if stage in (HATCH_STAGE, GATE6_STAGE) else globals()["PORTAL_TO"]   # (2-6: its rival dies first)
     st = [[1, "cell", c, 0x30], [1, "poke", 0x145A + c, 0], [1, "poke", 0x1152 + c, 0],
           [100 if stage == HATCH_STAGE else 42 if stage == GATE3_STAGE else 5, "burn", 30]]     # (2-2, 2-3: once its "start" voice is over)
     if stage == GATE4_STAGE:             # 2-4: its enemies wait in soft blocks (asm/w24.asm): out at once, no shield, then burnt
@@ -1807,6 +1945,8 @@ def portal_scenarios(stage):
         st += [[k, "burn", 30] for k in (82, 117)]
     if stage == 0x17 or stage in WORLD2: # 1-5's knights, World 2's statues...: 2 HP and frames of grace -> one burn, 1 HP
         st += [[1, "poke", 0x1662 + x, 1] for x in range(5, 24)]
+    if stage == GATE6_STAGE:             # 2-6: its rival (seat 4, the Magnet Bomber) on its last hit, burnt
+        st += [[k, "poke", 0x1662 + 4, 0] for k in range(1, 40)] + [[k, "burn", 10, 4] for k in range(8, 200, 24)]
     st += [
           [100, "read", "t100", 0x04FF, 0x60], [PORTAL_FROM, "cell", c, 0]]
     st += [[PORTAL_FROM - 2, "dsplog"]]
@@ -1816,8 +1956,9 @@ def portal_scenarios(stage):
     st += [[k, "read", f"d{k}", 0x1152 + c, 1] for k in range(PORTAL_FROM, PORTAL_TO, 10)]
     if stage in GATE_STAGES:         # 2-1's, 2-2's gate (features/world2.py): its cells, collision and the undrawn portal, per frame
         for k in range(20, PORTAL_TO):
-            st += [[k, "read", "g0", 0x2406, 3], [k, "read", "g1", 0x2416, 3],
-                   [k, "read", "gcol", 0x1052 + (GATE4_CELL if stage == GATE4_STAGE else GATE_CELL), 1],
+            g = 0x10 if stage == GATE6_STAGE else 0      # (2-6's gate is one row lower)
+            st += [[k, "read", "g0", 0x2406 + g, 3], [k, "read", "g1", 0x2416 + g, 3],
+                   [k, "read", "gcol", 0x1052 + {GATE4_STAGE: GATE4_CELL, GATE6_STAGE: GATE6_CELL}.get(stage, GATE_CELL), 1],
                    [k, "read", "gt", 0x04FF, 0x60], [k, "read", "gm", 0x049F, 0x60], [k, "read", "gp", 0x06DF, 0x60]]
     return [Scenario("portal", PORTAL_TO + 900, steps=st)]
 
@@ -1826,8 +1967,9 @@ GATE_STAGE, GATE_CELL = 0x1C, 0x17
 GATE3_STAGE = 0x24
 GATE4_STAGE, GATE4_CELL = 0x27, 0x17     # 2-4: a shutter at (7, 1) (features/world2.py GATE4)
 GATE5_STAGE = 0x25                       # 2-5: Unity's stairs at (6, 0)-(8, 1) (features/world2.py GATE5), door (7, 1)
+GATE6_STAGE, GATE6_CELL = 0x26, 0x27   # 2-6: 2-5's stairs at (6, 1)-(8, 2) (features/world2.py GATE6), door (7, 2)
 HATCH_STAGE, HATCH_TO = 0x23, 520
-GATE_STAGES = (GATE_STAGE, HATCH_STAGE, GATE3_STAGE, GATE4_STAGE, GATE5_STAGE)
+GATE_STAGES = (GATE_STAGE, HATCH_STAGE, GATE3_STAGE, GATE4_STAGE, GATE5_STAGE, GATE6_STAGE)
 
 
 def _slide_sound(res, name, l, start):
@@ -1839,8 +1981,8 @@ def _slide_sound(res, name, l, start):
         regs[r] = x
         if k < start:
             continue
-        if r == 0x4C and x:
-            for n in range(8):
+        if r == 0x4C and x and not off:     # (after its key-off the driver keys every voice on silently, GAIN 0:
+            for n in range(8):              # 2-6's song does, before it sets voice 2's own sample)
                 if x >> n & 1 and regs.get(16 * n + 4) == P.SRC:
                     v = n
                     kon.append(k)
@@ -1860,8 +2002,9 @@ def _gate_eval(logs, stage):
     """2-1's (and 2-3's, one step more) exit: the gate at (6, 0)-(8, 1) opens as SB6 Unity's EndStageGate (closed -> half open with its sound -> open
     0.18 s later), its bottom middle cell becomes floor, the portal object waits there, never drawn."""
     from sb6.features import portal_sfx as PS, voice_sfx as V, world2 as W
-    name, pics = STAGES[stage], {GATE3_STAGE: 4, GATE4_STAGE: 8, GATE5_STAGE: W.GATE5_PICS + 1}.get(stage, 3)
-    step = {GATE4_STAGE: W.GATE4_STEP, GATE5_STAGE: W.GATE5_STEP}.get(stage, W.GATE_MID)
+    name = STAGES[stage]
+    pics = {GATE3_STAGE: 4, GATE4_STAGE: 8, GATE5_STAGE: W.GATE5_PICS + 1, GATE6_STAGE: W.GATE5_PICS + 1}.get(stage, 3)
+    step = {GATE4_STAGE: W.GATE4_STEP, GATE5_STAGE: W.GATE5_STEP, GATE6_STAGE: W.GATE5_STEP}.get(stage, W.GATE_MID)
     res = Result()
     l = logs.get("portal")
     if not l:
@@ -1880,7 +2023,8 @@ def _gate_eval(logs, stage):
            len(acts) == 3 and W.GATE_WAIT - 1 <= acts[1] - acts[0] <= W.GATE_WAIT + 6
            and W.HATCH_STEP - 1 <= acts[2] - acts[1] <= W.HATCH_STEP + 6 and 0 <= mid - acts[2] <= 1, f"{acts}, picture {mid}")   # (a lag frame)
     col = dict(l.values["gcol"])
-    res.ok(f"{name} gate: a wall until it is open, then floor", all((v == b"\x80") == (k < op) and (v == b"\x00") == (k >= op) for k, v in col.items()),
+    # (a blast's arm ORs 3 into a hard cell and SB5 never clears it: 2-6's burnt rival is next to its gate)
+    res.ok(f"{name} gate: a wall until it is open, then floor", all((v[0] & 0xFC == 0x80) == (k < op) and (v == b"\x00") == (k >= op) for k, v in col.items()),
            f"open {op}, floor from {min([k for k, v in col.items() if v == bytes(1)] or [0])}")
     objs = {k: [i for i, v in enumerate(t) if v == PORTAL_TYPE] for k, t in l.values["gt"]}
     first = min([k for k, o in objs.items() if o] or [0])
@@ -1893,7 +2037,7 @@ def _gate_eval(logs, stage):
     slide = [k for k, c in l.cmds if c == PS.CMD]
     res.ok(f"{name} gate: the opening sound (2-2's hatch) once, with the half open picture", len(slide) == 1 and -1 <= slide[0] - mid <= 2, f"{mid}, {slide}")
     _slide_sound(res, f"{name} gate: its opening sound", l, slide[0] if slide else 0)
-    door = bytes({GATE4_STAGE: W.GATE4, GATE5_STAGE: W.GATE5}.get(stage, W.GATE))
+    door = bytes({GATE4_STAGE: W.GATE4, GATE5_STAGE: W.GATE5, GATE6_STAGE: W.GATE6}.get(stage, W.GATE))
     res.ok(f"{name} gate: the door is cell {tuple(door)}, no portal in the middle of the field", l.value("door") == door, l.value("door").hex())
     res.ok(f"{name} gate: entering it leads to ${PORTAL_NEXT[stage]:02X}", any(m == PORTAL_NEXT[stage] for _, m in l.modes), f"modes {l.modes}")
     return res
@@ -1913,6 +2057,124 @@ def gate4_eval(logs, boot, tag):
 
 def gate5_eval(logs, boot, tag):
     return _gate_eval(logs, GATE5_STAGE)
+
+
+def gate6_eval(logs, boot, tag):
+    return _gate_eval(logs, GATE6_STAGE)
+
+
+# 2-6's start (features/world2.py START6_*, MAGNET_BOMBS): the stage from its 2nd frame, every seat pressing a way
+# (P1 / P2 up, P3 / P4 down) all along; seats' cells and $15A2, the bombs' owner / fuse / magnet byte
+START26_N = 900
+
+
+def start26_scenarios():
+    n = START26_N
+    st = [[k, "read", "c", 0x16AA, 5] for k in range(0, n, 2)] + [[k, "read", "s", 0x15A2, 5] for k in range(0, n, 2)]
+    st += [[k, "pad", s, "up" if s < 2 else "down", 3] for k in range(0, n, 3) for s in range(4)]
+    st += [[k, "read", "own", 0x0E68, 20] for k in range(0, n, 2)] + [[k, "read", "fuse", 0x0E40, 20] for k in range(0, n, 2)]
+    st += [[k, "read", "mag", 0x1FB2C, 20] for k in range(0, n, 2)]
+    return [Scenario("start26", n, steps=st, invincible=True)]
+
+
+def start26_eval(logs, boot, tag):
+    """The music START6_MUSIC frames after the start jingle's request, nobody moves (the Magnet Bomber included) until
+    START6_HOLD frames later, then the seats walk; no start shield ($15A2 bit 2) on any seat; every bomb the Magnet
+    Bomber (seat 4) drops is a magnet bomb."""
+    from sb6.features import world2 as W
+    res = Result()
+    l = logs.get("start26")
+    if not res.ok("2-6 start: scenario ran", l is not None, ""):
+        return res
+    jingle = [k for k, g, i in l.reqs if (g, i) == (0, 0x20)]
+    music = [k for k, g, i in l.reqs if (g, i) == (0, 6)]
+    res.ok(f"2-6 start: the music once, {W.START6_MUSIC} frames after the start jingle's request (+-2)",
+           bool(jingle and len(music) == 1 and abs(music[0] - jingle[0] - W.START6_MUSIC) <= 2),
+           f"jingle {jingle[:1]}, music {music}")
+    if not jingle:
+        return res
+    go = jingle[0] + W.START6_MUSIC + W.START6_HOLD
+    cells = [(k, v) for k, v in l.values.get("c", []) if v[0] != 0 and v[4] != 0]   # (from the Magnet Bomber's spawn)
+    first = cells[0][1] if cells else b""
+    moved = {s: next((k for k, v in cells if v[s] != first[s]), None) for s in range(5)}
+    res.ok(f"2-6 start: no seat and not the Magnet Bomber moves before frame {go} (1 s after the music)",
+           bool(cells) and all(m is None or m >= go for m in moved.values()), f"first moves {moved}")
+    res.ok("2-6 start: the four seats walk within 20 frames of it",
+           all(moved[s] is not None and moved[s] <= go + 20 for s in range(4)), f"first moves {moved}")
+    # (until 1 s after the release: later the scenario's invincibility gives a hit seat bit 2)
+    shield = [(k, v.hex(" ")) for k, v in l.values.get("s", []) if k < go + 60 and any(b & 0x84 == 0x04 for b in v)]
+    res.ok("2-6 start: no start shield (no $15A2 bit 2 on any seat, the Magnet Bomber included)", not shield,
+           f"{shield[:3]}")
+    own, fuse, mag = (dict(l.values.get(x, [])) for x in ("own", "fuse", "mag"))
+    rb, bad = set(), []
+    for k in sorted(own):
+        if k not in fuse or k not in mag:
+            continue
+        for b in range(20):
+            if 0 < fuse[k][b] < 148 and own[k][b] == 4:      # (a bomb read on its first frame: before mg_place)
+                rb.add(b)
+                if not mag[k][b] & 0x80:
+                    bad.append((k, b, mag[k][b]))
+    res.ok("2-6: every bomb of the Magnet Bomber is a magnet bomb (!MAG bit 7), 2 or more seen",
+           len(rb) >= 2 and not bad, f"its bomb slots {sorted(rb)}, not magnet {bad[:4]}")
+    return res
+
+
+END26_HIT = 620
+
+
+def end26_scenarios():
+    """2-6's end: the Magnet Bomber's last heart gone (poked) and a flame on it at END26_HIT; the seats press left."""
+    h, n = END26_HIT, END26_HIT + 1000
+    st = [[k, "read", "esc", 0x1FB05, 1] for k in range(0, n, 2)] + [[k, "read", "c", 0x16AA, 5] for k in range(0, n, 2)]
+    st += [[k, "read", "obj", 0x17FA + 4, 1] for k in range(0, n, 2)] + [[k, "read", "n", 0x1D50, 1] for k in range(0, n, 2)]
+    st += [[k, "read", "gate", 0x1052 + 0x27, 1] for k in range(0, n, 2)] + [[h + 1, "read", "at", 0x16AA + 4, 1]]
+    st += [[n - 2, "read", "it", 0x145A, 256]]
+    st += [[k, "pad", s, "up" if s < 2 else "down", 3] for k in range(0, h - 60, 3) for s in range(4)]
+    st += [[h, "poke", 0x1662 + 4, 0], [h, "burn", 6, 4]]
+    st += [[k, "pad", s, "left" if s % 2 else "right", 3] for k in range(h, n, 3) for s in range(4)]
+    return [Scenario("end26", n, steps=st, invincible=True)]
+
+
+def end26_eval(logs, boot, tag):
+    """The last hit sends the Magnet Bomber away (Unity's BossEscapeOnLastLife): the seats stand still from it until it is
+    gone; ESC6_DROP frames or more after it its magnet bomb item ($0F) lies on its cell and $1D50 is 0 (the gate opens:
+    its cell floor, SB5's stage clear sounds); it walks into the gate cell and its object ends; $1D50 stays 0; then the
+    seats walk again; nobody dies."""
+    from sb6.features import world2 as W
+    res = Result()
+    l = logs.get("end26")
+    if not res.ok("2-6 end: scenario ran", l is not None, ""):
+        return res
+    esc = l.values.get("esc", [])
+    first = {}
+    for k, v in esc:
+        first.setdefault(v[0], k)
+    res.ok("2-6 end: the last hit starts its escape (1), the gate (2), its walk (3), gone (5), in order",
+           all(x in first for x in (1, 2, 3, 5)) and first[1] < first[2] < first[3] < first[5], f"{first}")
+    if not all(x in first for x in (1, 2, 5)):
+        return res
+    res.ok(f"2-6 end: the gate's turn {W.ESC6_DROP} frames or more after the hit", first[2] - first[1] >= W.ESC6_DROP,
+           f"{first}")
+    at = l.values.get("at", [(0, bytes(1))])[0][1][0]
+    it = l.values.get("it", [(0, bytes(256))])[-1][1]
+    res.ok("2-6 end: its magnet bomb item ($0F) on the cell it was hit on", it[at] == 0x0F, f"cell {at:02X}: {it[at]:02X}")
+    n = dict(l.values.get("n", []))
+    res.ok("2-6 end: $1D50 0 from the gate's turn on, never below", all(v[0] == 0 for k, v in n.items() if k >= first[2] + 2)
+           and all(v[0] != 0xFF for v in n.values()), f"{sorted({v[0] for v in n.values()})}")
+    gate = [k for k, v in l.values.get("gate", []) if v[0] == 0]
+    res.ok("2-6 end: the gate cell is floor before it walks", bool(gate) and gate[0] <= first[3], f"floor at {gate[:1]}")
+    obj = [k for k, v in l.values.get("obj", []) if v[0] == 0xFF and k > first[1]]
+    cells = l.values.get("c", [])
+    last = [v[4] for k, v in cells if k < (obj[0] if obj else 1 << 30) and v[4]]   # (0: cleared in its last frames)
+    res.ok("2-6 end: it reaches the gate cell, then its object ends", bool(obj) and last and last[-1] == 0x27,
+           f"object gone at {obj[:1]}, last cell {last[-1:]}")
+    held = [v[:4] for k, v in cells if first[1] + 4 <= k <= first[5]]
+    res.ok("2-6 end: the seats stand still while it flees", len({bytes(v) for v in held}) == 1, f"{len(set(map(bytes, held)))} positions")
+    after = [v[:4] for k, v in cells if k > first[5] + 4]
+    res.ok("2-6 end: the seats walk again once it is gone", after and len({bytes(v) for v in after}) > 1, "")
+    res.ok("2-6 end: nobody dies", not [d for d in l.deaths if d[0] > 0], f"{l.deaths}")
+    return res
 
 
 def hatch_eval(logs, boot, tag):
@@ -2467,7 +2729,7 @@ def poyo_ride_eval(logs, boot, tag):
 PO_LOUIE_FX = Fixture("s24_poyo_louies", stage=PO_STAGE, mounts=(-1, -1, 0, 1))
 PO_MIX_FX = [Fixture(f"s24_poyo_mix{i}", stage=PO_STAGE, mounts=m) for i, m in
              enumerate([(8, 7, 0, 1), (0, 1, 7, 8), (3, 8, 5, 8), (7, 6, 7, 2)])]
-PO_NEXT_FX = [Fixture("s1E_poyo_mix", stage=0x1E, mounts=(0, 1, 8, 7))]     # 2-4: no spare palette there
+PO_NEXT_FX = [Fixture("s6A_poyo_mix", stage=0x6A, mounts=(0, 1, 8, 7))]     # 2-7: no spare palette there (the Sun Mask)
 PO_PEND, PO_PKIND, PO_PANY = 0x1E72C, 0x1E744, 0x1E75E     # $7F:E72C.. (reads / pokes count from $7E)
 PO_SPRING = cell(4, 5)
 PO_SFX = {"drill": 0x65, "hurt": 0x66, "shot": 0x5D}
@@ -2559,11 +2821,19 @@ def po_look_eval(logs, boot, tag):
 PO_SFX_FX = [Fixture(f"s{st:02X}_poyo", stage=st, mounts=PO_KINDS, ready=300) for st in STAGES if st != PO_STAGE]
 
 
-def po_sfx_scenarios(w=0):
-    # (1-7's boss comes first: w frames more)
+def po_sfx_scenarios(w=0, sun=False, row=1, rival=False):
+    # (1-7's boss comes first: w frames more; 2-7: the Sun Mask kept at the right middle, no wink / kiss: its bounce takes
+    # the corners' Poyos)
     st = [[1, "poke", 0x1662 + x, 9] for x in range(5, 24)]
-    st += [[k, "cell", cell(x, 1), 0] for k in (205, 310) for x in range(2, 6)]
-    st += [[315 + w, "place", 0, 1, 1], [318 + w, "pad", 0, "right", 4], [330 + w, "pad", 0, "y", 4], [330 + w, "pad", 1, "y", 4],
+    if sun:
+        st += [[k, "poke", 0x1E000 + i, v] for k in range(300, 600 + w, 4) for i, v in ((0x0B, 0xB8), (0x0D, 0x70), (0xB9, 0x7F))]
+    if rival:                        # 2-6: its rival (actor 4, the Magnet Bomber) held in the middle, its hits kept: it bombed
+        st += [[k, x[0], 4, *x[1:]] for k in range(1, 580 + w, 4) for x in (("place", 7, 7),)]   # the riders
+        st += [[k, "poke", 0x1662 + 4, 9] for k in range(1, 580 + w, 4)]
+    # (row: the Tank's; 2-6's field starts at row 3, in 2-7's room a seat put at (1, 1) sits in the wall)
+    st += [[k, "cell", cell(x, row), 0] for k in (205, 310) for x in range(2, 6)]
+    st += [[315 + w, "place", 0, 1, row], [318 + w, "pad", 0, "right", 4], [330 + w, "pad", 0, "y", 4], [330 + w, "pad", 1, "y", 4],
+           [360 + w, "pad", 0, "y", 4],     # (again: where the cell ahead is free the Tank is still stepping into it at 330)
            [520 + w, "burn", 10, 0], [570 + w, "dsplog"]]
     return [Scenario("p_sfx", 580 + w, steps=st, invincible=False)]
 
@@ -2953,11 +3223,11 @@ def w25_eval(logs, boot, tag):
         if any(abs(k - f) <= 3 for f in flips) or k < 4:
             continue
         m = math_[k]
-        dark = (m[0] & 0xF0 == 0x20 and m[11] == 0x20 and m[12] == 0xA6 and list(m[13:16]) == [W.DARK_SUB] * 3
+        dark = (m[0] & 0xF0 == 0x20 and m[11] == 0x20 and m[12] == 0xA2 and list(m[13:16]) == [W.DARK_SUB] * 3
                 and ch[k][0] & 0x80 != 0)
         if dark != (light[k][0] == 0) and len(bad) < 4:
             bad.append(f"{k} light {light[k][0]}: {m.hex()} 033E {ch[k].hex()}")
-    res.ok("2-5 darkness (SB5's Battle stage 4): dark = the fixed color subtracted from BG2 / BG3 / the backdrop outside "
+    res.ok("2-5 darkness (SB5's Battle stage 4): dark = the fixed color subtracted from BG2 / the backdrop (BG3's texts lit) outside "
            "window 1 (HDMA channel 7 on), lit = none", not bad, "; ".join(bad))
     hp = dict(l.values["hp"])
     rom = open(engine.ROM, "rb").read()
@@ -3779,6 +4049,8 @@ def yellow_kick_scenarios(stage):
         st += [[YK0, "poke", b + 16 * ROW + x, 0] for b in (0x2700, 0x1152) for x in range(1, 14)]
     st += [[YK0, "evict", ROW + 1], [YK0 + 1, "place", 2, 2, ROW], [YK0 + 2, "poke", 0x1632 + 2, 1],
            [YK0 + 2, "cell", cell(3, ROW), 0x30], [YK0 + 6, "pad", 2, "y", 2]]
+    if stage == GATE6_STAGE:         # 2-6: its rival (actor 4, the Magnet Bomber) kept in a corner from the start (its bombs stopped the block)
+        st += [[k, "place", 4, 1, 11] for k in range(1, YK_END + 1, 4)]
     st += [[k, "read", "row", 0x1052 + 16 * ROW, 16] for k in range(YK0 + 4, YK_END + 1)]
     st += [[k, "dump", f"d{k}"] for k in YK_REF + YK_DUMPS + (YK_END,)]
     return _at([Scenario("l_yellow_kick", YK_END + 2, steps=st)])
@@ -4033,7 +4305,7 @@ def voice_start_scenarios(ring):
 
 
 def voice_clear_scenarios(stage, ring):
-    n = 560 + (HATCH_TO - PORTAL_TO if stage == HATCH_STAGE else 0)
+    n = 560 + (HATCH_TO - PORTAL_TO if stage in (HATCH_STAGE, GATE6_STAGE) else 0)
     sc = portal_scenarios(stage)[0]
     st = [s for s in sc.steps if s[1] != "dsplog" and not (s[1] == "read" and str(s[2])[:1] in "md")]
     w = n - 260
@@ -4048,8 +4320,10 @@ def voice_end_scenarios(stage, ring):
     (0/$22, after SB5's boss victory music is uploaded) and 90 frames on: "good" from the end ring."""
     if stage == 0x68:
         sc, n, w = b17_scenarios()[0], 2800, 2600
+    elif stage == SUN_STAGE:
+        sc, n, w = b27_scenarios()[0], 2950, 2550   # (2-7: victory music ~2610, clear jingle ~2710)
     else:
-        sc, n, w = b16_scenarios()[0], 3300, 2150   # (the Golden's death moves with the ROM: ~2300-2950)
+        sc, n, w = b16_scenarios()[0], 3300, 1950   # (the Golden's death moves with the ROM: ~2100-2950)
     st = [s for s in sc.steps if s[0] < n and s[1] in ("burn_clown", "burn", "pad")]
     st += _voice_steps(w, ring) + [[n - 5, "dsplog"]]
     st += [[k, "read", "vs", VOICE_WRAM, 18] for k in range(w, n, 4)]
@@ -4180,6 +4454,22 @@ def voice_eval(kind, stage, tag):
             res.ok(f"{sn} voice start: the song's sample at the ring (${ring:04X}) never written while the stage plays",
                    not wr, f"writes {wr[:3]}")
             return res
+        if kind == "start" and plan.get("no_start"):
+            # (2-6, voice_sfx.NO_START: Unity's boss intro, the music right after the start jingle, no "start"; the
+            # load put part B at the ring's top, so the cornered sound may play from the first frame)
+            from sb6.features import world2 as W2
+            kons = _voice_ring(l, ring, nr, set(ns), src)[0]
+            music = [k for k, g, i in l.reqs if (g, i) == (0, 6)]
+            res.ok(f"{sn} voice start: none: jingle, no voice SFX, no key-on of ${src:02X}",
+                   bool(asked) and not [c for k, c in l.cmds if c in (V.CMD, V.CMD_GOOD)] and not kons,
+                   f"jingle {asked[:1]}, key-ons {kons[:2]}")
+            res.ok(f"{sn} voice start: the music {W2.START6_MUSIC} frames after the jingle's request (+-2), once",
+                   bool(asked and len(music) == 1 and abs(music[0] - asked[0] - W2.START6_MUSIC) <= 2),
+                   f"jingle {asked[:1]}, music {music}")
+            bok = [v[0] for k, v in l.values.get("bok", []) if asked and k >= asked[0]]
+            res.ok(f"{sn} voice start: part B in the ring from the start ($7F:FBB1 = 1)", bool(bok) and all(bok),
+                   f"{sorted(set(bok))}")
+            return res
         sfx = V.CMD if kind == "start" else V.CMD_GOOD
         after = [(k, c) for k, c in l.cmds if c in (V.CMD, V.CMD_GOOD) and asked and k >= asked[0]]
         cmd = [k for k, c in after]
@@ -4281,7 +4571,7 @@ WMAP_MAP = 270                      # frames from Start to a world map with its 
 
 
 def wmap_scenarios(stage):
-    p = 910 if stage == 0x68 else PAUSE_FROM            # (1-7's intro holds the players: as pierce_scenarios)
+    p = 910 if stage in (0x68, 0x6A) else PAUSE_FROM            # (1-7's intro holds the players: as pierce_scenarios)
     if stage == 0x27:                                    # (2-4's song, SB2's 4-1, starts with 4 drum hits over 0.7 s)
         p += 60
     n = p + WMAP_MAP

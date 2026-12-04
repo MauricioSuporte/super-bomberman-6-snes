@@ -483,7 +483,9 @@ pair:
 ; floor once the arena exists.
 anchors:
     lda.l $7E0000|!bossst
-    bne .boss
+    beq .corners
+    bra .boss                       ; (2-6 too: 1-6's start, the owner's call)
+.corners:
     lda.l corner_x
     sta.l $7E0000|!anchx
     lda.l corner_x+1

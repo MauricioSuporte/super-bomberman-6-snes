@@ -136,6 +136,21 @@ endmacro
 !CHUDL = 24               ; screen lines of the HUD (no darkness; features/hud.py: HUD lines 0-22 on lines 1-23)
 !CTABL = 8                ; then lines of the HUD's lives tab: window = its columns (hud.TAB_X, TAB_W)
 !CTOP  = (!CHUDL+!CTABL)    ; first line the field may be dark
+!CKIND = !CB+$3E          ; 0 the clown (1-7), 1 the Sun Mask (2-7: sun_*)
+!COXV  = !CB+$D8          ; the picture's point placed on the center (words: the clown's !COX / !COY, the sun's)
+!COYV  = !CB+$DA
+!OPRI  = !CB+$D5          ; spr: OAM priority bits ($30; the sun's eyes $20: behind its face, over the field)
+!SATK  = !CB+$B8          ; the Sun Mask (sun_*): frames to its next wink / kiss (word)
+!SNXT  = !CB+$BA          ;   1: a kiss next
+!SPOSE = !CB+$BB          ;   frames its wink / kiss face stays (it stands still)
+!SANG  = !CB+$BC          ;   angry: frames left (word)
+!SDIR  = !CB+$BE          ;   its eyes' direction (0 right, counterclockwise)
+!SEYE  = !CB+$BF          ;   1: its hurt eyes
+!HX    = !CB+$C0          ;   its heart: x, y (words, pixel . 1/256), 0 none / 1 flying / 2-17 breaking, life (word)
+!HY    = !CB+$C2
+!HA    = !CB+$C4
+!HT    = !CB+$C6
+!SAF   = !CB+$C8          ;   angry: animation frames
 !CBUF0 = $3400            ; VRAM: buffer tiles, maps (BG2SC values), first tile
 !CBUF1 = $3800
 !CSC0  = $48
@@ -169,6 +184,10 @@ clown_start:
     lda #!CSC0
     sta.l $7E0369
     rep #$30
+    lda.w #!COX
+    sta.l !COXV
+    lda.w #!COY
+    sta.l !COYV
     ldx.w #$4800                ; both maps blank
     ldy.w #$1000
     jsr qzero
@@ -184,6 +203,8 @@ clown_task:
     sep #$30
     lda.l $7E1031
     cmp #!CSTAGE
+    beq +
+    cmp #!SSTAGE
     beq +
     jsl clown_stop
     jsl $C021CE                 ; stage over: end the task
@@ -201,8 +222,13 @@ clown_task:
     lda.l $7E1D1E               ; what op 0F does ($C2:0C20; as world1's exit_task)
     and #$04
     bne .shown
+    lda.l $7E1031
+    cmp #!SSTAGE
+    beq +
     lda #!CNEXT
-    sta.l $7E1031
+    bra ++
++   lda #!SNEXT
+++  sta.l $7E1031
     lda #$04
     sta.l $7E1D1E
 .shown:
@@ -278,7 +304,10 @@ clown:
     sta.l !CSL
     txa
     sta.l !CACT
-    jsr dark_tick
+    lda.l !CKIND
+    beq +
+    jmp sun_body
++   jsr dark_tick
     lda.l !CPH
     cmp #$08
     bcc +
@@ -931,11 +960,11 @@ place:
     sec
     sbc #$08
     sta $182A,x
-    lda.l !CYP+1
+    jsr cy_body
     sec
     sbc #$08
     sta $1872,x
-    lda.l !CYP+1
+    jsr cy_body
     and #$F0
     sta.l !CT0
     lda.l !CXP+1
@@ -954,7 +983,7 @@ place:
     xba
     and.w #$00FF
     sec
-    sbc.w #!COX
+    sbc.l !COXV
     eor.w #$FFFF
     inc a
     clc
@@ -963,8 +992,11 @@ place:
     lda.l !CYP
     xba
     and.w #$00FF
-    sec
-    sbc.w #!COY
+    cmp.w #$00C0                ; (the sun coming down: above the field)
+    bcc +
+    ora.w #$FF00
++   sec
+    sbc.l !COYV
     eor.w #$FFFF
     inc a
     clc
@@ -972,6 +1004,14 @@ place:
     sta $0321
     sep #$30
     rts
+
+; the body's y: the center's, the field's top while the center is above it (the sun coming down)
+cy_body:
+    lda.l !CYP+1
+    cmp #$C0
+    bcc +
+    lda #$10
++   rts
 
 ; ---- the pictures ----
 ; the wanted picture: shown from the buffer holding it, else sent into the other one (shown once sent)
@@ -1072,7 +1112,10 @@ setsc:
 ; its 8 x 15 cells into !CMAP, then the map (the right half = the left one mirrored) with that buffer's tile
 ; numbers. Data: features/sb1_enemies.py clown_bg. Pictures !CSINK+ = face !CFACE n - !CSINK + 1 rows lower.
 loadpic:
-    phb
+    lda.l !CKIND
+    beq +
+    jmp sun_loadpic
++   phb
     pea.w (!CBANK<<8)|!CBANK
     plb
     plb
@@ -1450,6 +1493,9 @@ setpal:
     lda.w #60
 +   tax
     ldy.w #$0000
+    lda.l !CKIND
+    and.w #$00FF
+    bne .sun
 -   lda.l !CPAL,x
     sta.w $2910+32*!CPAL1+2,y
     lda.l !CPAL+30,x
@@ -1460,18 +1506,36 @@ setpal:
     iny
     cpy.w #30
     bne -
+.done:
     sep #$30
     lda #$01
     sta.w $0351                 ; whole CGRAM at the next NMI
     plb
 .rts:
     rts
+.sun:
+    lda.l !SLONG+14,x
+    sta.w $2910+32*!CPAL1+2,y
+    lda.l !SLONG+14+30,x
+    sta.w $2910+32*!CPAL2+2,y
+    inx
+    inx
+    iny
+    iny
+    cpy.w #30
+    bne .sun
+    bra .done
 
 ; below half its hits: SB1's red flash colors for good (setpal 1), else its own
 hp_pal:
+    lda.l !CKIND
+    beq +
     lda.l !CHITS
+    cmp #!SHP/2
+    bra ++
++   lda.l !CHITS
     cmp #!CHP/2
-    lda #$00
+++  lda #$00
     bcs +
     inc a
 +   jmp setpal
@@ -2050,6 +2114,8 @@ clown_oam:
     lda.l $7E1031
     cmp #!CSTAGE
     beq +
+    cmp #!SSTAGE
+    beq +
     brl .out
 +   lda.l !CON
     cmp #$A5
@@ -2079,7 +2145,12 @@ clown_oam:
     lda.w #104*4
     sta.l !OSL
     sep #$20
-    lda #$07
+    lda #$30
+    sta.l !OPRI
+    lda.l !CKIND
+    beq +
+    jsr sun_oam                 ; (the sun's eyes and heart first: in front of its stars)
++   lda #$07
     sta.l !OI
 .shot:
     lda.l !OI
@@ -2223,7 +2294,7 @@ spr:
     sta.w $08C1,x
     lda.l !CSL
     asl a
-    ora #$30
+    ora.l !OPRI
     ora.l !OFL
     sta.l !CT3
     lda.l !ONM+1
@@ -2265,6 +2336,922 @@ shot_pic:                       ; SB1 $3C2E: pictures 0, 1, 2, 3 for 3, 1, 3, 1 
     db 0, 0, 0, 2, 4, 4, 4, 6
 boom_pic:                       ; SB1 $C6:2F23: pictures 4-8 for 5, 4, 2, 1, 1 frames
     db 8, 8, 8, 8, 8, 10, 10, 10, 10, 12, 12, 14, 32
+
+; ---- 2-7's boss: SB6 Unity's Sun Mask (SunMaskBoss.cs), the clown's engine with !CKIND = 1 ----
+; Its faces on BG2 (features/sunmask.py: 7 pictures of 8 x 8 tiles flipped and shared, a 12 x 12 map each, sent
+; by sun_loadpic into the clown's buffers), its eyes 2 OBJ of priority 2 behind the face (its BG2 tiles have
+; priority 1: they show through the eye holes), its stars the clown's shots, its heart one OBJ. Phases (!CPH):
+; 0 hidden, 1 it comes down from behind the HUD, 2 intro (eyes look down, spin), 3 fight (a diagonal bounce,
+; every !SEVERY frames a wink: 8 stars, or a kiss: a heart flying after the nearest player; a flame on the heart
+; makes it angry: !SFRZ frames still, then it chases), 4 hurt, 5 dying (explosions), 6 blinking out, 7 gone
+; (the clown's ph_sunk: the win, the next stage !SNEXT). Players' pads held (!CHOLD) in 0-2 and 5-7.
+sun_start:
+    jsl clown_start
+    php
+    sep #$30
+    lda #$01
+    sta.l !CKIND
+    lda #!SHP
+    sta.l !CHITS
+    lda #!SWAIT
+    sta.l !CTIM
+    lda #$00
+    sta.l !CTIM+1
+    sta.l !CWANT
+    sta.l !SNXT
+    sta.l !HA
+    lda #$FF                    ; (setpal loads its colors when it shows)
+    sta.l !CFL
+    lda #!SX0
+    sta.l !CXP+1
+    lda #!SYTOP
+    sta.l !CYP+1
+    lda #$06
+    sta.l !SDIR
+    rep #$20
+    lda.w #!SOX
+    sta.l !COXV
+    lda.w #!SOY
+    sta.l !COYV
+    lda.w #!SEVERY
+    sta.l !SATK
+    lda.w #$0000
+    sta.l !SANG
+    sep #$20
+    plp
+    rtl
+
+sun_body:
+    lda.l !CPH
+    cmp #$08
+    bcc +
+    rtl
++   lda #$00
+    sta.l !CKM
+    lda.l !CPH
+    asl a
+    tax
+    jsr (.phases,x)
+    jsr shots
+    jsr booms
+    jsr heart
+    lda.l !CKM
+    beq +
+    jsr killseats
++   jsr place
+    jsr sun_blink
+    jsr pic_tick
+    rtl
+.phases:
+    dw sp_wait, sp_down, sp_intro, sp_fight, sp_hurt, sp_dying, sp_blink, ph_sunk
+
+sp_wait:
+    jsr tick
+    bne +
+    lda #$00
+    jsr setpal
+    lda #!SDOWNT
+    sta.l !CTIM
+    lda #$01
+    sta.l !CVIS
+    sta.l !CPH
++   rts
+
+; !SDOWNT frames from !SYTOP (above the field, behind the HUD) to !SY0
+sp_down:
+    rep #$20
+    lda.l !CYP
+    clc
+    adc.w #!SDOWN
+    sta.l !CYP
+    sep #$20
+    jsr tick
+    bne +
+    rep #$20
+    lda.w #!SY0<<8
+    sta.l !CYP
+    sep #$20
+    lda #!SINTRO
+    sta.l !CTIM
+    lda #$02
+    sta.l !CPH
++   rts
+
+; still: the eyes look down, then turn round once (counterclockwise), then the fight
+sp_intro:
+    jsr tick
+    beq .go
+    cmp #!SSPIN
+    bcs .rts
+    cmp #!SSPIN-32
+    bcc .down
+    sta.l !CT0                  ; one turn from down, 4 frames a direction
+    lda #!SSPIN-1+24
+    sec
+    sbc.l !CT0
+    lsr a
+    lsr a
+    and #$07
+    sta.l !SDIR
+.rts:
+    rts
+.down:
+    lda #$06
+    sta.l !SDIR
+    rts
+.go:
+    lda #$00
+    sta.l !CHOLD
+    rep #$20
+    lda.w #!SVXY
+    sta.l !CVX
+    sta.l !CVY
+    sep #$20
+    lda #$03
+    sta.l !CPH
+    rts
+
+sp_fight:
+    jsr sun_inv
+    jsr sun_look
+    lda.l !CINV                 ; invulnerable after a hit: no flame counts
+    bne +
+    jsr flames
+    bcs .hit
++   jsr sun_touch
+    rep #$20
+    lda.l !SANG
+    beq .calm
+    dec a
+    sta.l !SANG
+    sep #$20
+    jmp angry
+.calm:
+    sep #$20
+    lda.l !SPOSE                ; a wink / kiss: still for a while (Unity's winkHoldDuration)
+    beq .walk
+    dec a
+    sta.l !SPOSE
+    bne .rts
+    lda #!PWALK
+    sta.l !CWANT
+    rts
+.walk:
+    jsr bounce
+    rep #$20
+    lda.l !SATK
+    dec a
+    sta.l !SATK
+    sep #$20
+    bne .rts
+    rep #$20
+    lda.w #!SEVERY
+    sta.l !SATK
+    sep #$20
+    lda #!SHOLD
+    sta.l !SPOSE
+    lda.l !SNXT                 ; a wink, a kiss, in turns
+    bne .kiss
+    inc a
+    sta.l !SNXT
+    lda #!PWINK
+    sta.l !CWANT
+    jmp sun_stars
+.kiss:
+    lda #$00
+    sta.l !SNXT
+    lda #!PKISS
+    sta.l !CWANT
+    jmp sun_heart
+.rts:
+    rts
+.hit:
+    lda #$00
+    sta.l !SPOSE
+    sta.l !SANG
+    sta.l !SANG+1
+    lda.l !CHITS
+    dec a
+    sta.l !CHITS
+    beq .death
+    jsr hp_pal
+    lda #!SHURT
+    sta.l !CTIM
+    lda #$00
+    sta.l !CTIM+1
+    lda #!SINV
+    sta.l !CINV
+    lda #!PHURT
+    sta.l !CWANT
+    lda #$01
+    sta.l !SEYE
+    lda #$04
+    sta.l !CPH
+    rts
+.death:
+    jsr hp_pal
+    lda #$A5
+    sta.l !CHOLD
+    lda #$00
+    sta.l !CINV
+    sta.l !CEXT
+    rep #$20
+    lda.w #!SDIE
+    sta.l !CTIM
+    sep #$20
+    lda #!PHURT
+    sta.l !CWANT
+    lda #$01
+    sta.l !SEYE
+    sta.l !CVIS
+    lda #$05
+    sta.l !CPH
+    rts
+
+; hurt: still with its damaged face and eyes (Unity's hurtStopDuration), blinking
+sp_hurt:
+    jsr sun_inv
+    jsr sun_touch
+    jsr tick
+    bne +
+    lda #$00
+    sta.l !SEYE
+    lda #!PWALK
+    sta.l !CWANT
+    lda #$03
+    sta.l !CPH
++   rts
+
+sp_dying:
+    jsr tick
+    beq .out
+    rep #$20
+    lda.l !CTIM
+    cmp.w #!SDIE-60             ; the damaged eyes for a second, then looking down
+    sep #$20
+    bne +
+    lda #$00
+    sta.l !SEYE
+    lda #$06
+    sta.l !SDIR
++   lda.l !CEXT
+    inc a
+    sta.l !CEXT
+    and #$03
+    bne +
+    jsr spawn_boom
++   lda.l !CEXT
+    and #$0F
+    bne +
+    jsr boom_sound
++   rts
+.out:
+    lda #!SOUT
+    sta.l !CTIM
+    lda #$06
+    sta.l !CPH
+    rts
+
+sp_blink:
+    jsr tick
+    beq .gone
+    and #$04
+    beq +
+    lda #$01
++   sta.l !CVIS
+    rts
+.gone:
+    lda #$00
+    sta.l !CVIS
+    sta.l !HA
+    lda #$10
+    sta.l !CTIM
+    lda #$07
+    sta.l !CPH
+    rts
+
+; fight / hurt: BG2 off 4 frames in 8 while invulnerable
+sun_blink:
+    lda.l !CPH
+    cmp #$03
+    bcc .rts
+    cmp #$05
+    bcs .rts
+    lda.l !CINV
+    and #$04
+    eor #$04
+    beq +
+    lda #$01
++   sta.l !CVIS
+.rts:
+    rts
+
+sun_inv:
+    lda.l !CINV
+    beq +
+    dec a
+    sta.l !CINV
++   rts
+
+; a live seat within !SRAD px of its center on both axes dies
+sun_touch:
+    lda.l !CXP+1
+    sta.l !CTX
+    lda.l !CYP+1
+    sta.l !CTY
+    lda #!SRAD
+    sta.l !CRAD
+    jmp touch
+
+; diagonal, turned back at the box's sides (SunMaskMovement: ForceDiagonal, a bounce)
+bounce:
+    ldx #$00
+    jsr .axis
+    ldx #$02
+.axis:
+    rep #$20
+    lda.l !CXP,x
+    clc
+    adc.l !CVX,x
+    cmp.l sun_lo,x
+    bcs +
+    lda.l sun_lo,x
+    bra .back
++   cmp.l sun_hi,x
+    bcc .set
+    lda.l sun_hi,x
+.back:
+    pha
+    lda.l !CVX,x
+    eor.w #$FFFF
+    inc a
+    sta.l !CVX,x
+    pla
+.set:
+    sta.l !CXP,x
+    sep #$20
+    rts
+sun_lo:
+    dw !SXLO<<8, !SYLO<<8
+sun_hi:
+    dw !SXHI<<8, !SYHI<<8
+
+; angry (its heart was burnt): !SANG frames; still while over !SANGT - !SFRZ, then after the nearest player
+angry:
+    lda.l !SAF
+    inc a
+    sta.l !SAF
+    lsr a
+    lsr a
+    lsr a
+    and #$03
+    tax
+    lda.l .pics,x
+    sta.l !CWANT
+    rep #$20
+    lda.l !SANG
+    beq .end
+    cmp.w #!SANGT-!SFRZ
+    sep #$20
+    bcs .rts
+    jsr target
+    cpy #$FF
+    beq .rts
+    lda $182A,y
+    clc
+    adc #$08
+    ldx #$00
+    jsr .step
+    lda $1872,y
+    clc
+    adc #$08
+    ldx #$02
+.step:                          ; one axis toward A (X = 0 x, 2 y): !SCHASE a frame, kept in the box
+    cmp.l !CXP+1,x
+    beq .rts
+    rep #$20
+    lda.w #!SCHASE
+    bcs +
+    lda.w #-!SCHASE
++   clc
+    adc.l !CXP,x
+    cmp.l sun_lo,x
+    bcs +
+    lda.l sun_lo,x
++   cmp.l sun_hi,x
+    bcc +
+    lda.l sun_hi,x
++   sta.l !CXP,x
+    sep #$20
+.rts:
+    rts
+.end:
+    sep #$20
+    lda #!PWALK
+    sta.l !CWANT
+    rts
+.pics:
+    db !PANGRY, !PANGRY+1, !PANGRY+2, !PANGRY+1
+
+; the eyes toward the nearest live player, in 8 directions (0 right, then counterclockwise)
+sun_look:
+    jsr target
+    cpy #$FF
+    bne +
+    rts
++   lda $182A,y
+    clc
+    adc #$08
+    sta.l !CT0
+    lda #$00
+    rol a
+    sta.l !CT0+1
+    lda $1872,y
+    clc
+    adc #$08
+    sta.l !CT1
+    lda #$00
+    rol a
+    sta.l !CT1+1
+    rep #$20
+    lda.l !CXP
+    xba
+    and.w #$00FF
+    sta.l !CT2
+    lda.l !CT0
+    sec
+    sbc.l !CT2
+    sta.l !CT0                  ; dx
+    lda.l !CYP
+    xba
+    and.w #$00FF
+    sta.l !CT2
+    lda.l !CT1
+    sec
+    sbc.l !CT2
+    sta.l !CT1                  ; dy
+    bpl +
+    eor.w #$FFFF
+    inc a
++   sta.l !CT3                  ; |dy|
+    lda.l !CT0
+    bpl +
+    eor.w #$FFFF
+    inc a
++   sta.l !CT2                  ; |dx|
+    lda.l !CT3
+    asl a
+    cmp.l !CT2
+    bcs .notx
+    ldx #$00                    ; |dx| > 2 |dy|: right / left
+    lda.l !CT0
+    bpl .set
+    ldx #$04
+    bra .set
+.notx:
+    lda.l !CT2
+    asl a
+    cmp.l !CT3
+    bcs .diag
+    ldx #$02                    ; |dy| > 2 |dx|: up / down
+    lda.l !CT1
+    bmi .set
+    ldx #$06
+    bra .set
+.diag:
+    lda.l !CT0
+    bmi .left
+    ldx #$01
+    lda.l !CT1
+    bmi .set
+    ldx #$07
+    bra .set
+.left:
+    ldx #$03
+    lda.l !CT1
+    bmi .set
+    ldx #$05
+.set:
+    sep #$20
+    txa
+    sta.l !SDIR
+    rts
+
+; the wink: 8 stars from !SSTAR px around its center (Unity's StarDirs, starSpeed 6 units / s)
+sun_stars:
+    rep #$30
+    ldx.w #14
+-   lda.l !CXP
+    clc
+    adc.l .dx,x
+    sta.l !SHX,x
+    lda.l !CYP
+    clc
+    adc.l .dy,x
+    sta.l !SHY,x
+    lda.l .vx,x
+    sta.l !SHVX,x
+    lda.l .vy,x
+    sta.l !SHVY,x
+    dex
+    dex
+    bpl -
+    sep #$30
+    ldx #$07
+    lda #$01
+-   sta.l !SHA,x
+    dex
+    bpl -
+    rts
+.dx:
+    dw !SSTAR<<8, !SSTARD<<8, 0, -!SSTARD<<8, -!SSTAR<<8, -!SSTARD<<8, 0, !SSTARD<<8
+.dy:
+    dw 0, -!SSTARD<<8, -!SSTAR<<8, -!SSTARD<<8, 0, !SSTARD<<8, !SSTAR<<8, !SSTARD<<8
+.vx:
+    dw !SV, !SVD, 0, -!SVD, -!SV, -!SVD, 0, !SVD
+.vy:
+    dw 0, -!SVD, -!SV, -!SVD, 0, !SVD, !SV, !SVD
+
+; the kiss: a heart at its center, !SHLIFE frames
+sun_heart:
+    rep #$20
+    lda.l !CXP
+    sta.l !HX
+    lda.l !CYP
+    clc
+    adc.w #!SHDY<<8
+    sta.l !HY
+    lda.w #!SHLIFE
+    sta.l !HT
+    sep #$20
+    lda #$01
+    sta.l !HA
+    rts
+
+; every frame: the heart flies after the nearest player (harmless: Unity's ignorePlayerLayer); a flame on its
+; cell breaks it (!HA 2-17: its breaking picture) and makes the boss angry; its life over, it is gone
+heart:
+    lda.l !HA
+    bne +
+    rts
++   cmp #$01
+    beq .fly
+    inc a
+    cmp #18
+    bcc +
+    lda #$00
++   sta.l !HA
+    rts
+.fly:
+    rep #$20
+    lda.l !HT
+    dec a
+    sta.l !HT
+    sep #$20
+    bne +
+    lda #$00
+    sta.l !HA
+    rts
++   lda.l !HY+1
+    cmp #$D0
+    bcs .move
+    and #$F0
+    sta.l !CT0
+    lda.l !HX+1
+    lsr a
+    lsr a
+    lsr a
+    lsr a
+    ora.l !CT0
+    tax
+    lda $1052,x
+    and #$04
+    beq .move
+    lda #$02
+    sta.l !HA
+    lda.l !CPH
+    cmp #$03
+    bne +
+    rep #$20
+    lda.w #!SANGT
+    sta.l !SANG
+    sep #$20
+    lda #$00
+    sta.l !SPOSE
+    sta.l !SAF
++   rts
+.move:
+    jsr target
+    cpy #$FF
+    beq .rts
+    lda $182A,y
+    clc
+    adc #$08
+    ldx #$00
+    jsr .sign
+    sta.l !CT0
+    lda $1872,y
+    clc
+    adc #$08
+    ldx #$02
+    jsr .sign
+    sta.l !CT0+1
+    ldx #$00                    ; (diagonal: each axis / sqrt 2)
+    lda.l !CT0
+    beq +
+    lda.l !CT0+1
+    beq +
+    ldx #$02
++   rep #$20
+    lda.l .speed,x
+    sta.l !CT1
+    sep #$20
+    ldx #$00
+    lda.l !CT0
+    jsr .axis
+    ldx #$02
+    lda.l !CT0+1
+.axis:                          ; A = 0 stay, 1 +, 2 -
+    beq .rts
+    cmp #$02
+    rep #$20
+    lda.l !CT1
+    bcc +
+    eor.w #$FFFF
+    inc a
++   clc
+    adc.l !HX,x
+    sta.l !HX,x
+    sep #$20
+.rts:
+    rts
+.sign:                          ; A = the player's coordinate (X = 0 x, 2 y) -> 0 here, 1 more, 2 less
+    cmp.l !HX+1,x
+    beq .zero
+    lda #$01
+    bcs +
+    inc a
++   rts
+.zero:
+    lda #$00
+    rts
+.speed:
+    dw !SHV, !SHVD
+
+; OAM (from clown_oam, DB = $7E, M/X 8-bit): its eyes behind the face, its heart
+sun_oam:
+    jsr sun_eyes
+    jmp sun_hoam
+
+sun_eyes:
+    lda.l !CVIS
+    bne +
+    rts
++   lda.l !CYP+1                ; (coming down: no eyes over the HUD)
+    cmp #$30
+    bcs +
+    rts
++   cmp #$C0
+    bcc +
+    rts
++   lda #$20
+    sta.l !OPRI
+    lda #$00
+    sta.l !OTL+1
+    lda.l !SEYE
+    beq +
+    lda #!TEYEHURT
+    sta.l !OTL
+    lda #$00
+    sta.l !OFL
+    lda #$40
+    bra ++
++   lda.l !SDIR
+    and #$07
+    tax
+    lda.l .tile,x
+    sta.l !OTL
+    lda.l .flip,x
+    sta.l !OFL
+    lda #$00
+++  sta.l !CT3+1                ; the right eye's flip (the hurt eye is mirrored)
+    rep #$20
+    lda.l !CXP
+    xba
+    and.w #$00FF
+    sec
+    sbc.w #!SEYEX+8
+    sta.l !OFX
+    lda.l !CYP
+    xba
+    and.w #$00FF
+    sec
+    sbc.w #!SEYEY+8
+    sta.l !OFY
+    sep #$20
+    jsr spr
+    rep #$20
+    lda.l !OFX
+    clc
+    adc.w #2*!SEYEX
+    sta.l !OFX
+    sep #$20
+    lda.l !OFL
+    eor.l !CT3+1
+    sta.l !OFL
+    jsr spr
+    lda #$30
+    sta.l !OPRI
+    rts
+.tile:                          ; 0 right, 1 up right, 2 up, 3 up left, 4 left, 5 down left, 6 down, 7 down right
+    db !TEYE+2, !TEYE, !TEYE+4, !TEYE, !TEYE+2, !TEYE, !TEYE+4, !TEYE
+.flip:
+    db $40, $40, $00, $00, $00, $80, $80, $C0
+
+sun_hoam:
+    lda.l !HA
+    beq .rts
+    cmp #$01
+    beq +
+    lda #!THEART+4              ; breaking
+    bra ++
++   lda.l !HT
+    and #$08
+    lsr a
+    lsr a
+    clc
+    adc #!THEART
+++  sta.l !OTL
+    lda #$00
+    sta.l !OTL+1
+    sta.l !OFL
+    rep #$20
+    lda.l !HX
+    xba
+    and.w #$00FF
+    sec
+    sbc.w #8
+    sta.l !OFX
+    lda.l !HY
+    xba
+    and.w #$00FF
+    sec
+    sbc.w #8
+    sta.l !OFY
+    sep #$20
+    jsr spr
+.rts:
+    rts
+
+; picture !CSHW into buffer !CT3 (features/sunmask.py): its tiles in queue entries of 8, then its 12 rows of map
+; words (+ the buffer's first tile); the rest of the 32 x 32 map stays blank (clown_start). M/X 8-bit.
+sun_loadpic:
+    phb
+    pea.w (!SBANK<<8)|!SBANK
+    plb
+    plb
+    rep #$30
+    lda.l !CT3
+    and.w #$00FF
+    beq +
+    lda.w #!CBUF1
+    bra ++
++   lda.w #!CBUF0
+++  sta.l !CQV
+    lsr a
+    lsr a
+    lsr a
+    lsr a
+    sta.l !CT0                  ; the buffer's first tile
+    lda.l !CSHW
+    and.w #$00FF
+    asl a
+    tax
+    lda.w !SDATA,x
+    clc
+    adc.w #!SDATA
+    tay
+    lda.w $0000,y
+    and.w #$00FF
+    sta.l !CMS                  ; tiles left
+    iny
+    tya
+    sta.l !CMP                  ; -> its tile offsets
+.ent:
+    lda.l !CMS
+    bne +
+    jmp .map
++   cmp.w #8
+    bcc +
+    lda.w #8
++   sta.l !CMC
+    lda.l $7E0357
+    tax
+    lda.w #$0084
+    sta.l $7E8000,x
+    lda.l !CQV
+    sta.l $7E8004,x
+    lda.l !CMC
+    asl a
+    asl a
+    asl a
+    asl a
+    asl a
+    sta.l $7E8002,x
+    lsr a
+    clc
+    adc.l !CQV
+    sta.l !CQV
+    txa
+    clc
+    adc.w #6
+    tax
+.tile:
+    lda.l !CMP
+    tay
+    inc a
+    inc a
+    sta.l !CMP
+    lda.w $0000,y
+    clc
+    adc.w #!SDATA
+    tay
+!i = 0
+while !i < 32
+    lda.w !i,y
+    sta.l $7E8000+!i,x
+!i #= !i+2
+endif
+    txa
+    clc
+    adc.w #32
+    tax
+    lda.l !CMS
+    dec a
+    sta.l !CMS
+    lda.l !CMC
+    dec a
+    sta.l !CMC
+    beq +
+    jmp .tile
++   txa
+    and.w #$3FFF
+    sta.l $7E0357
+    jmp .ent
+.map:
+    lda.l !CT3
+    and.w #$00FF
+    beq +
+    lda.w #$4C00
+    bra ++
++   lda.w #$4800
+++  sta.l !CQV
+    lda.w #12
+    sta.l !CMR
+    lda.l !CMP
+    tay
+.row:
+    lda.l $7E0357
+    tax
+    lda.w #$0084
+    sta.l $7E8000,x
+    lda.w #24
+    sta.l $7E8002,x
+    lda.l !CQV
+    sta.l $7E8004,x
+    clc
+    adc.w #32
+    sta.l !CQV
+!i = 0
+while !i < 24
+    lda.w !i,y
+    beq +
+    clc
+    adc.l !CT0
++   sta.l $7E8006+!i,x
+!i #= !i+2
+endif
+    tya
+    clc
+    adc.w #24
+    tay
+    txa
+    clc
+    adc.w #30
+    and.w #$3FFF
+    sta.l $7E0357
+    lda.l !CMR
+    dec a
+    sta.l !CMR
+    beq +
+    jmp .row
++   plb
+    lda.l $7E0357
+    sta.l !CQEND
+    sep #$30
+    rts
+
+print "SYM sun_start ", hex(sun_start)
 
 print "SYM clown_hold ", hex(!CHOLD)
 print "SYM clown_killseats ", hex(killseats)

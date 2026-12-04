@@ -35,16 +35,19 @@ from . import title_music as tm
 # only, from its piano's ARAM: sb1_music.GOOD_RING), 1-6 (its first duel: the start jingle plays once, the next duels follow on without it and no clear
 # jingle ends one)
 # 2-1 ($1C): its song leaves 3.6 KB below part B, so its ring holds every clip whole, "start" at full rate
-STAGES = (0x0D, 0x11, 0x18, 0x10, 0x17, 0x67, 0x1C, 0x23, 0x24, 0x27, 0x25)
+STAGES = (0x0D, 0x11, 0x18, 0x10, 0x17, 0x67, 0x1C, 0x23, 0x24, 0x27, 0x25, 0x26)
 # the boss stages' end (1-6 after its Golden duel, 1-7): their boss's death asks for SB5's boss victory music (id $0F =
 # set $35 + song END_SONG), which takes the SB1 song's ARAM; a "good" plays with the boss clear jingle (0/$22) from
 # a ring in what that song leaves of the sequence area (END_LO: after its sequences, up to the SFX tables at
 # $4400). Their record: stage byte END_KEY, found by vs_reset when gs_song = END_SONG on these stages
-END_SONG, END_SET, END_KEY, END_STAGES = 0x0E, 0x35, 0xFE, (0x67, 0x68)   # ($1031 = $67 the whole tournament)
+END_SONG, END_SET, END_KEY, END_STAGES = 0x0E, 0x35, 0xFE, (0x67, 0x68, 0x6A)   # ($1031 = $67 the whole tournament; 2-7)
+# stages whose start plays no "start" (2-6: Unity's boss intro, the music right after the jingle; its record's
+# clip 0 count = 0, as 1-2's: asm/game_sfx.asm vs_ask)
+NO_START = (0x26,)
 CLIPS = [("start", 0.5), ("good1", 0.5), ("good2", 0.5), ("good3", 1.0)]   # Unity's volumes
 # 2-1 to 2-5 gates (features/world2.py): the fan game's Sounds/Exit Open.mp3 as clip GATE_CLIP, played like a good one when
 # the gate opens (group 2 $33 with $7F:FB14 = 2 in those stages; 3 = loads it into the ring before: asm/game_sfx.asm vs_gate)
-GATE, GATE_STAGES, GATE_CLIP = ("exit_open", 1.0), (0x1C, 0x23, 0x24, 0x27, 0x25), 5      # (4 = part B)
+GATE, GATE_STAGES, GATE_CLIP = ("exit_open", 1.0), (0x1C, 0x23, 0x24, 0x27, 0x25, 0x26), 5      # (4 = part B)
 K_OFF = 41                  # K in a VOICE_TAB record (after 6 clips)
 CMD, CMD_GOOD = 0x63, 0x64  # Hudson SFX (pointer table entries $42-$43: SB5 points $63-$66 at a dummy)
 # "start" keys on START_DELAY main-loop passes after the start jingle's request: in 1-1 (measured in Mesen) the
@@ -203,7 +206,7 @@ def entries(seqs, ring, inst=INST, src=SRC):
 
 
 def table_size():
-    if REC * len(STAGES) > 2 * 0xFF or REC % 2:       # (asm/game_sfx.asm vs_rec: a record's offset / 2)
+    if REC * len(STAGES) > 4 * 0xFF or REC % 4:       # (asm/game_sfx.asm vs_rec: a record's offset / 4)
         raise BuildError("voice SFX: VOICE_TAB's records past vs_rec's reach")
     return 1 + REC * (len(STAGES) + 1)
 
@@ -300,19 +303,27 @@ def late(rb, sound_dir, part_b):
             imgs[0] = (imgs[0][0], 0)
             hl = rb.alloc(REGIONS, tm._list(head_blocks), f"voice SFX: ring {ring:04X}: the sequences (no 'start')")
             total += sum(len(b) + 4 for _, b in head_blocks)
+        elif rb.d[rec & 0x3FFFFF] in NO_START:
+            if not shared:
+                raise BuildError("voice SFX: NO_START is for rings that end with part B")
+            hl = rb.alloc(REGIONS, tm._list([(ring + 9 * nr - len(part_b), bytes(part_b))]),
+                          f"voice SFX: ring {ring:04X} with part B at its top (no 'start')")
+            total += len(part_b) + 6
         else:
             start = ring_image(cl[0][0], nr)
             head = start[:9 * min(nr, len(start) // 9)]
             hl = rb.alloc(REGIONS, tm._list([(ring, head)]), f"voice SFX: ring {ring:04X} with the start of 'start'")
             total += len(head) + 6
         r = rec & 0x3FFFFF
+        if rb.d[r] in NO_START:
+            imgs[0] = (imgs[0][0], 0)
         rb.d[r + 4:r + 7] = hl.to_bytes(3, "little")
         for c, (a, n) in enumerate(imgs):
             rb.d[r + 11 + 5 * c:r + 14 + 5 * c] = a.to_bytes(3, "little")
             struct.pack_into("<H", rb.d, r + 14 + 5 * c, n)
     import json
     with open(os.path.join(tm.ROOT, "build", "voice_plan.json"), "w") as h:
-        json.dump([dict(stage=st, ring=rg, nr=n, shared=sh, steps=sp, pitch=pitch(sp), src=sr, good_only=g,
+        json.dump([dict(stage=st, ring=rg, nr=n, shared=sh, steps=sp, pitch=pitch(sp), src=sr, good_only=g, no_start=st in NO_START,
                         start_blocks=len(clips(sound_dir, sp)[0][0]) // 9) for st, rg, n, sh, sp, sr, g in PLAN], h)
     secs = [s for _, s in clips(sound_dir)]
     return dict(bytes=total, seconds=secs, rate=RATE, rings=[(ring, nr, sh, sp) for _, ring, nr, sh, sp, _ in _pending])

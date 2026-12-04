@@ -28,7 +28,7 @@ SB1_PITCH = 0x1000          # the bell's pitch in SB1's SFX
 NOTE0 = 48                  # Hudson note that plays SB1_PITCH (tuning MULT)
 SFX_PITCH24, BASE_MULT = 1011.0, 0x040C   # SFX note 24 with tuning "04 0C 00 CE" (game_sfx.hudson_pitch)
 MULT = round(BASE_MULT * SB1_PITCH / (SFX_PITCH24 * 2 ** ((NOTE0 - 24) / 12)))
-HATCH_STAGES = (0x1C, 0x23, 0x24, 0x27, 0x25) # 2-1, 2-3, 2-4, 2-5 (their gates open), 2-2: one sequence and tone in the ROM for their songs
+HATCH_STAGES = (0x1C, 0x23, 0x24, 0x27, 0x25, 0x26) # 2-1, 2-3, 2-4, 2-5, 2-6 (their gates open), 2-2: one sequence and tone in the ROM for their songs
 STAGES = (0x0D, 0x11, 0x18, 0x10, 0x17) + HATCH_STAGES
 # 2-5's fragile floor (SB5's FF FB, features/world2.py FRAGILE5) asks for group 2 $60 = Hudson SFX $68, which is the
 # crack only in zone 3's SFX set (3-11's ice: pointer $567B there); zone 2's set, loaded with 2-5, has another sound

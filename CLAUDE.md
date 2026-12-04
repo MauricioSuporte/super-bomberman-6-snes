@@ -75,7 +75,16 @@ Super Bomberman 6: SNES ROM hack of *Super Bomberman 5 (USA)*. See README.md
   HDMA 7 indirect, fixed table `w25_win`),
   SB5 3-11's fragile floor (`FF FB 5`, `world2.FRAGILE5`, own metatiles through `w25_crack`, zone 3's crack SFX:
   `portal_sfx.CRACK_*`), music `w25m` from the owner's stage-5.mid; docs/ROM_MAP.md "World 2");
-  2-6 and 2-7 are provisional SB5 stages the owner replaces one by one. Its stages go through every stage suite, coop4 and flames.
+  2-6 = SB5's 2-11 `$26` as Unity's Stage_2-6 room (`sb1_stages` "sb6_2-6", theme `$2D`): gold rings = fixed soft blocks,
+  Unity's Magnet Bomber = SB5's rival drawn as character 10 (`bombers.BOSS_CHARS`, 3 hits, Battle's NORMAL AI), every bomb of
+  it a magnet bomb aimed at the players (`asm/magnet.asm`), seats at 1-6's spots facing up, Unity's boss intro (no "start" voice,
+  music after the jingle, everyone held 1 s more, no start shield: `w26_intro`, `ai_gate`, `qa_check.py w2` `s26_start`); its
+  last hit: Unity's escape (players held, nobody hit, its magnet bomb item, the gate opens, it walks into it and is gone:
+  `w26_*`, `ESC6_*`, `s26_end`), music `w26m` (boss.mid, bass on `$05`, organ an octave lower, hits at their pitch);
+  2-7 = stage `$6A` (SB5's zone 3 arena, a boss record as 1-7's, op `FF 1A F6 0B`): Unity's Sun Mask on 1-7's clown engine
+  (`sun_*` in `asm/sb1_enemies.asm`, `!CKIND` = 1; faces `features/sunmask.py`: 8x8 tiles, flipped ones shared), its
+  room `sb6_2-7` (`flames_only`), music `w27m` (boss-machine.mid), then World 3 (`$2B`); `qa_check.py boss27`. SB5's
+  other zone 2 stages `$1D-$22` are out (their maps freed). Its stages go through every stage suite, coop4 and flames.
 * Title OPTIONS: `features/options.py` turns it into a title submenu (DISCORD ->
   QR code from `assets/options/discord_qr.png`, BG3 set 5 arrangements 6-7);
   new options go there (menu `$1036` 3, QR/modal 4). SB5's Options, Sound

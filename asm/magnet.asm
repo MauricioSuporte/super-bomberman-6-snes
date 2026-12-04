@@ -43,6 +43,8 @@ mg_place:
     pla
     and #$20
     beq +
+    cpx #$04                    ; seat 4 with the ability: 2-6's Magnet Bomber (features/world1.py ABIL4), every bomb
+    beq .first
     lda $1752,x                 ; bombs out, this one counted: only the first is a magnet bomb (like SB5's search
     dec                         ; bomb, $C4:3064)
     beq .first
@@ -55,6 +57,14 @@ mg_place:
     sta.l !MAG,x
     plx
     rtl
+
+; $C5:1C46 (the bomb's animation, ability $20, X = seat): was LDA $1752,X; zero = animation 4 (the magnet bomb).
+; Seat 4 (2-6's Magnet Bomber): every bomb
+mg_anim:
+    cpx #$04
+    beq +
+    lda $1752,x
++   rts
 
 ; $C5:1FEA (JMP; a bomb at rest, X = bomb, DB = $80, M/X 8-bit): was JMP $2058
 mg_rest:
@@ -253,6 +263,8 @@ sm_cells:
 ; $B1 (bomb cell), $B3, $B4.
 mg_find:
     phx
+    lda $0E68,x                 ; owner: seat 4 (2-6's Magnet Bomber) looks for the players instead (Unity's
+    sta $B3                     ; MagnetBomb targetLayer "Player"); $B3 is the best distance from .ways on
     lda $0E7C,x
     sta $B1
     lda #$FF
@@ -261,11 +273,19 @@ mg_find:
     sta $A7
     sta $A8
     ldx $198C                   ; last actor
+    lda $B3
+    cmp #$04
+    bne .actor
+    ldx #$03                    ; seats 3-0
 .actor:
+    lda $B3
+    cmp #$04
+    beq .alive
     cpx #$05                    ; (0-4: the bombers)
     bcc .ways
     cpx $012D                   ; mounts (Louies, ridden or not: !mbase, asm/coop.asm) are no enemies
     bcs .next
+.alive:
     lda $17FA,x
     bmi .next
     lda $15A2,x
@@ -320,6 +340,7 @@ mg_find:
 +   plx
 .next:
     dex
+    bmi .ways
     bra .actor
 .ways:
     lda #$FF
@@ -395,4 +416,5 @@ end_c5:
 print "SYM mg_alloc ", hex(mg_alloc)
 print "SYM mg_place ", hex(mg_place)
 print "SYM mg_rest ", hex(mg_rest)
+print "SYM mg_anim ", hex(mg_anim)
 print "SYM end_c5 ", hex(end_c5)

@@ -9,13 +9,18 @@ shorter path at `$C4:2B22` (`$1BA3` bit 2: `$5A` = 90 frames) is left as it is. 
 rejoin shield `$C4:28CF`, called by asm/coop_e4.asm after the spawn) got SB5's `$0168` over it: FUSE too.
 """
 
+from ..rombuild import BuildError
+
 FUSE = 0x96
 
 
 def apply(rb):
+    from . import world2
+    if FUSE >> 8:
+        raise BuildError("start shield: asm/world2.asm w26_shield sets the low byte only")
     rb.patch(0xC42B16, bytes.fromhex("A9 68 9D 0A 17 A9 01"),
-             bytes([0xA9, FUSE & 0xFF, 0x9D, 0x0A, 0x17, 0xA9, FUSE >> 8]),
-             "start shield: a bomb's fuse ($170A / $1722)")
+             bytes([0x22]) + rb.le24(world2.SYMS["shield6"]) + bytes([0xEA, 0xA9, FUSE >> 8]),
+             "start shield: a bomb's fuse ($170A / $1722); none in 2-6 (asm/world2.asm w26_shield)")
     rb.patch(0xC428DF, bytes.fromhex("A9 68 9D 0A 17 A9 01"),
              bytes([0xA9, FUSE & 0xFF, 0x9D, 0x0A, 0x17, 0xA9, FUSE >> 8]),
              "rejoin shield (Start): a bomb's fuse ($170A / $1722)")
