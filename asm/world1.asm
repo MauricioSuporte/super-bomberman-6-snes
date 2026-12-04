@@ -26,6 +26,8 @@
 ;   n = 6  (1-4, 1-5, 1-6, type 04) start the animated tiles' task (asm/stage_anim.asm)
 ;   n = 7  (1-6's duels, type 04) the rival walks in (intro_task, below)
 ;   n = 8  (2-1, type 04) the magnets' task (asm/world2.asm w2_magnets_start)
+;   n = 9  (2-4, type 04) its enemies hidden in soft blocks (asm/w24.asm hide_start)
+;   n = 10 (2-5, type 04) its light switch (asm/world2.asm w25_light_start)
 ;   n = 2  (type 0C) players on the door: like op $12 ($C2:0C67), the sum
 ;          of seat + 1 of the live bombers on the cell -> $0373, JSL $C174D1;
 ;          the seat SB5 saw stepping on the portal ($1CC8 = seat | $80,
@@ -96,6 +98,11 @@ endif
     jsl !HIDESTART              ; 9: 2-4's enemies hidden in soft blocks (asm/w24.asm)
     plp
     rtl
++   dec a
+    bne +
+    jsl !LIGHTSTART             ; 10: 2-5's light switch (asm/world2.asm w25_light_start)
+    plp
+    rtl
 +   lda #$00                    ; 3: forget, start the picking task
     sta.l !DX
     rep #$10                    ; and clear the SB1 enemies' state (asm/sb1_enemies.asm $7F:F700-$7F:F77F,
@@ -135,9 +142,11 @@ if !PORTALKIND
     beq ++
     cmp #!GATESTAGE4
     beq ++
+    cmp #!GATESTAGE5
+    beq ++
     cmp #!GATESTAGE
     bne +
-++  jsl !GATESTART              ; 2-1: its gate opens (asm/world2.asm), portal_task waits for it
+++  jsl !GATESTART              ; 2-1, 2-3, 2-4, 2-5: its gate opens (asm/world2.asm), portal_task waits for it
 +   lda.l $7E1031
     cmp #!GATESTAGE2
     bne +
@@ -177,6 +186,8 @@ center:
 +   cmp #!GATESTAGE
     beq ++
     cmp #!GATESTAGE3
+    beq ++
+    cmp #!GATESTAGE5
     beq ++
     cmp #!GATESTAGE2
     bne +
@@ -273,6 +284,8 @@ portal_task:
     beq +                       ; (2-1, 2-3, 2-4: the gate's sound played when it opened)
     cmp #!GATESTAGE4
     beq +
+    cmp #!GATESTAGE5
+    beq +
     cmp #!GATESTAGE2
     bne ++
     lda #$01                    ; (2-2: asm/world2.asm goes on)
@@ -322,6 +335,8 @@ w1_kind:
     cmp #!GATESTAGE             ; 2-1, 2-3, 2-4: the same, never drawn (its gate is the picture)
     beq +++
     cmp #!GATESTAGE4
+    beq +++
+    cmp #!GATESTAGE5
     beq +++
     cmp #!GATESTAGE3
     bne +

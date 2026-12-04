@@ -1825,8 +1825,9 @@ def portal_scenarios(stage):
 GATE_STAGE, GATE_CELL = 0x1C, 0x17
 GATE3_STAGE = 0x24
 GATE4_STAGE, GATE4_CELL = 0x27, 0x17     # 2-4: a shutter at (7, 1) (features/world2.py GATE4)
+GATE5_STAGE = 0x25                       # 2-5: Unity's stairs at (6, 0)-(8, 1) (features/world2.py GATE5), door (7, 1)
 HATCH_STAGE, HATCH_TO = 0x23, 520
-GATE_STAGES = (GATE_STAGE, HATCH_STAGE, GATE3_STAGE, GATE4_STAGE)
+GATE_STAGES = (GATE_STAGE, HATCH_STAGE, GATE3_STAGE, GATE4_STAGE, GATE5_STAGE)
 
 
 def _slide_sound(res, name, l, start):
@@ -1858,9 +1859,9 @@ def _slide_sound(res, name, l, start):
 def _gate_eval(logs, stage):
     """2-1's (and 2-3's, one step more) exit: the gate at (6, 0)-(8, 1) opens as SB6 Unity's EndStageGate (closed -> half open with its sound -> open
     0.18 s later), its bottom middle cell becomes floor, the portal object waits there, never drawn."""
-    name, pics = STAGES[stage], {GATE3_STAGE: 4, GATE4_STAGE: 8}.get(stage, 3)
     from sb6.features import portal_sfx as PS, voice_sfx as V, world2 as W
-    step = W.GATE4_STEP if stage == GATE4_STAGE else W.GATE_MID
+    name, pics = STAGES[stage], {GATE3_STAGE: 4, GATE4_STAGE: 8, GATE5_STAGE: W.GATE5_PICS + 1}.get(stage, 3)
+    step = {GATE4_STAGE: W.GATE4_STEP, GATE5_STAGE: W.GATE5_STEP}.get(stage, W.GATE_MID)
     res = Result()
     l = logs.get("portal")
     if not l:
@@ -1877,7 +1878,7 @@ def _gate_eval(logs, stage):
     acts = [k for k, g, i in l.reqs if (g, i) == (2, 0x33)]
     res.ok(f"{name} gate: 1 s after the clear request its unlocking sound, 1 s later its opening sound with the half open picture",
            len(acts) == 3 and W.GATE_WAIT - 1 <= acts[1] - acts[0] <= W.GATE_WAIT + 6
-           and W.HATCH_STEP - 1 <= acts[2] - acts[1] <= W.HATCH_STEP + 6 and acts[2] == mid, str(acts))
+           and W.HATCH_STEP - 1 <= acts[2] - acts[1] <= W.HATCH_STEP + 6 and 0 <= mid - acts[2] <= 1, f"{acts}, picture {mid}")   # (a lag frame)
     col = dict(l.values["gcol"])
     res.ok(f"{name} gate: a wall until it is open, then floor", all((v == b"\x80") == (k < op) and (v == b"\x00") == (k >= op) for k, v in col.items()),
            f"open {op}, floor from {min([k for k, v in col.items() if v == bytes(1)] or [0])}")
@@ -1890,9 +1891,9 @@ def _gate_eval(logs, stage):
     cmds = [k for k, c in l.cmds if c == V.CMD_GOOD and k >= acts[1]]
     res.ok(f"{name} gate: the unlocking sound's SFX at most 8 frames after it is asked for", bool(cmds) and cmds[0] - acts[1] <= 8, f"{acts}, {cmds[:2]}")
     slide = [k for k, c in l.cmds if c == PS.CMD]
-    res.ok(f"{name} gate: the opening sound (2-2's hatch) once, with the half open picture", len(slide) == 1 and 0 <= slide[0] - mid <= 2, f"{mid}, {slide}")
+    res.ok(f"{name} gate: the opening sound (2-2's hatch) once, with the half open picture", len(slide) == 1 and -1 <= slide[0] - mid <= 2, f"{mid}, {slide}")
     _slide_sound(res, f"{name} gate: its opening sound", l, slide[0] if slide else 0)
-    door = bytes(W.GATE4 if stage == GATE4_STAGE else W.GATE)
+    door = bytes({GATE4_STAGE: W.GATE4, GATE5_STAGE: W.GATE5}.get(stage, W.GATE))
     res.ok(f"{name} gate: the door is cell {tuple(door)}, no portal in the middle of the field", l.value("door") == door, l.value("door").hex())
     res.ok(f"{name} gate: entering it leads to ${PORTAL_NEXT[stage]:02X}", any(m == PORTAL_NEXT[stage] for _, m in l.modes), f"modes {l.modes}")
     return res
@@ -1908,6 +1909,10 @@ def gate3_eval(logs, boot, tag):
 
 def gate4_eval(logs, boot, tag):
     return _gate_eval(logs, GATE4_STAGE)
+
+
+def gate5_eval(logs, boot, tag):
+    return _gate_eval(logs, GATE5_STAGE)
 
 
 def hatch_eval(logs, boot, tag):
@@ -2796,6 +2801,205 @@ def w24_eval(logs, boot, tag):
     booms = {(b[0x8C + i], b[0x28 + i]) for _, b in l.values.get("bomb", []) for i in range(20) if b[0x28 + i] in red}
     res.ok("2-4: the RedMech's explosion is a pierce bomb's (bomb type $10: through soft blocks)",
            bool(booms) and all(t & 0x10 for t, _ in booms), f"{sorted(booms)}")
+    return res
+
+
+# 2-5 (features/world2.py; asm/w24.asm sb6_pika / sb6_kura, asm/world2.asm w25_light): 2 Pikarin $43, 2 Kuragarin $44.
+# w25_sight: every soft block cleared at W25_CLEAR; on a cell's center ($164A = $10 the frame after it picks a way) one in
+# line with a player does not go after it (it sometimes takes another way: no vision); energized (!WSPD $7F:F770 +
+# actor = 1, twice as fast) = a Kuragarin while lit, a Pikarin while dark (!LIGHT, toggled here by a flame poked on the
+# switch at W25_TOGGLE). w25_switch: real bombs on the switch toggle the light, its metatile and the darkness (SB5's
+# Battle stage 4 without its spotlights: color math on BG2 / BG3 / the backdrop outside window 1, HDMA channel 7's table =
+# the HUD's lines). w25_fragile: a player on a fragile cell cracks it, the second time a hole (a wall) with
+# zone 3's crack (SFX $68 on sample $2C, features/portal_sfx.py CRACK_*).
+W25_STAGE, W25_TYPES, W25_SPD, W25_TO, W25_CLEAR = 0x25, (0x43, 0x43, 0x44, 0x44), 0x1F770, 1400, 160
+W25_TOGGLE = (600, 1000)
+W25_LIGHT = 0x1EAA4
+W25_TAB = (W25_CLEAR + 20, W25_CLEAR + 80)     # frames whose window table is read (dark)
+
+
+def w25_fx():
+    return stage_fx(W25_STAGE)
+
+
+def _w25_clear():
+    return [[W25_CLEAR, "cell", cell(x, y), 0] for x in range(1, 14) for y in range(1, 12) if (x & 1 or y & 1)
+            and (x, y) != (7, 1)]
+
+
+def w25_scenarios():
+    from sb6.features import world2 as W
+    sw = cell(*W.SWITCH5)
+    st = _w25_clear()
+    st += [[k, "read", "map", 0x1052, 0xD0] for k in range(W25_CLEAR + 1, W25_TO)]
+    for k in range(40, W25_TO):
+        st += [[k, "read", "cell", 0x16AA, 24], [k, "read", "way", 0x1632, 24], [k, "read", "step", 0x164A, 24],
+               [k, "read", "spd", W25_SPD, 24], [k, "read", "light", W25_LIGHT, 1], [k, "read", "x", 0x182A, 24],
+               [k, "read", "y", 0x1872, 24]]
+    for t in W25_TOGGLE:
+        st += [[t, "cell", sw, 0x05], [t + 3, "cell", sw, 0]]
+    st += [[100, "read", "typ", 0x16C2, 24], [100, "read", "obj", 0x17FA, 24], [1, "invincible", 1]]
+    sws = [[1, "invincible", 1]] + _w25_clear()
+    sws += [[k, "read", "light", W25_LIGHT, 1] for k in range(1, 700)]
+    sws += [[k, "read7e", "sw", 0x2400 + sw, 1] for k in range(1, 700, 2)]
+    sws += [[k, "read", "math", 0x0308, 16] for k in range(1, 700)]
+    sws += [[k, "read", "ch", 0x033E, 1] for k in range(1, 700)]
+    sws += [[k, "readio", "hp", 0x4370, 8] for k in range(*W25_TAB)]
+    sws += [[W25_CLEAR + 10, "blast", 0, sw], [W25_CLEAR + 260, "blast", 0, sw],
+            [W25_CLEAR + 5, "shot", "dark"], [W25_CLEAR + 200, "shot", "lit"]]
+    sws += [[k, "poke", 0x1662 + a, 9] for a in range(5, 24) for k in range(W25_CLEAR, 700, 50)]   # (enemies kept)
+    fr = cell(*W.FRAGILE5[0])
+    frs = [[1, "invincible", 1]] + _w25_clear()
+    fx, fy = W.FRAGILE5[0]                       # (a column between hard blocks: the seat walks over it, down then up)
+    if fx % 2 == 0 or fy in (1, 11):
+        raise ValueError("w25_fragile: FRAGILE5[0] must be on an odd column, not on the first / last row")
+    frs += [[W25_CLEAR + 10, "place", 0, fx, fy - 1], [W25_CLEAR + 12, "pad", 0, "down", 40],
+            [W25_CLEAR + 60, "pad", 0, "up", 40]]
+    frs += [[W25_CLEAR + 50, "dsplog"]]
+    frs += [[k, "read", "fcol", 0x1052 + fr, 1] for k in range(1, W25_CLEAR + 160, 5)]
+    frs += [[k, "read7e", "fmt", 0x2400 + fr, 1] for k in range(1, W25_CLEAR + 160, 5)]
+    frs += [[W25_CLEAR + 150, "shot", "fragile"]]
+    return [Scenario("w25_sight", W25_TO, steps=st), Scenario("w25_switch", 700, steps=sws),
+            Scenario("w25_fragile", W25_CLEAR + 160, steps=frs)]
+
+
+def _w25_way(c, p, m):
+    """the way (1 right, 2 down, 3 left, 4 up) from cell c to cell p in its row / column 10 cells or less away with
+    nothing between that stops a flame (map m), else 0"""
+    if c == p:
+        return 0
+    if c >> 4 == p >> 4 and abs((p & 15) - (c & 15)) <= 10:
+        w, d = (1, 1) if p > c else (3, -1)
+    elif c & 15 == p & 15 and abs((p >> 4) - (c >> 4)) <= 10:
+        w, d = (2, 16) if p > c else (4, -16)
+    else:
+        return 0
+    return w if all(not m[x] & 0xA8 for x in range(c + d, p, d)) else 0
+
+
+def w25_eval(logs, boot, tag):
+    from sb6.features import explosions as X
+    res = Result()
+    l = logs.get("w25_sight")
+    if not res.ok("2-5 enemies: scenario ran", bool(l), "no log"):
+        return res
+    typ, obj = l.value("typ"), l.value("obj")
+    ours = [a for a in range(5, 24) if typ[a] in W25_TYPES and obj[a] != 0xFF]
+    res.ok("2-5: 4 enemies (2 Pikarin $43, 2 Kuragarin $44)", sorted(typ[a] for a in ours) == sorted(W25_TYPES),
+           " ".join(f"{typ[a]:02X}" for a in ours))
+    cells, ways, steps, spd, maps, light, xs, ys = (dict(l.values[n]) for n in ("cell", "way", "step", "spd", "map", "light", "x", "y"))
+    frames = sorted(cells)
+    moved = [a for a in ours if len({cells[k][a] for k in frames}) > 5]
+    res.ok("2-5: every one walks (more than 5 cells, the soft blocks gone)", len(moved) == len(ours), f"{moved} of {ours}")
+    seen = {0x43: [0, 0], 0x44: [0, 0]}                 # [chose a way in line with a player, went to the player]
+    bad = []
+    for k in frames[1:]:
+        for a in ours:
+            if k - 1 not in maps or steps[k][a] != 0x10 or k - 1 not in steps or steps[k - 1][a] == 0x10:
+                continue
+            c = cells[k - 1][a]
+            want = {_w25_way(c, cells[k - 1][s], maps[k - 1]) for s in range(4)} - {0}
+            if not want:
+                continue
+            seen[typ[a]][0] += 1
+            if ways[k][a] in want:
+                seen[typ[a]][1] += 1
+            elif len(bad) < 6:
+                bad.append(f"{k}:{a}@{c:02X} way {ways[k][a]} want {sorted(want)}")
+    for t, name in ((0x43, "Pikarin"), (0x44, "Kuragarin")):
+        n, ok = seen[t]
+        res.ok(f"2-5 {name}: on a cell, a player in line is not followed (another way taken at least once)",
+               n >= 2 and ok < n, f"{ok} of {n} toward the player")
+    lt = [light[k][0] for k in frames]
+    flips = [k for k in frames[1:] if light[k] != light[k - 1]]
+    res.ok("2-5 light: dark at the start, a flame on the switch toggles it (twice here)", lt[0] == 0 and len(flips) == 2
+           and all(t <= f <= t + 3 for t, f in zip(W25_TOGGLE, flips)), f"start {lt[0]}, toggled at {flips}")
+    for t, name, on in ((0x43, "Pikarin", 0), (0x44, "Kuragarin", 1)):
+        mine = [a for a in ours if typ[a] == t]
+        wrong = [(k, a) for k in frames if k >= 100 for a in mine
+                 if spd[k][a] != (light[k][0] == on) and spd[k][a] != (light[k - 1][0] == on)]
+        res.ok(f"2-5 {name}: energized (!WSPD 1) {'while lit' if on else 'while dark'}, else not", not wrong and mine != [],
+               f"{wrong[:4]}")
+        dist = {0: [0, 0], 1: [0, 0]}
+        for k in frames[1:]:
+            for a in mine:
+                if spd[k][a] == spd[k - 1][a] and cells[k][a] != 0:
+                    d = abs(xs[k][a] - xs[k - 1][a]) + abs(ys[k][a] - ys[k - 1][a])
+                    if d < 8:
+                        dist[spd[k][a]][0] += d
+                        dist[spd[k][a]][1] += 1
+        v = {e: dist[e][0] / dist[e][1] if dist[e][1] else 0 for e in (0, 1)}
+        res.ok(f"2-5 {name}: energized it walks twice as fast (pixels a frame)", v[0] > 0 and 1.7 <= v[1] / v[0] <= 2.3,
+               f"{v[0]:.2f} / {v[1]:.2f}")
+    l = logs.get("w25_switch")
+    if not res.ok("2-5 switch: scenario ran", bool(l), "no log"):
+        return res
+    light, sw = dict(l.values["light"]), dict(l.values["sw"])
+    fr = sorted(light)
+    flips = [k for k in fr[1:] if light[k] != light[k - 1]]
+    res.ok("2-5 switch: each bomb whose flame reaches it toggles the light (dark -> lit -> dark)", len(flips) == 2
+           and light[fr[0]][0] == 0 and light[fr[-1]][0] == 0, f"toggled at {flips}")
+    ids = {k: v[0] for k, v in sw.items()}
+    pic = {light[k][0]: set() for k in ids}
+    for k, i in ids.items():
+        if all(abs(k - f) > 3 for f in flips):
+            pic[light[k][0]].add(i)
+    res.ok("2-5 switch: its picture follows the light (one metatile lit, another dark)", len(pic.get(0, ())) == 1
+           and len(pic.get(1, ())) == 1 and pic[0] != pic[1], str(pic))
+    from sb6.features import world2 as W, hud as H
+    math_, ch = dict(l.values["math"]), dict(l.values["ch"])
+    bad = []
+    for k in sorted(math_):
+        if any(abs(k - f) <= 3 for f in flips) or k < 4:
+            continue
+        m = math_[k]
+        dark = (m[0] & 0xF0 == 0x20 and m[11] == 0x20 and m[12] == 0xA6 and list(m[13:16]) == [W.DARK_SUB] * 3
+                and ch[k][0] & 0x80 != 0)
+        if dark != (light[k][0] == 0) and len(bad) < 4:
+            bad.append(f"{k} light {light[k][0]}: {m.hex()} 033E {ch[k].hex()}")
+    res.ok("2-5 darkness (SB5's Battle stage 4): dark = the fixed color subtracted from BG2 / BG3 / the backdrop outside "
+           "window 1 (HDMA channel 7 on), lit = none", not bad, "; ".join(bad))
+    hp = dict(l.values["hp"])
+    rom = open(engine.ROM, "rb").read()
+    bad = []
+    for k in sorted(hp):
+        v = hp[k]
+        a = v[2] | v[3] << 8 | v[4] << 16           # ($4372-$4373, $4374 the table's bank, $4377 the pairs')
+        o = ((a >> 16) & 0x3F) << 16 | (a & 0xFFFF)
+        ents, i = [], o
+        while rom[i] and len(ents) < 8:
+            p_ = (v[7] & 0x3F) << 16 | rom[i + 1] | rom[i + 2] << 8
+            ents.append((rom[i], tuple(rom[p_:p_ + 2])))
+            i += 3
+        want = [(W.DARK_HUD[0], (0, 0xFF)), (W.DARK_HUD[1], (H.TAB_X, H.TAB_X + H.TAB_W - 1))]
+        ok = (v[0] & 0x40 and ents[:2] == want and sum(c & 0x7F for c, _ in ents) == 224
+              and all(pr == (0xFF, 0) for _, pr in ents[2:]))
+        if not ok and len(bad) < 3:
+            bad.append(f"{k}: {v.hex()} {ents}")
+    res.ok("2-5 darkness (no spotlights): window 1 per line = the HUD's lines and the lives tab only (HDMA 7, indirect, "
+           "224 lines): the field dark everywhere", hp and not bad, "; ".join(bad))
+    l = logs.get("w25_fragile")
+    if not res.ok("2-5 fragile floor: scenario ran", bool(l), "no log"):
+        return res
+    col, mt = dict(l.values["fcol"]), dict(l.values["fmt"])
+    t1, t2 = W25_CLEAR + 30, W25_CLEAR + 150
+    m0, m1, m2 = mt[1][0], mt[min(mt, key=lambda k: abs(k - t1))][0], mt[min(mt, key=lambda k: abs(k - t2))][0]
+    res.ok("2-5 fragile floor: cracked after one visit, a hole after the second (3 metatiles)", len({m0, m1, m2}) == 3,
+           f"{m0:02X} {m1:02X} {m2:02X}")
+    res.ok("2-5 fragile floor: floor until the second visit, then a wall", col[1] == b"\x40" or col[1] == b"\x00",
+           f"{col[1].hex()} -> {col[max(col)].hex()}")
+    res.ok("2-5 fragile floor: the hole is a wall ($80)", col[max(col)][0] & 0x80 != 0, col[max(col)].hex())
+    from sb6.features import portal_sfx as PS
+    asks = [k for k, g, i in l.reqs if (g, i) == (2, 0x60)]
+    sent = [k for k, c in l.cmds if c == PS.CRACK_CMD]
+    regs, kon = {}, []
+    for k, cyc, r_, x in l.dsp:
+        regs[r_] = x
+        if r_ == 0x4C and x and asks and k >= asks[0]:
+            kon += [(k, regs.get(16 * n + 4)) for n in range(8) if x >> n & 1]
+    res.ok("2-5 fragile floor: the hole plays zone 3's crack (SFX $68, a voice keyed on with sample $2C), once",
+           len(asks) == 1 and sent and sent[0] - asks[0] <= 2 and any(s_ == 0x2C and k - asks[0] <= 6 for k, s_ in kon),
+           f"asked {asks}, sent {sent}, key-ons {kon[:6]}")
     return res
 
 

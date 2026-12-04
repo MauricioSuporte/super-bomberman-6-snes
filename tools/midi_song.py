@@ -54,6 +54,10 @@ MAPS = {
     # 2-4 (w24m): the owner's stage-4.mid is SB2's own song of its stage $40 (4-1), as w22m's (sb2_w24_song.txt: a DSP
     # log of SB2 4-1, tools/mesen/sb2_song.lua)
     "w24m": dict(midi="SB2 midi/stage-4.mid", ref="sb2_w24_song.txt", auto=True, exact=True, drums=8, gain=1.3),
+    # 2-5 (w25m): the owner's stage-5.mid is SB2's own song of its stage $50 (5-1), as w22m's (sb2_w25_song.txt: a DSP
+    # log of SB2 5-1 cut at the song's first note, tools/sb1_song.py --row-range 185 210 --loop 10835: the log shows too
+    # little of the repeat for the search; 328 beats, the MIDI's Start / End)
+    "w25m": dict(midi="SB2 midi/stage-5.mid", ref="sb2_w25_song.txt", auto=True, exact=True, drums=8, gain=1.3),
 }
 DRUM_NOTES = 6          # a track with at most this many different notes is fitted note by note (drums)
 OFFSETS = range(-48, 49)

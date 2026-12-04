@@ -17,6 +17,7 @@ objects at or above those ids.
 """
 import os
 import struct
+import zlib
 
 import numpy as np
 from PIL import Image
@@ -62,6 +63,10 @@ def _horn_side(h):
 # page 0 kind's (asm/bombers.asm enemy_map tells them apart by the object's animation, !ENANIM2)
 W24_ARC, W24_PAL = 0x39, 0x10      # 2-4's sheet: set 8 archive (a new entry) and palette (type $10's old one)
 SET8_ARCS = 0x38                 # SB5's set 8 archive table: ids 1-$38 (set 6's table follows it)
+SET8_PALS = 0x37                 # SB5's set 8 palette table: ids 1-$37 ($81:8862)
+# 2-5's sheets (Pikarin, Kuragarin): set 8 archives and palettes of their own (both tables grow: _grow_set8)
+W25A_ARC, W25B_ARC, W25A_PAL, W25B_PAL = 0x3A, 0x3B, 0x38, 0x39
+NEW_PALS = (W25A_PAL, W25B_PAL)
 EXTRA_TYPES = {}                 # type ($40 on) -> 16-byte record (relocate_types)
 W24_ASM = os.path.join(ROOT, "asm", "w24.asm")
 W24_REGION = "music_fe"
@@ -132,9 +137,22 @@ KINDS = {
                                                    [(17, 6), (18, 6)]]),
     "blocker": dict(type=0x42, sheet="sb6_w24", routine="sb6_blocker", cell=(32, 32, 8, 16), fit=True, page=5, hits=1,
                     use=(W24_ARC, W24_PAL), pal="w24", anims=[[(26, 10), (27, 10), (28, 10)]] + [[(23, 10), (24, 10), (25, 10)]] * 3),
+    # 2-5: SB6 Unity's Pikarin and Kuragarin (LightSensitiveEnemyMovementController), sheets sb6_w25a / sb6_w25b with the
+    # same cells (walk 0.25 s: down 0-2, left 3-5, up 6-8, right 9-11; energized ("Charge", 0.1 s): down 12-13, left 14-15,
+    # up 16-17, right 18-19: Pikarin's 2, 2 of the Kuragarin's 3), one OBJ palette each; types $43 / $44 (asm/w24.asm
+    # sb6_pika, sb6_kura: animations 0-3 walk, 4-7 energized). 2 hits each, as Unity's life 2; mappings in page 6 (40 of
+    # its 42 ids; the others are full)
+    "pikarin": dict(type=0x43, sheet="sb6_w25a", routine="sb6_pika", cell=(32, 32, 8, 16), fit=True, page=6, hits=2,
+                    use=(W25A_ARC, W25A_PAL),
+                    anims=[[(c, 15), (c + 1, 15), (c, 15), (c + 2, 15)] for c in (9, 0, 3, 6)]
+                    + [[(c, 6), (c + 1, 6)] for c in (18, 12, 14, 16)]),
+    "kuragarin": dict(type=0x44, sheet="sb6_w25b", routine="sb6_kura", cell=(32, 32, 8, 16), fit=True, page=6, hits=2,
+                      use=(W25B_ARC, W25B_PAL),
+                      anims=[[(c, 15), (c + 1, 15), (c, 15), (c + 2, 15)] for c in (9, 0, 3, 6)]
+                      + [[(c, 6), (c + 1, 6)] for c in (18, 12, 14, 16)]),
 }
 ORDER = sorted(KINDS, key=lambda n: KINDS[n].get("page", 0))   # page 0 kinds first (stable)
-PAGES = 6                        # (page 4: the mounts, features/poyo.py; their animations before page 5's)
+PAGES = 7                        # (page 4: the mounts, features/poyo.py; their animations before page 5's)
 MOUNT_PAGE = 4
 # 1-7's boss = SB1 2-8's clown mask (tools/sb1_clown_frames.py): CLOWN_PICS pictures of CLOWN_W x CLOWN_H (row 0;
 # row 1 = the same in SB1's red flash palette), its center (SB1 obj x, y - 32) at CLOWN_CENTER; drawn on BG2
@@ -706,7 +724,8 @@ def code(rb, bg, po, mount_anims=0):
         "ORG": f"${reg.cursor:06X}", "ARED": f"${anims['redmech']:02X}", "AMUN": f"${anims['munchie']:02X}",
         "ABLK": f"${anims['blocker']:02X}", "STAGE": f"${world2.GATE4_STAGE:02X}", "WAIT": str(world2.HIDDEN_WAIT),
         "SHIELD": str(world2.HIDDEN_SHIELD), "FAR": str(world2.HIDDEN_FAR), "ROBO": f"${ROBODASH:02X}",
-        "AFIRST": f"${KINDS['redmech']['type']:02X}"})
+        "AFIRST": f"${KINDS['redmech']['type']:02X}", "APIKA": f"${anims['pikarin']:02X}", "AKURA": f"${anims['kuragarin']:02X}",
+        "LIGHT": f"${world2.LIGHT:06X}"})
     start, end = reg.cursor, wsyms["end"]
     out = bytearray(rb.d)
     for o, d in runs:
@@ -732,8 +751,31 @@ def _grow_set8(rb):
     if at != 0xE3BF80 or W24_ARC != SET8_ARCS + 1:
         raise BuildError("SB1 enemies: set 8's archive table is not SB5's")
     tab = bytes(rb.d[off(at):off(at) + 8 * SET8_ARCS])
-    a = rb.alloc("e3_tables", tab + tab[8 * (0x11 - 1):8 * 0x11], "set 8 archive table + 2-4's enemies (id $39)")
-    rb.patch(0xC01C96 + 2 * 8, b"\x80\xbf", rb.le16(a & 0xFFFF), "set 8 archive table: one more entry")
+    a = rb.alloc("e3_tables", tab + tab[8 * (0x11 - 1):8 * 0x11] * 3, "set 8 archive table + 2-4's / 2-5's enemies (ids $39-$3B)")
+    rb.patch(0xC01C96 + 2 * 8, b"\x80\xbf", rb.le16(a & 0xFFFF), "set 8 archive table: 3 more entries")
+
+
+NEW_PAL_DATA = {}                # set 8 palette id (NEW_PALS) -> its entry (apply; grow_pals writes them)
+PAL_REGIONS = ["free_81_stage2", "free_81_stage45", "free_81", "free_81_tankpal", "bank81"]
+
+
+def grow_pals(rb):
+    """Set 8's palette table (bank $81) copied with NEW_PALS after it, and their colors (after sb1_stages: bank $81's
+    regions it frees have room; bank81 itself is the world map's). SB5's table is freed."""
+    pt = 0x810000 + _w(rb, 0xC00379 + 2 * 8)
+    if pt != 0x818862 or sorted(NEW_PAL_DATA) != list(range(SET8_PALS + 1, SET8_PALS + 1 + len(NEW_PALS))):
+        raise BuildError("SB1 enemies: set 8's palette table is not SB5's")
+    tab = bytes(rb.d[off(pt):off(pt) + 2 * SET8_PALS])
+    # (the table in stage 2's old palette, the colors in the smallest rooms: bank81 and free_81 keep room for the
+    # world map's 396-byte table and 2-4's palettes)
+    a = rb.alloc(PAL_REGIONS, tab + bytes(2 * len(NEW_PAL_DATA)),
+                 f"set 8 palette table + 2-5's enemies (ids ${SET8_PALS + 1:02X}-${SET8_PALS + len(NEW_PAL_DATA):02X})")
+    for k, i in enumerate(sorted(NEW_PAL_DATA)):
+        e = rb.alloc(PAL_REGIONS[1:], NEW_PAL_DATA[i], f"2-5's enemies: OBJ palette (set 8 palette ${i:02X})")
+        rb.d[off(a) + 2 * SET8_PALS + 2 * k:off(a) + 2 * SET8_PALS + 2 * k + 2] = rb.le16(e & 0xFFFF)
+    rb.patch(0xC00379 + 2 * 8, b"\x62\x88", rb.le16(a & 0xFFFF), "set 8 palette table: 2 more entries")
+    # SB5's table: read only through that pointer (its entries as this build left them: the copy has them)
+    rb.free_old("free_81_set8pal", pt, len(tab), zlib.crc32(tab), "freed SB5 set 8 palette table (copied with 2-5's)")
 
 
 def relocate_types(rb):
@@ -801,18 +843,20 @@ def apply(rb, po, mounts):
             pal_id = groups.setdefault(k["pal"], pal_id)
         # archive (set 8): same VRAM / flags, new size and source
         e = arc_tab + 8 * (arc_id - 1)
-        a = rb.alloc([n for n, *_ in OLD_DATA if n.startswith("free_cb")] + ["bulk"], lz.compress(built["arc"]),
+        a = rb.alloc([n for n, *_ in OLD_DATA if n.startswith("free_cb")] + ["stream_ee", "bulk"], lz.compress(built["arc"]),
                      f"SB1 enemy {name}: OBJ tiles (set 8 archive {arc_id}, LZ)")
         rb.patch(e + 2, bytes(rb.d[off(e + 2):off(e + 7)]), struct.pack("<H", len(built["arc"])) + a.to_bytes(3, "little"),
                  f"SB1 enemy {name}: set 8 archive {arc_id}")
         # palette (set 8, bank $81): [dest, 16, colors]
         pt = pal_tab + 2 * (pal_id - 1)
-        stock = 0x810000 + _w(rb, pt)
+        stock = 0x810000 + _w(rb, pal_tab + 2 * (0x0F - 1) if pal_id in NEW_PALS else pt)   # (new: palette $0F's dest)
         cols = [_w(rb, stock + 4)] + built["colors"] + [0] * (15 - len(built["colors"]))
         data = struct.pack("<HH", _w(rb, stock), 16) + b"".join(struct.pack("<H", c) for c in cols)
         if _w(rb, stock + 2) != 16:
             raise BuildError(f"SB1 enemy {name}: set 8 palette {pal_id} is not a 16-color entry")
-        if own_pal and pal_id == W24_PAL:              # (its old data is freed by world2: new data)
+        if pal_id in NEW_PALS:                        # (the table grows later: grow_pals)
+            NEW_PAL_DATA[pal_id] = data
+        elif own_pal and pal_id == W24_PAL:              # (its old data is freed by world2: new data)
             a = rb.alloc(["free_81_tankpal", "bank81"], data, f"SB1 enemy {name}: OBJ palette (set 8 palette {pal_id})")
             rb.patch(pt, bytes(rb.d[off(pt):off(pt) + 2]), rb.le16(a & 0xFFFF), f"SB1 enemy {name}: set 8 palette {pal_id}")
         elif own_pal:
@@ -834,6 +878,8 @@ def apply(rb, po, mounts):
         add_mounts()
     rec = RECORDS + 16 * (ROBODASH - 1) + 9               # 2-4's RoboDash: hidden in a block first (asm/w24.asm)
     rb.patch(rec, b"\x5a\x4b\xc3", rb.le24(syms["w24_robo"]), "2-4: RoboDash (type $0F) hidden in a soft block first")
+    print(f"SB1 enemies: animations ${ANIM_FIRST:02X}-${ANIM_FIRST + len(all_scripts) - 1:02X} (of ${MAP_FIRST - 1:02X}), "
+          f"mappings per page {[len(m) for m in pages]} (of {0x100 - MAP_FIRST})")
     if max(MAP_FIRST + len(m) for m in pages) > 0x100 or ANIM_FIRST + len(all_scripts) > MAP_FIRST:
         raise BuildError("SB1 enemies: too many mappings / animations")
     mt = _table(rb, pages[0], f"SB1 enemies: T 7 mappings from ${MAP_FIRST:02X}")

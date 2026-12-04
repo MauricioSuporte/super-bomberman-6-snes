@@ -27,8 +27,12 @@
 * SB6 Unity's 2-4 gate, 3 x 2 cells with the shutter at (7, 1) as the other World 2 gates (GATE4, assets/world2/door24.png, 8 pictures, BG palette 7), _stage24.
 * SB5's RoboDash and SB6 Unity's RedMechaBomb / MunchieJump / Blocker (sb1_enemies.KINDS, asm/w24.asm), hidden in soft
   blocks: they come out as soon as theirs has burnt (HIDDEN_WAIT), blinking and harmless for HIDDEN_SHIELD frames.
-2-5 to 2-7 are SB5 zone 2 stages until the owner picks theirs. Music: 2-1 to 2-4 = features/sb1_music.py "w21m" - "w24m",
-the others SB5's.
+2-5 = SB5's 2-10 ($25) redrawn as SB2 5-4 with SB6 Unity's 2-5 tiles (features/sb1_stages.py "sb6_2-5": map $19, own
+theme THEME5 through asm/world2.asm w2_theme), Unity's 2-5Gate at 2-4's place (GATE5), a light switch (SWITCH5:
+asm/world2.asm w25_light), SB5 3-11's fragile floor in Unity's tiles (FRAGILE5, FF FB list 5 instead of the springs),
+SB6 Unity's Pikarin and Kuragarin (ENEMIES, sb1_enemies.KINDS "pikarin" / "kuragarin", asm/w24.asm: twice as fast in the
+dark / lit). 2-6 and 2-7 are SB5 zone 2 stages until the owner picks theirs. Music: 2-1 to 2-5 =
+features/sb1_music.py "w21m" - "w25m", the others SB5's.
 """
 import os
 import struct
@@ -48,6 +52,7 @@ CHAIN = [                          # (stage id, number, next stage): SB5's 2-1 2
     (0x1E, 7, NEXT_WORLD),        # (the other furnace stages, $20-$22, have no safe start for P3 / P4)
 ]
 STATUE, ROBOT, BOMB, TOY, TOY2 = 0x09, 0x0A, 0x0B, 0x0D, 0x0E
+PIKA, KURA = 0x43, 0x44          # 2-5's Unity enemies (sb1_enemies.KINDS)
 FLAME, EMBER, GURORIN = 0x0C, 0x10, 0x38
 PTANK, PMOLE = 0x3B, 0x37
 ROBODASH_T = 0x0F
@@ -58,7 +63,8 @@ ENEMIES = {
     0x23: [(7, 3, FLAME), (5, 8, FLAME), (9, 4, EMBER), (9, 8, EMBER), (7, 9, GURORIN)],
     0x1E: [(7, 2, STATUE), (5, 8, STATUE), (7, 8, ROBOT), (9, 8, STATUE), (9, 6, ROBOT)],
     0x24: [(9, 7, PTANK), (3, 7, PMOLE), (5, 5, PTANK), (11, 7, PMOLE)],
-    0x25: [(3, 7, TOY), (5, 9, TOY2), (7, 7, TOY2), (9, 9, TOY2), (11, 7, TOY)],
+    # 2-5: SB6 Unity's Pikarin (type $43) and Kuragarin ($44): sb1_enemies.KINDS "pikarin", "kuragarin", asm/w24.asm
+    0x25: [(3, 7, PIKA), (11, 7, PIKA), (5, 9, KURA), (9, 9, KURA)],
     # 2-4: Unity's two of each, made in the corridor and hidden there until asm/w24.asm puts them in soft blocks
     0x27: [(7, 6, ROBODASH_T), (7, 6, ROBODASH_T), (7, 6, 0x40), (7, 7, 0x41), (7, 7, 0x42)],
 }
@@ -104,6 +110,41 @@ GATE4_STEP = 4
 GATE4_PNG = "door24.png"           # assets/world2: 48 x 256, the 8 pictures of the 3 x 2 cells
 THEME4, ARC4, MAP4_PTR, MAP4, THEME4_IDS = 11, 10, 0xD0A2E8, 0xD0ABCE, 38
 GATE4_IDS = []                     # (filled by _stage24: the 8 pictures' metatile at GATE4, the shutter's cell)
+# 2-5 ($25, SB5's 2-10, a toy stage): SB2 5-4 in SB6 Unity's 2-5 tiles, built by features/sb1_stages.py "sb6_2-5" (theme
+# THEME5 past SB5's: w2_theme gives its tables, THEME5_TABLES = (metatiles, collisions) set by build.py). SB5's springs (FF F3
+# list 6, a row of them, then FF E3) are gone: its script ends there now
+STAGE5 = 0x25
+THEME5 = 0x2C
+THEME5_TABLES = []
+STAGE5_INFO = {}                   # (build.py: sb1_stages' result for "sb6_2-5": its variants' metatile ids)
+# SB6 Unity's 2-5 mechanics (tools/unity_stage25.py draws them; sb1_stages gives each changed cell a metatile):
+# * the light switch (Unity's SwapGroundTileBlackoutHandler: 2-5 tiles_1 while the stage is dark, tiles_0 lit): a flame
+#   on it toggles the light (asm/world2.asm w25_light); the stage starts dark, as Unity's (tiles_1 on its ground); the
+#   dark is SB5's Battle stage 4 without its spotlights (DARK_SUB below)
+# * fragile floor (Unity's FragileFloor: 2-5 tiles_31 cracked, tiles_30 the hole, an indestructible): SB5's own (3-11's
+#   FF FB n: SB5 cracks a cell the 1st time a bomber walks onto it, makes it a wall the 2nd) with list FRAGILE_LIST
+#   (pointer table relocated) and theme $2C's ids (asm/world2.asm w25_crack)
+# * the gate: SB6 Unity's 2-5Gate (stairs, Assets/Sprites/Tiles/2-5/2-5Gate.png, 48 x 32) over the wall cells (6, 0)-(8, 1)
+#   as 2-4's (its opening (7, 1)); Unity's EndStageGateAnimated: the stairs sink (pictures 1-4) then are gone
+SWITCH5 = (7, 6)
+FRAGILE5 = [(3, 10), (5, 10), (9, 10), (11, 10), (7, 4), (5, 6), (9, 6), (7, 8)]
+GATE5 = (7, 1)
+GATE5_PICS, GATE5_STEP = 5, 6      # pictures after the closed one (the last = open), frames each (Unity: 0.5 s in all)
+FRAGILE_PTRS, FRAGILE_LIST = 0xC23BE4, 5     # SB5's FF FB list pointers (lists 0-4: zone 3's), 2-5's = list 5
+LIGHT = 0x7FEAA4                   # 1 lit, 0 dark (read by asm/w24.asm's 2-5 enemies)
+# 2-5's darkness = SB5's Battle stage 4 ("Two Spotlights", asm/world2.asm w25_light) without its spotlights (the owner's
+# call): the fixed color DARK_SUB (each channel, SB5's FF 27 1C 1C 1C) subtracted from BG2 / BG3 / the backdrop outside
+# window 1, which covers only the HUD's lines (DARK_HUD: lines, then the lives tab's lines; HDMA channel 7, a fixed table).
+DARK_SUB = 0x1C
+DARK_HUD = (24, 8)                 # (as 1-7's darkness, asm/sb1_enemies.asm !CHUDL / !CTABL)
+
+
+def _dark_defs():
+    from . import hud
+    return {"DKC": f"${DARK_SUB:02X}", "HUDL": str(DARK_HUD[0]), "TABL": str(DARK_HUD[1]), "TOP": str(sum(DARK_HUD)),
+            "TABX0": str(hud.TAB_X), "TABX1": str(hud.TAB_X + hud.TAB_W - 1)}
+GATE5_IDS = []                     # (filled by _stage25: pictures 1 .. GATE5_PICS, the six cells' metatiles each)
+SPRINGS5 = (0xC62DD1, "FF F3 06 FF E3", f"FF FB {FRAGILE_LIST:02X} 00 00")   # (a type 06 root: its fragile floor, as 3-11's)
 # hidden enemies: (type, how many) -> random soft blocks 6 or more walking cells from every corner (asm/w24.asm)
 ROBODASH = 0x0F
 HIDDEN_WAIT, HIDDEN_SHIELD = 1, 120    # frames: block gone -> enemy out (at once: the owner's call, Unity waits 0.5 s);
@@ -141,7 +182,7 @@ ENEMY_ARC, ENEMY_PAL, STATUE_PAL = 0x0D, 0x0B, 0x09
 RECORDS = 0xC3005C
 BOMB_REC = bytes.fromhex("0402380705010600005a4bc386070103")    # SB5's type 02
 ORANGE_REC = bytes.fromhex("0d0b38080b000800005a4bc318080202")  # SB5's type $0B
-TOY_STAGES, TOY_KICK_PAL = (0x24, 0x25, 0x26), 0x2B
+TOY_STAGES, TOY_KICK_PAL = (0x24, 0x26), 0x2B   # (2-5, $25, has its own: sb1_stages.KICK)
 OLD_DATA = [  # (region, start, size, crc32, purpose); an LZ's first byte stays (the decompressor of the data before
               # it reads it). Named only by their tables (and the freed stock OBJ sheet table)
     ("free_cb_bombenemy", 0xCB300E, 1106, 0x533C096F, "freed SB5 bomb enemy tiles (set 8 archive $0D)"),
@@ -164,6 +205,9 @@ OLD_DATA = [  # (region, start, size, crc32, purpose); an LZ's first byte stays 
     ("free_d0_theme10", 0xD00A56, 144, 0xB61D0C7F, "freed SB5 theme $0A metatiles"),
     ("free_cc_type3b", 0xCC16C2, 342, 0x78CFC6F4, "freed SB5 type $3B tiles (set 8 archive $30; placed by no stage)"),
     ("free_d0_coll10", 0xD08196, 18, 0xB94F4AE9, "freed SB5 theme $0A collision"),
+    ("free_d0_map19", 0xD0AB2D, 39, 0x015C02A1, "freed SB5 stage map $19 (2-5's, now sb1_stages' picture)"),
+    ("free_c2_springs6", 0xC23B9A, 14, 0xBFDA2D88, "freed SB5 FF F3 list 6 (2-5's springs, named only by its script)"),
+    ("free_c2_fragptrs", FRAGILE_PTRS, 15, 0x9122017D, "freed SB5 FF FB list pointers (read only at $C1:5388-$5396: asm/world2.asm w25_lists)"),
     ("free_cd_stage10", 0xCD6698, 2141, 0x4710A119, "freed SB5 2-12 stage tiles (set 4 archive $0A)"),
     ("free_d0_map1c", 0xD0ABCF, 57, 0x159430E7, "freed SB5 stage map $1C"),
     ("free_d0_theme11", 0xD00AE6, 304, 0xA26D588E, "freed SB5 theme $0B metatiles"),
@@ -487,6 +531,33 @@ def _stage24(rb):
     rb.patch(MAP4_PTR, rb.le24(MAP4), rb.le24(a), "2-4: map $1C")
 
 
+def _stage25(rb):
+    """2-5: its gate pictures' metatiles (GATE5_IDS), the switch's and the fragile floor's (sb1_stages' variants), SB5's
+    fragile floor (FF FB) pointed at a list table with 2-5's list and its metatiles through w25_crack."""
+    info = STAGE5_INFO
+    if "variants" not in info:
+        raise BuildError("world2: 2-5's stage pictures are not set (build.py, from sb1_stages)")
+    v, grid = info["variants"], info["grid"]
+    gate = [(c & 15, c >> 4) for c in gate_cells()]
+    ids = []
+    for k in range(1, GATE5_PICS + 1):
+        got = v[f"sb6_2-5_gate{k}"]
+        if set(got) - set(gate):
+            raise BuildError(f"world2: 2-5's gate picture {k} changes cells out of the gate's: {sorted(set(got) - set(gate))}")
+        ids += [got.get(xy, int(grid[xy[1], xy[0]])) for xy in gate]
+    GATE5_IDS[:] = ids
+    lit, crack, hole = v["sb6_2-5_lit"], v["sb6_2-5_crack"], v["sb6_2-5_hole"]
+    if set(lit) != {SWITCH5} or set(crack) != set(FRAGILE5) or set(hole) != set(FRAGILE5):
+        raise BuildError("world2: 2-5's switch / fragile floor pictures are not at SWITCH5 / FRAGILE5")
+    if len(set(crack.values())) != 1 or len(set(hole.values())) != 1:
+        raise BuildError("world2: 2-5's fragile floor cells must look alike (one cracked id, one hole id: SB5's FF FB)")
+    if len(FRAGILE5) > 16:
+        raise BuildError("world2: SB5's FF FB holds 16 cells")
+    ptrs = bytes(rb.d[off(FRAGILE_PTRS):off(FRAGILE_PTRS) + 15])
+    return dict(sw_lit=lit[SWITCH5], sw_dark=int(grid[SWITCH5[1], SWITCH5[0]]), crack=next(iter(crack.values())),
+                hole=next(iter(hole.values())), ptrs=ptrs)
+
+
 def gate4_cells():
     return [16 * y + x for y in (GATE4[1] - 1, GATE4[1]) for x in (GATE4[0] - 1, GATE4[0], GATE4[0] + 1)]
 
@@ -642,20 +713,33 @@ def apply(rb):
     _stage22(rb)
     _stage23(rb)
     _stage24(rb)
+    s5 = _stage25(rb)
     _free(rb, ("free_cc_type37", "free_cc_type3b"))   # (the Gurorin replaced set 8 archive $32, the Poyos
     #   archive $30: sb1_enemies.apply)
+    if len(THEME5_TABLES) != 2:
+        raise BuildError("world2: 2-5's theme tables are not set (build.py, from sb1_stages)")
+    at, old, new = SPRINGS5
+    rb.patch(at, bytes.fromhex(old), bytes.fromhex(new), "2-5: no springs (SB5's FF F3 6 / FF E3 left out)")
+    _free(rb, ("free_d0_map19", "free_c2_springs6", "free_c2_fragptrs"))
     reg = rb.regions["c5"]
     runs, syms = asar.assemble_into(rb.d, ASM, {
+        "THEMEX": f"${THEME5:02X}", "THEMEMT": f"${THEME5_TABLES[0] & 0xFFFF:04X}", "THEMECT": f"${THEME5_TABLES[1] & 0xFFFF:04X}",
         "C5": f"${reg.cursor:06X}", "STAGE": f"${MAGNET_STAGE:02X}", "SMDIR": f"${SMDIR:06X}", "COUNT": str(len(MAGNETS)),
         "FIRST": str(MAGNET_ID), "CELLS": ",".join(f"${16 * y + x:02X}" for x, y, _ in MAGNETS),
         "WAYS": ",".join(str(w) for _, _, w in MAGNETS),
         "GATETIME": f"${GATE_TIME:06X}", "GATEWAIT": str(GATE_WAIT), "GATEMID": str(GATE_MID),
-        "GATECELL": f"${16 * GATE[1] + GATE[0]:02X}", "GATECELLS": ",".join(f"${c:02X}" for c in gate_cells()),
-        "GATEIDS": ",".join(str(i) for i in GATE_IDS + HATCH_IDS + GATE3_IDS), "STAGE3": f"${GATE3_STAGE:02X}", "STAGE2": f"${HATCH_STAGE:02X}",
+        "GATECELL": f"${16 * GATE[1] + GATE[0]:02X}", "GATECELLS": ",".join(f"${c:02X}" for c in gate_cells() * (len(GATE_IDS + HATCH_IDS + GATE3_IDS + GATE5_IDS) // 6)),
+        "GATEIDS": ",".join(str(i) for i in GATE_IDS + HATCH_IDS + GATE3_IDS + GATE5_IDS), "STAGE3": f"${GATE3_STAGE:02X}", "STAGE2": f"${HATCH_STAGE:02X}",
         "STAGE4": f"${GATE4_STAGE:02X}", "GATECELL4": f"${16 * GATE4[1] + GATE4[0]:02X}", "GATE4STEP": str(GATE4_STEP),
         "GATE4IDS": ",".join(str(i) for i in GATE4_IDS),
         "HREQ": f"${HATCH_REQ:06X}", "HMADE": f"${HATCH_MADE:06X}", "GATESTEP": str(HATCH_STEP), "HWAIT": str(HATCH_WAIT), "HSTEP": str(HATCH_STEP),
-        "HLOAD": str(HATCH_LOAD), "HPASS": str(HATCH_PASS)})
+        "HLOAD": str(HATCH_LOAD), "HPASS": str(HATCH_PASS),
+        "STAGE5": f"${STAGE5:02X}", "GATE5OFF": str(len(GATE_IDS + HATCH_IDS + GATE3_IDS)), "GATE5STEP": str(GATE5_STEP),
+        "GATE5PICS": str(GATE5_PICS), "LIGHT": f"${LIGHT:06X}", **_dark_defs(),
+        "SWCELL": f"${16 * SWITCH5[1] + SWITCH5[0]:02X}", "SWLIT": f"${s5['sw_lit']:02X}", "SWDARK": f"${s5['sw_dark']:02X}",
+        "CRACKID": f"${s5['crack']:02X}", "HOLEID": f"${s5['hole']:02X}",
+        "FRAGPTRS": ",".join(f"${b:02X}" for b in s5["ptrs"]),
+        "FRAGCELLS": ",".join(f"${16 * y + x:02X}" for x, y in FRAGILE5)})
     start, end = reg.cursor, syms["end"]
     out = bytearray(rb.d)
     for o, d in runs:
@@ -668,7 +752,14 @@ def apply(rb):
     rb.patch(0xC30FB8, bytes.fromhex("A9 FB 3D A2 15 9D A2 15"), b"\xEA" * 8,"bomb enemy: still immune while it comes back")
     rb.patch(0xC30FE0, bytes.fromhex("A9 02 9D DD 1E"), b"\x22" + rb.le24(syms["w2_back"]) + b"\xEA",
              "bomb enemy: back, vulnerable again (asm/world2.asm w2_back)")
+    rb.patch(0xC03638, bytes.fromhex("AD 7D 1B 20 5E 36 85 99 AD 7D 1B 29 FF 00 3A 0A AA BF 00 80 D0 85 9C"),
+             b"\x22" + rb.le24(syms["w2_theme"]) + b"\xEA" * 19,"field set-up: theme tables (asm/world2.asm w2_theme: 2-5's theme)")
     SYMS["start"], SYMS["gate"], SYMS["hatch"] = syms["w2_magnets_start"], syms["w2_gate_start"], syms["w2_hatch_start"]
+    SYMS["light"] = syms["w25_light_start"]
+    for at in (0xC15389, 0xC15390, 0xC15397):     # (LDA $C23BE4,X: the list's 3 bytes)
+        rb.patch(at, rb.le24(FRAGILE_PTRS), rb.le24(syms["w25_lists"]), "FF FB (fragile floor): list pointers with 2-5's (asm/world2.asm w25_lists)")
+    rb.patch(0xC15409, bytes.fromhex("BF 16 3C C2"), bytes([0x22]) + rb.le24(syms["w25_crack"]),
+             "FF FB (fragile floor): the cracked / hole metatiles of 2-5's theme (asm/world2.asm w25_crack)")
     return dict(err=err, fires=fires)
 
 

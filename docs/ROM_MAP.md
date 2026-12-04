@@ -1581,6 +1581,62 @@ script accumulator (`61` = add).
   song's row is its 8th note, a 2/3 row was found otherwise and only 943 of the MIDI's notes matched, 2288 now), as 2-2's.
   Open issue (QA `portal`, 2026-12-03): 2-4's unlocking sound (Exit Open, voice clip 5) starts ~32 frames after its request
   (2-1 / 2-3: 3); its ring (516 blocks, the song leaves 2 KB) is refilled on idle time, which the enemies and 4 seats leave little of.
+* 2-5 = SB5's 2-10 (`$25`: load script `$C6:2DC9`, type 02 `$C6:2DDB` `2a 09 27 09 0a 19 0a` -> `2a f4 27 f4 0a 19 2c`):
+  SB2 5-4's open 13 x 11 drawn with SB6 Unity's `Sprites/Tiles/2-5` (`tools/unity_stage25.py` -> `assets/stages/sb6_2-5_*.png`,
+  `sb1_stages.STAGES["sb6_2-5"]`). Its own theme `$2C` (SB5 has `$01-$2B`): the theme's only reader `$C0:3638` (A/X 16-bit:
+  `$99` = metatile table, `$9C` = collision table of `$1B7D`) is a `JSL w2_theme` (asm/world2.asm), which gives theme `$2C`
+  the tables `sb1_stages` built (`world2.THEME5_TABLES`, set by build.py) and the others SB5's `$D0` words. Set 4 archive /
+  palette `$F4` (`arc_entry` / `pal_lookup`, W1ARC / W1PAL: `ext_late` entries appended after the kicked blocks'), kicked soft
+  block `$F3` (`$80:C21C + 3 * ($25 - $0D)` = anim `$0C`, `$F3`, `$F3`). SB5's springs (`FF F3 06` / `FF E3` at
+  `$C6:2DD1`, list 6 at `$C2:3B9A`) are left out (that type 06 root now runs `FF FB 05 00 00`: the fragile floor); map `$19` (only `$25`'s) is a new
+  LZ, SB5's freed. Top two rows = Unity's wall around its exit (y 16 / 15), the exit = 2-4's place: 3 x 2 cells (6, 0)-(8, 1),
+  2-5Gate's stairs over them; (6..8, 1) are walls (`coll` `$80`) until it opens, door (7, 1). `sb1_stages` "variants"
+  (`sb6_2-5_<v>_field.png`: only some cells differ) give each changed cell a metatile of the same theme: the switch lit, the
+  fragile floor cracked / a hole, gate pictures 1-5. Not brought from Unity's Stage_2-5 (a tall 12 x 25 stage): its land
+  mines and invisible mines.
+* 2-5's gate (`asm/world2.asm` `w2_gate` `.five`, world1's gate checks with `!GATESTAGE5`): as 2-4's sounds (load, Exit Open,
+  Gate Opening; `voice_sfx.GATE_STAGES`, `game_sfx.asm` `GATE_STAGE5`), then from the Gate Opening sound the six cells'
+  pictures 1-5 every `GATE5_STEP` frames (Unity's openAnimSeconds 0.5), the door cell floor at the last. `gate_cells` holds
+  the six cells once per picture of `gate_ids` (`gate_draw` reads both with the same index).
+* 2-5's light (`world2.SWITCH5` = (7, 6), Unity's SwapGroundTileBlackoutHandler): op `FF 1A F6 10` (world1 `STAGE_OPS`,
+  type 04 root) -> `w25_light_start`: `!LIGHT` ($7F:EAA4) = 0 (dark, as Unity's start), task `w25_light`: a flame coming onto
+  the switch cell (`$1052 & 7` from 0) toggles the light and the switch's metatile (`$7E:2400` / `2500` + `$C0:420A`).
+  Dark = SB5's Battle stage 4 ("Two Spotlights", load script type 06 at `$C6:10D7`: `FF 27 1C 1C 1C` = `$0315-$0317`,
+  `FF 22 00 00 30 00 00` = `$0306-$0308` / `$030D` / `$030E`, `FF 26 C3 1F 00` = `$0314` / `$0313` / `$0310`; task `$C1:694E`
+  / `$C1:6980`: two spotlights, one a frame (x `$0C5F` / `$0CAF`, y `$0C87` / `$0CD7`, speeds `$0CFF` / `$0D27` / `$0D4F` /
+  `$0D77`), each moving its speed every other frame inside x `$24-$E0`, y `$38-$C0`, a new speed of 1-2 at random
+  (`JSL $C01DEB`) at an edge; `$C1:29ED` draws its circle into SB5's window HDMA tables, `$0F94` = table pair): here
+  `w25_dark` keeps `$0308` / `$0313-$0317`, sets color window = window 1, `$0313` = `$20`, `$0314` = `$A6` (subtract the
+  fixed color `DARK_SUB` from BG2, BG3, the backdrop: the flames, on BG1, and every sprite stay lit) and HDMA channel 7
+  (`$033E` / `$0AEA` bit 7) indirect on WH0/WH1 from the fixed table `w25_win` (ROM, its pairs in the same bank: the HUD's
+  lines whole, the lives tab's columns, then no window down to line 224). SB5's spotlights were tried and taken out (the
+  owner's call). `w25_lit` puts the registers back; the next stage's set-up (`$C0:322E`) clears `$033E` and the color
+  math anyway. The pause menu finds channel 7 busy: no darkened panel while dark (as 1-7's).
+* SB5's fragile floor, op `FF FB n` (handler `$C1:5356`, per frame `$C1:53B9`; 3-11 uses `FF FB 00 00`): the list pointer
+  of n at `$C2:3BE4 + 3n` (read only by the three `LDA $C23BE4,X` at `$C1:5388` / `538F` / `5396`; lists 0-4 at `$C2:3BF3..`,
+  cells, 0-terminated, 16 at most) is copied to `$7E:6197`; per cell `$7E:6157` = visits (bit 7 = none), `$6177` = a bomber on
+  it (latch). A bomber coming onto it (`$1152` bit `$08`, the cell without `$80` / `$30`): visit 1 = cracked metatile, 2 = a
+  hole (`$1052` = `$80`, sound group 2 `$60` = Hudson SFX `$68`: zone 3's set has the crack there (sample `$2C`, its
+  sequence at `$D8:E4A5`), zone 2's another sound: 2-5 gets zone 3's through `portal_sfx.crack_entries`), 3 = `$FF`; the metatile comes from `$C2:3C16[visits]` (`LDA $C23C16,X` at
+  `$C1:5409`, now `JSL w25_crack`: theme `$2C` has its own ids). The pointers moved to `w25_lists` (SB5's 5 + list 5 =
+  `world2.FRAGILE5`), SB5's 15 bytes freed. Collision `$40` in a theme's table: `$7E:2700` gets `$40` (no random soft block
+  there, as 3-11's igloo), `$1052` stays 0 (2-5's switch and fragile cells). `FF D6 x y` (handler `$C5:01F4`) only sets
+  `$7E:2700` bit `$10` (no soft block either).
+* 2-5's enemies: SB6 Unity's Pikarin (`pikarin`, type `$43`) and Kuragarin (`kuragarin`, `$44`), 2 each, sheets
+  `assets/enemies/sb6_w25a.png` / `sb6_w25b.png` (`tools/unity_enemy_sheet.py` reads the frames' rects from the PNGs' .meta),
+  set 8 archives `$3A` / `$3B` (the grown table: `$39-$3B` after SB5's `$38`), palettes `$38` / `$39` (`sb1_enemies.grow_pals`
+  copies the set 8 palette table, `$81:8862`, 55 ids, into bank `$81` room `sb1_stages` freed, with 2 more ids; SB5's is
+  freed), mapping page 6 (a 7th mapping table: `asm/bombers.asm` `enemy_map` `.seven`, animations from `!ENANIM7`; pages 0-5 are
+  full). `asm/w24.asm` `sb6_pika` / `sb6_kura` (one body, Unity's LightSensitiveEnemyMovementController): cell to cell as
+  `w24_ways`, never going after a player (Unity's vision left out: the owner's call). Energized (`!WSPD` = 1,
+  Unity's "Charge" pictures = animations 4-7) = the Kuragarin while lit, the Pikarin while dark (`!LIGHT`): 4 quarter pixels a
+  frame instead of 2 (the owner asked for twice, Unity's multiplier is 3). 2 hits each. Not brought: Curansee and Electro (its
+  electric ability): no third OBJ palette slot for a stage's enemies (4 seats + Louies).
+* 2-5's music (`w25m`): the owner's stage-5.mid (`assets/SB2 midi/stage-5.mid`: SB2's song of its stage `$50`, 5-1; markers
+  Start 0 / End 39360 = 328 beats, 148 bpm); notes from a DSP log of SB2 5-1 (`sb2_w25_song.txt`, cut at the song's first
+  note after the 14.7 s intro; `sb1_song.py --row-range 185 210 --loop 10835`: the log repeats too little for the loop search),
+  3890 of the MIDI's 4680 notes matched. 6909 notes in 130 s: subroutines of 4 rows (`BAR_ROWS`) so that the song leaves
+  ARAM for the stage voices (ring of 216 blocks at `$D568`, with part B; "start" 12 semitones lower: `START_STEPS`, 47 -> 57 fps).
 
 ## SB1 2-8's clown (Super Bomberman (USA), HiROM, file offset = address & `$3FFFFF`)
 

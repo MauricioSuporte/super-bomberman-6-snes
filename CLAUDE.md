@@ -67,8 +67,15 @@ Super Bomberman 6: SNES ROM hack of *Super Bomberman 5 (USA)*. See README.md
   double-buffered page, `bomber_stream` / `stream_nmi` in asm/bombers.asm).
 * World 2: `features/world2.py` (`CHAIN`, `ENEMIES`, 2-1's magnets, bomb enemy and exit gate = no portal; 2-2 = SB5's furnace `$23`: vents, the Gurorin, its hatch; 2-3 = SB5's toys `$24`: inner springs, its gate, PoyoTank / PoyoMole and their mounts = `features/poyo.py` + `asm/poyo.asm`, Louie characters 8 / 7, sounds `features/poyo_sfx.py` (ARAM kept on every stage); 2-4 = SB5's 2-12 `$27`: Unity's 3 x 2 gate (BG palette 7) with its shutter at (7, 1)
   as the others, 2 RoboDash + one each of Unity's RedMech / Munchie / Blocker (types `$40-$42`, records relocated by `sb1_enemies.relocate_types`)
-  hidden in soft blocks, `asm/w24.asm`; docs/ROM_MAP.md "World 2"); 2-5 to 2-7
-  are provisional SB5 stages the owner replaces one by one. Its stages go through every stage suite, coop4 and flames.
+  hidden in soft blocks, `asm/w24.asm`; 2-5 = SB5's 2-10 `$25` redrawn as SB2 5-4 with Unity's 2-5 tiles (`sb1_stages`
+  "sb6_2-5", own theme `$2C` through `w2_theme`), 2-4's gate place with Unity's 2-5Gate stairs (`w2_gate` `.five`), Unity's
+  Pikarin / Kuragarin (types `$43` / `$44`, set 8 palettes `$38` / `$39`: `sb1_enemies.grow_pals`; mapping page 6; they never go after a
+  player, twice as fast while the light favours them), a light switch (`world2.SWITCH5`, `w25_light`: a flame toggles
+  `!LIGHT`; dark = SB5's Battle stage 4 without its spotlights (the owner's call): color math outside window 1 = the HUD's lines,
+  HDMA 7 indirect, fixed table `w25_win`),
+  SB5 3-11's fragile floor (`FF FB 5`, `world2.FRAGILE5`, own metatiles through `w25_crack`, zone 3's crack SFX:
+  `portal_sfx.CRACK_*`), music `w25m` from the owner's stage-5.mid; docs/ROM_MAP.md "World 2");
+  2-6 and 2-7 are provisional SB5 stages the owner replaces one by one. Its stages go through every stage suite, coop4 and flames.
 * Title OPTIONS: `features/options.py` turns it into a title submenu (DISCORD ->
   QR code from `assets/options/discord_qr.png`, BG3 set 5 arrangements 6-7);
   new options go there (menu `$1036` 3, QR/modal 4). SB5's Options, Sound

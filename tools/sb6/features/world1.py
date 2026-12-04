@@ -252,7 +252,8 @@ BG1_MAP = 0x3000                   # arena field: BG1 map at VRAM word $3000
 STAGE_OPS = {0x6B: [(4, "stands blink"), (7, "rival walks in"), (6, "crowd animated")],
              0x67: [(7, "rival walks in"), (6, "crowd animated")], 0x69: [(7, "rival walks in"), (6, "crowd animated")], 0x68: [(5, "electric fence")], 0x10: [(6, "bumpers animated")],
              0x17: [(6, "hard block lights blink")],
-             world2.MAGNET_STAGE: [(8, "magnets")], world2.GATE4_STAGE: [(9, "enemies hidden in soft blocks")]}
+             world2.MAGNET_STAGE: [(8, "magnets")], world2.GATE4_STAGE: [(9, "enemies hidden in soft blocks")],
+             world2.STAGE5: [(10, "light switch")]}
 BOSSES = [                         # (boss stage, its first portal root, next stage)
     (0x67, 0xC71BE3, 0x69),        # 1-6, first duel (white)
     (0x69, 0xC71F6D, 0x6B),        # 1-6, second duel (black)
@@ -378,7 +379,8 @@ def code(rb, arena, anim_start=0, clown=None, portal_defs=None):
             "BOILERKIND": f"${world2.boiler_kind(rb) & 0xFFFF:04X}",
             "HREQ": f"${world2.HATCH_REQ:06X}", "HMADE": f"${world2.HATCH_MADE:06X}", "GATEROW": f"${world2.GATE[1]:02X}",
             "GATESTAGE4": f"${world2.GATE4_STAGE:02X}", "GATEROW4": f"${world2.GATE4[1]:02X}",
-            "HIDESTART": f"${sb1_enemies.SYMS['hide_start']:06X}",
+            "HIDESTART": f"${sb1_enemies.SYMS['hide_start']:06X}", "LIGHTSTART": f"${world2.SYMS['light']:06X}",
+            "GATESTAGE5": f"${world2.STAGE5:02X}",
             "CLOWNHIT": f"${clown['hit']:06X}", "CLOWNHOLD": f"${clown['hold']:06X}", "CLOWN_TYPE": f"${sb1_enemies.KINDS['clownbody']['type']:02X}"}
     defs.update(portal_defs or {"PORTALKIND": "0"})
     pool = ITEM_POOL

@@ -3,7 +3,7 @@
 
     python tools/unity_enemy_sheet.py [UNITY_ASSETS]
 
-Each cell is 32 x 32 (KINDS cell (32, 32, 8, 16)): the Unity frame bottom-aligned, its left edge at x 8. A "m" cell is
+Each cell is 32 x 32 (KINDS cell (32, 32, 8, 16)): the Unity frame bottom-aligned, centered on x 16. A "m" cell is
 the frame mirrored. SHEETS lists, per sheet, the cells: (Unity png, rect x y w h as in its .meta, mirrored).
 """
 import os
@@ -33,6 +33,23 @@ def blk(i, m=False):
     return (BLK, (16 * i, 0, 16, 17), m)
 
 
+PIK = "Sprites/Enemies/Pikarin.png"            # 24 x 24 frames Pikarin_0..21 (rects read from its .meta)
+KUR = "Sprites/Enemies/Kuragarin.png"          # 16 x 24 frames Kuragarin_0..17
+
+
+def meta(png, i, m=False, unity=UNITY):
+    """(png, rect of frame <name>_i as its .meta gives it, mirrored)"""
+    import re
+    t = open(os.path.join(unity, png + ".meta"), encoding="utf-8").read().replace(chr(13), "")
+    base = os.path.splitext(os.path.basename(png))[0]
+    for b in t.split(chr(10) + "    - serializedVersion:"):
+        n = re.search(r"name: (.+)", b)
+        r = re.search(r"x: (\S+)\s*\n\s*y: (\S+)\s*\n\s*width: (\S+)\s*\n\s*height: (\S+)", b)
+        if n and r and n.group(1).strip() == f"{base}_{i}":
+            return (png, tuple(int(float(v)) for v in r.groups()), m)
+    raise SystemExit(f"{png}: no frame {i}")
+
+
 # 2-4 (features/world2.py): RedMechaBomb, MunchieJump, Blocker on one sheet of 64 tiles (sb1_enemies.KINDS "redmech",
 # "munchie", "blocker"; cell numbers there)
 SHEETS = {
@@ -40,6 +57,15 @@ SHEETS = {
                 red(7), red(8), red(9), red(4), red(5), red(6),                                   # 8-13 land 7 8 9, bomb 4 5 6
                 mun(0), mun(4), mun(8), mun(10), mun(12), mun(14), mun(17), mun(14, True), mun(17, True),  # 14-22
                 blk(0), blk(1), blk(2), blk(0, True), blk(1, True), blk(2, True)],                  # 23-28 left, right
+    # 2-5: Pikarin and Kuragarin (Unity's LightSensitiveEnemyMovementController: walk, and "Charge" = energized), one sheet
+    # each (one OBJ palette each), the same cells: walk down 0-2, left 3-5, up 6-8, right 9-11 (left mirrored, as Unity's
+    # Rigth = Left flipped); energized down 12-13, left 14-15, up 16-17, right 18-19.
+    # Pikarin: walk down 7 8 9, left 0 1 2, up 10 11 12; energized down 16 17, left 18 19, up 14 15
+    "sb6_w25a": [meta(PIK, i) for i in (7, 8, 9, 0, 1, 2, 10, 11, 12)] + [meta(PIK, i, True) for i in (0, 1, 2)]
+                + [meta(PIK, i) for i in (16, 17, 18, 19, 14, 15)] + [meta(PIK, i, True) for i in (18, 19)],
+    "sb6_w25b": [meta(KUR, i) for i in range(9)] + [meta(KUR, i, True) for i in (3, 4, 5)]           # 0-8, 9-11 right
+                + [meta(KUR, i) for i in (9, 10, 12, 13, 15, 16)] + [meta(KUR, i, True) for i in (12, 13)],  # charged 12-17, 18-19 right
+    # (charged: 2 of Unity's 3 pictures a way, so that the sheet fits in 64 tiles)
 }
 
 
@@ -51,7 +77,7 @@ def build(name, unity=UNITY):
         f = im.crop((x, im.height - y - h, x + w, im.height - y))
         if m:
             f = f.transpose(Image.FLIP_LEFT_RIGHT)
-        out.alpha_composite(f, (32 * k + 8, 32 - h))
+        out.alpha_composite(f, (32 * k + 16 - w // 2, 32 - h))
     path = os.path.join(ROOT, "assets", "enemies", name + ".png")
     out.save(path)
     print(f"{path}: {len(cells)} cells")

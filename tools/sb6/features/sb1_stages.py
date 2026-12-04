@@ -28,7 +28,7 @@ from .. import lz
 from ..rombuild import BuildError
 from ..romlib import off
 from ..snesgfx import encode_4bpp
-from . import explosions
+from . import explosions, world2
 from .world_map import _fit, _dist
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
@@ -63,7 +63,22 @@ STAGES = {
                              (0xC72178, "2A 1B 27 1F 0B 27 0C 92", "2A F0 27 F0 0B 28 0C 8E")]),
     "sb1_4-8": dict(anim="sb1_4-8_shock", anim_hold=2, stage=0x68, theme=4, map=0x8F, arc=4, pal=4, src_arc=0x1F, src_pal=0x1B, new_theme=True,
                     script=(0xC71D8F, "2A 1B 27 1F 0B 27 0C 8F", "2A 04 27 04 0B 04 0C 8F")),
+    # 2-5 (stage $25, SB5's 2-10: map $19 its own): SB2 5-4's 13 x 11 drawn with SB6 Unity's 2-5 tiles (tools/unity_stage25.py).
+    # Its theme / archive / palette ids are past SB5's: theme EXT_THEME (tables named by asm/world2.asm w2_theme), archive and
+    # palette id $F4 after the kicked blocks' (ext_late: entries appended to the World 1 ids, arc_entry / pal_lookup); its
+    # base tiles / palette layout = 1-4's (archive / palette 2: the stage's BG palettes 2-6)
+    # Its exit (world2.GATE5: the gate's flanks and opening are walls), light switch and fragile floor (collision $40: SB5's
+    # scatter puts no soft block there, as on 3-11's igloo) and their other pictures (variants: name, collision or None =
+    # the cell's own; world2 reads their metatile ids)
+    "sb6_2-5": dict(stage=0x25, theme=0x2C, map=0x19, arc=0xF4, pal=0xF4, src_arc=2, src_pal=2, ext_late=True, wrap=True,
+                    script=(0xC62DDB, "2A 09 27 09 0A 19 0A", "2A F4 27 F4 0A 19 2C"),
+                    coll={**{(world2.GATE5[0] + d, world2.GATE5[1]): 0x80 for d in (-1, 0, 1)},
+                          **{c: 0x40 for c in [world2.SWITCH5] + world2.FRAGILE5}},
+                    variants=[("sb6_2-5_lit", None), ("sb6_2-5_crack", None), ("sb6_2-5_hole", 0x80)]
+                    + [(f"sb6_2-5_gate{k}", None) for k in range(1, world2.GATE5_PICS + 1)]),
 }
+EXT_THEME = 0x2C               # SB5's themes are 1-$2B (word table $D0:0000): an id past them is world2.asm's w2_theme
+EXT_LATE = []                  # ext_late stages' [id, archive entry, palette data] (apply: after the kicked blocks)
 SPARE_THEMES = (4,)            # theme 4 (SB5 stages $13 / $14, not played): its tables can hold a bigger theme
 SOFT_ID = 2
 PALS = (4, 5, 6)                # SB1 colors
@@ -251,13 +266,15 @@ def build(rb, name, spec):
                 second[ids[key]] = list(cell1)
         return ids[key]
 
-    floors, fcells = {}, {}
+    floors, fcells, colls = {}, {}, {}
     for r in range(13):
         for c in range(16):
             cell = _pic(field, r, c, wrap)
             inner = 1 <= c <= 13 and top <= r <= bottom
             hard = inner and c % 2 == 0 and r % 2 == 0
             col = 0x00 if inner and not hard else 0x80
+            col = spec.get("coll", {}).get((c, r), col)
+            colls[(c, r)] = col
             if col == 0:
                 for v in cell.reshape(-1).tolist():
                     floors[v] = floors.get(v, 0) + 1
@@ -278,6 +295,17 @@ def build(rb, name, spec):
                 other = _pic(gate, r, c, wrap)
                 if (other != cell).any():
                     gates.append((c, r, int(grid[r, c]), meta(other, col)))
+    variants = {}                   # name -> {(column, row): metatile id of its picture there}
+    for vname, vcol in spec.get("variants", []):
+        vpic, got = _field(vname), {}
+        for r in range(13):
+            for c in range(16):
+                other = _pic(vpic, r, c, wrap)
+                if (other != _pic(field, r, c, wrap)).any():
+                    got[(c, r)] = meta(other, colls[(c, r)] if vcol is None else vcol)
+        if not got:
+            raise BuildError(f"{name}: {vname} is the field itself")
+        variants[vname] = got
     cells.append((SOFT_ID, soft, 0x30))
     if "soft_anim" in spec:
         if groups:
@@ -391,6 +419,8 @@ def build(rb, name, spec):
     if spec.get("ext"):             # an id past SB5's tables: its own entry (asm/world1.asm `arc_entry`)
         ext["arc"] = rb.alloc("e3_tables", ent + b"".join(k["arc"] for k in kicks),
                               f"{name}: set 4 archive {gfx:02X} entry (World 1 ids, then {len(kicks)} kicked blocks')")
+    elif spec.get("ext_late"):      # (appended to the World 1 ids' entries by apply)
+        ext["arc_entry"] = ent
     else:
         rb.patch(entry, bytes(rb.d[off(entry):off(entry + 8)]), ent, f"{name}: set 4 archive {gfx} -> SB1 tiles")
     # ---- palette (bank $81) ----
@@ -449,6 +479,10 @@ def build(rb, name, spec):
                               f"{name}: set 4 palette {pal_id:02X} (pointer words + colors; then the kicked blocks')")
         if ext["pal"] != start:
             raise BuildError(f"{name}: palette moved")
+    elif spec.get("ext_late"):
+        if dest != 0x20:
+            raise BuildError(f"{name}: palette {src_pal:02X} is not BG palettes 2-6")
+        ext["pal_data"] = data
     else:
         pa = rb.alloc(regs81, data, f"{name}: BG palettes (set 4 palette {pal_id:02X})")
         rb.patch(pt, bytes(rb.d[off(pt):off(pt) + 2]), struct.pack("<H", pa & 0xFFFF), f"{name}: set 4 palette {pal_id}")
@@ -458,8 +492,9 @@ def build(rb, name, spec):
         c1, c2 = _w(rb, 0xD08000 + 2 * (t - 1)), _w(rb, 0xD08000 + 2 * t)
         return a1, (a2 - a1) // 8, c1, c2 - c1
 
-    a1, cap, c1, ccap = theme_slot(th)
-    own = spec.get("new_theme")
+    late_theme = th >= EXT_THEME    # no word in SB5's table: world2.asm w2_theme names the tables
+    a1, cap, c1, ccap = theme_slot(th) if not late_theme else (None, 0, None, 0)
+    own = spec.get("new_theme") or late_theme
     if not own and count > min(cap, ccap):
         s = SPARE_THEMES[0]
         sa, scap, sc, sccap = theme_slot(s)
@@ -477,6 +512,9 @@ def build(rb, name, spec):
         ca = rb.alloc(room, bytes(cb), f"{name}: theme {th} collisions")
         for base_t, val in ((0xD00000, ma), (0xD08000, ca)):
             at = base_t + 2 * (th - 1)
+            if late_theme:
+                ext["theme"] = (ma, ca)
+                break
             rb.patch(at, bytes(rb.d[off(at):off(at) + 2]), struct.pack("<H", val & 0xFFFF), f"{name}: theme {th} tables")
         a1, cap, c1, ccap = None, count, None, count
     elif count > min(cap, ccap):
@@ -508,7 +546,8 @@ def build(rb, name, spec):
     rb.patch(lst, bytes(rb.d[off(lst):off(lst) + 3]), m.to_bytes(3, "little"), f"{name}: map {mp} -> SB1 layout")
     words = {i: [struct.unpack("<H", table[8 * i + 2 * q:8 * i + 2 * q + 2])[0] for q in range(4)]
              for i, _, _ in cells}
-    return dict(metatiles=count, tiles=used, palettes=len(pals), approx=approx, bytes=len(packed), ext=ext, anim=shock,
+    return dict(metatiles=count, tiles=used, palettes=len(pals), approx=approx, bytes=len(packed), ext=ext, anim=shock, variants=variants,
+                grid=grid,
                 blink=[(c, r, words[a], words[b]) for c, r, a, b in blink],
                 gate=[(c, r, words[a], words[b]) for c, r, a, b in gates])
 
@@ -542,7 +581,10 @@ D0_ROOM = ["free_d0_themes45", "free_d0_coll45", "free_d0_maps2", "free_d0_maps1
 # dest 0, 16 colors); a stage drawn here with SB1's soft block gets its own pair of World 1 ids (arc_entry /
 # pal_lookup, after the arena's $F0): stage -> id. SB5's ids stay (stages $0F / $15 / $16 still name them).
 KICK_TABLE = 0x80C21C
-KICK = {"sb1_4-4": 0xF1, "sb1_6-4": 0xF2}
+KICK = {"sb1_4-4": 0xF1, "sb1_6-4": 0xF2, "sb6_2-5": 0xF3}
+# stages whose SB5 kicked block is not one picture (2-5 = SB5's toy stage: 32 colors, several pictures): the animation and
+# the archive whose entry is the model (1-4's: one 16 x 16 picture)
+KICK_MODEL = {"sb6_2-5": (0x0C, 0x26)}
 
 
 def kick_blocks(rb):
@@ -563,13 +605,14 @@ def kick_blocks(rb):
         a = rb.alloc(regs, packed, f"{name}: the kicked soft block (set 4 archive {kid:02X}, LZ)")
         at = KICK_TABLE + 3 * (stage - 0x0D)
         old = bytes(rb.d[off(at):off(at) + 3])
+        anim, model = KICK_MODEL.get(name, (old[0], old[2]))
         arc_tab = 0xE30000 + _w(rb, 0xC01C96 + 2 * 4)
-        ent = bytearray(rb.d[off(arc_tab + 8 * (old[2] - 1)):off(arc_tab + 8 * (old[2] - 1)) + 8])
+        ent = bytearray(rb.d[off(arc_tab + 8 * (model - 1)):off(arc_tab + 8 * (model - 1)) + 8])
         if ent[2:4] != b"\x80\x00" or ent[7] != 5:
             raise BuildError(f"{name}: SB5's kicked block archive {old[2]:02X} is not one 16 x 16 OBJ picture")
         ent[4:7] = a.to_bytes(3, "little")
         pal = struct.pack("<HH", 0, 16) + struct.pack("<16H", 0, *(cols + [0] * (15 - len(cols))))
-        rb.patch(at + 1, old[1:], bytes([kid, kid]), f"{name}: kicked soft block -> set 4 palette / archive {kid:02X}")
+        rb.patch(at, old, bytes([anim, kid, kid]), f"{name}: kicked soft block -> set 4 palette / archive {kid:02X}")
         out.append(dict(id=kid, stage=stage, arc=bytes(ent), pal=pal))
     ext = [n for n, s in STAGES.items() if s.get("ext")]
     if [k["id"] for k in out] != list(range(0xF1, 0xF1 + len(out))) or len(ext) != 1:
@@ -584,6 +627,14 @@ def apply(rb):
     for name, start, size, crc, purpose in OLD_DATA:
         rb.free_old(name, start, size, crc, purpose)
     out["kicks"] = kick_blocks(rb)
+    ext = [n for n, s in STAGES.items() if s.get("ext")][0]
+    for name, spec in STAGES.items():       # ext_late stages' entries after the kicked blocks' ($F4: 2-5)
+        if spec.get("ext_late"):
+            kicks = STAGES[ext]["kicks"]
+            if spec["arc"] != spec["pal"] or spec["arc"] != kicks[-1]["id"] + 1:
+                raise BuildError(f"{name}: its archive / palette id must follow the kicked blocks' (${kicks[-1]['id'] + 1:02X})")
+            kicks.append(dict(id=spec["arc"], stage=spec["stage"], arc=out[name]["ext"]["arc_entry"],
+                              pal=out[name]["ext"]["pal_data"]))
     out.update({name: build(rb, name, spec) for name, spec in STAGES.items() if spec.get("new_theme")})
     out["anim"] = _anim_code(rb, [(spec, a) for name, spec in STAGES.items() for a in out[name]["anim"]])
     return out

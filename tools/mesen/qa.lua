@@ -270,6 +270,7 @@ end
 --   door seat                  the seat stands on World 1's exit door
 --   burn_clown n               n frames of flames around 1-7's clown
 --   read7e name addr n         V line, n bytes of $7E:addr (WRAM above $1FFF)
+--   readio name addr n         V line, n bytes of $00:addr (DMA registers)
 --   shot name                  screenshot QA_OUT_<scenario>_<name>.png
 --   dump name                  VRAM / CGRAM / OAM / WRAM $0000-$1FFF to QA_OUT_<scenario>_<name>.dump (tools/qa/dump.py)
 --   show_item cell item        a visible item on the cell (SB5's $C5:4557)
@@ -378,6 +379,7 @@ function OPS.lit(st)          -- lit name: V line, 1 byte = screen brightness (0
   local c = emu.getState()
   W(string.format("V %d %s %02X", k, st[3], c["ppu.forcedBlank"] and 0 or (c["ppu.screenBrightness"] or 0)))
 end
+function OPS.readio(st) W(string.format("V %d %s %s", k, st[3], hexs(st[4], st[5], emu.memType.snesMemory))) end   -- readio name addr n: bank $00 (DMA / PPU shadows)
 function OPS.read7e(st) W(string.format("V %d %s %s", k, st[3], hexs(0x7E0000 + st[4], st[5], emu.memType.snesMemory))) end
 function OPS.readoam(st) W(string.format("V %d %s %s", k, st[3], hexs(0, 544, emu.memType.snesSpriteRam))) end
 function OPS.spcpc(st)        -- spcpc name: V line, the SPC700 PC (2 bytes, big endian) and its ports 0-3 as the CPU sees them
@@ -917,8 +919,11 @@ emu.addEventCallback(function()
       local hit = burn_actor and x == burn_actor or (not burn_actor and x >= 5 and not mount and r(0x16C2 + x) ~= 0)
       if hit and r(0x17FA + x) ~= 0xFF then
         local c = r(0x16AA + x)
-        if not burnt[c] then burnt[c] = r(0x1052 + c) end
-        wr(0x1052 + c, 0x05)
+        -- (a cell already burning is left to its own flame: saved and written back, its flame bits would outlive it)
+        if burnt[c] or r(0x1052 + c) & 0x07 == 0 then
+          if not burnt[c] then burnt[c] = r(0x1052 + c) end
+          wr(0x1052 + c, 0x05)
+        end
       end
     end
     if burning == 0 then for c, v in pairs(burnt) do wr(0x1052 + c, v) end burnt = {} end

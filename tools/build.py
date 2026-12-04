@@ -161,6 +161,7 @@ def main():
     clown = en_info.pop("_clown")                # 1-7's clown boss: its BG2 colors go into the arena's palette
     sb1_stages.STAGES["sb1_4-8"]["extra_pals"] = dict(zip(sb1_enemies.CLOWN_PALS, clown["pals"]))
     stages = sb1_stages.apply(rb)                # World 1's SB1 / SB6 stage pictures (1-6's palette id: pal_lookup)
+    sb1_enemies.grow_pals(rb)                    # set 8's palette table with 2-5's enemies (in the bank $81 room sb1_stages frees)
     en_defs["W1PAL"] = f"${stages['sb1_5-1']['ext']['pal']:06X}"
     anim_start = stages.pop("anim")              # 1-7's electric fence (asm/stage_anim.asm, started by world1's op)
     kicks = stages.pop("kicks")
@@ -192,6 +193,8 @@ def main():
     print(f"explosions: SB6 flame tiles ({fx['lz']} bytes LZ), fire colors (set 6 palette 2); "
           f"items: {it['tiles'] // 128} SB6 icons ({it['lz']} bytes LZ) in "
           f"{it['colors']} colors + the blinking border, mean error {it['error']:.1f} (Lab; build/items_preview.png)")
+    world2.THEME5_TABLES[:] = stages["sb6_2-5"]["ext"]["theme"]   # 2-5's theme past SB5's (asm/world2.asm w2_theme)
+    world2.STAGE5_INFO.update(stages["sb6_2-5"])                   # its gate / switch / fragile floor metatiles
     w2 = world2.apply(rb)
     print(f"world 2: 2-1's magnets at {world2.MAGNETS}, SB5's bomb enemy in the statues' palette (mean error "
           f"{w2['err']:.1f}, 5-bit squared); 2-2's fires: {w2['fires'][1]} colors merged to 15 (mean error {w2['fires'][0]:.1f})")

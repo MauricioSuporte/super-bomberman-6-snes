@@ -138,7 +138,7 @@ def _jobs():
     out["wmap"] = [(S.stage_fx(st), S.wmap_scenarios(st), S.wmap_eval(st), f"s{st:02X}_4p_wmap")
                    for st in S.PAUSE_STAGES]
     out["wmap"].append((S.stage_fx(0x0D), S.wmap_music_scenarios(), S.wmap_music_eval, "s0D_wmap_music"))
-    out["portal"] = [(S.portal_fx(st), S.portal_scenarios(st), {S.GATE_STAGE: S.gate_eval, S.HATCH_STAGE: S.hatch_eval, S.GATE3_STAGE: S.gate3_eval, S.GATE4_STAGE: S.gate4_eval}.get(st) or S.portal_eval(st), f"s{st:02X}_portal")
+    out["portal"] = [(S.portal_fx(st), S.portal_scenarios(st), {S.GATE_STAGE: S.gate_eval, S.HATCH_STAGE: S.hatch_eval, S.GATE3_STAGE: S.gate3_eval, S.GATE4_STAGE: S.gate4_eval, S.GATE5_STAGE: S.gate5_eval}.get(st) or S.portal_eval(st), f"s{st:02X}_portal")
                      for st in S.PORTAL_NEXT]
     out["portal"].append((S.portal_fx(0x0D), S.clock_carry_scenarios(), S.clock_carry_eval, "s0D_clock_carry"))
     out["spawn"].append((S.SHIELD_FX, S.shield_scenarios(), S.shield_eval, "s0D_shield"))
@@ -147,6 +147,7 @@ def _jobs():
                     for st in S.PORTAL_NEXT if st not in S.WORLD2]     # (World 2 keeps SB5's lists for now)
     out["w2"] = [(S.portal_fx(0x1C), S.w2_scenarios(), S.w2_eval, "s1C_w2"),
                  (S.w24_fx(), S.w24_scenarios(), S.w24_eval, "s27_w24"),
+                 (S.w25_fx(), S.w25_scenarios(), S.w25_eval, "s25_w25"),
                  (S.portal_fx(0x23), S.gur_scenarios(), S.gur_eval, "s23_w2"),
                  (S.portal_fx(0x23), S.flame_scenarios(), S.flame_eval, "s23_flame"),
                  (S.PO_FX, S.po_far_scenarios(), S.po_far_eval, "s24_poyo_far"),

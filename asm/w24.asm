@@ -25,7 +25,7 @@ endmacro
 !WTMP  = $7FF76A
 !WNEAR = $7FF76F
 !WSET  = $7FF700
-!WSPD  = $7FF770          ; state: 0 walk, 1 RedMech's ability / Blocker's pause
+!WSPD  = $7FF770          ; state: 0 walk, 1 RedMech's ability / Blocker's pause / 2-5's enemies energized
 !WSEEN = $7FF788          ; RedMech: steps of 4 frames until its ability; Blocker: the way after its pause
 !HST   = $7FEA00          ; per actor (24): 0 out, $80 hidden at its start, $81 in its block, $82 block gone, $83 shield
 !HT    = $7FEA18          ; per actor: frames ($82, $83)
@@ -854,8 +854,133 @@ hide_cell:
 +   clc
     rts
 
+; ---------------------------------------------------------------------------
+; 2-5 (features/sb1_enemies.py KINDS "pikarin", "kuragarin"; features/world2.py): SB6 Unity's Pikarin and Kuragarin
+; (LightSensitiveEnemyMovementController) as SB5 actors (simplified), one routine. Both walk from cell to cell (straight on
+; with 1-2 ways open, else a random one: w24_ways); they never go after a player (the owner's call: no Unity vision).
+; Speed (Unity's 2 cells a second): half a pixel a frame; energized (Unity's "Charge" pictures, animations 4-7): twice that.
+; The Kuragarin is energized while the stage is lit, the Pikarin while it is dark (!LIGHT: asm/world2.asm w25_light, the
+; switch). 2 hits each. !WSPD,x = 1 while energized.
+!KE    = $7FEAA8              ; scratch: energized, the kind's first animation
+!KA    = $7FEAA9
+
+sb6_pika:
+    lda.l !LIGHT
+    eor #$01                    ; energized in the dark
+    ldy #!APIKA
+    bra w25_light
+sb6_kura:
+    lda.l !LIGHT                ; energized while lit
+    ldy #!AKURA
+w25_light:
+    and #$01
+    sta.l !KE
+    tya
+    sta.l !KA
+    jsr w24_hidden
+    bcc +
+    rtl
++   jsr w24_head
+    bcc +
+    rtl
++   lda.l !KE
+    sta.l !WSPD,x
+    beq +
+    lda.l !KA
+    clc
+    adc #$04
+    sta.l !KA
++   lda $164A,x
+    beq +
+    lda.l !KA                   ; (the light changed between two cells: its pictures now)
+    jsr w24_wayanim
++   ldy #$02
+    lda.l !WSPD,x
+    beq +
+    ldy #$04
++   lda.l !KA
+    jsr w25_step
+    bcc .end
+    lda.l !KA
+    jsr w24_ways
+.end:
+    jmp w24_end
+
+; A = the kind's first walking animation, Y = speed (quarters of a pixel a frame) on the way $1632 while $164A > 0 (a bomb
+; put ahead in the first half of the way: back, as w24_step). C set: on a cell's center (the caller picks a way)
+w25_step:
+    sta.l !WTMP+1
+    lda $164A,x
+    bne +
+    %c3($C344AA)
+    sec
+    rts
++   tya
+    clc
+    adc.l !WT,x
+    sta.l !WT,x
+.px:
+    lda.l !WT,x
+    cmp #$04
+    bcc .done
+    sbc #$04
+    sta.l !WT,x
+    jsr w25_px
+    lda $164A,x
+    bne .px
+.done:
+    clc
+    rts
+
+; one pixel of w25_step (w24_step's)
+w25_px:
+    dec $164A,x
+    lda $164A,x
+    cmp #$09
+    bcc .move
+    lda $1632,x
+    sta $1FEC
+    %c3($C3456E)
+    bcs .move
+    lda $1632,x                 ; back
+    inc
+    and #$03
+    inc
+    sta $1632,x
+    lda #$10
+    sec
+    sbc $164A,x
+    dec
+    sta $164A,x
+    lda.l !WTMP+1
+    jsr w24_wayanim
+    lda $164A,x
+    beq .done
+.move:
+    lda $1632,x
+    cmp #$01
+    beq .right
+    cmp #$02
+    beq .down
+    cmp #$03
+    beq .left
+    dec $1872,x
+    rts
+.right:
+    inc $182A,x
+    rts
+.down:
+    inc $1872,x
+    rts
+.left:
+    dec $182A,x
+.done:
+    rts
+
 end:
 
+print "SYM sb6_pika ", hex(sb6_pika)
+print "SYM sb6_kura ", hex(sb6_kura)
 print "SYM sb6_redmech ", hex(sb6_redmech)
 print "SYM sb6_munchie ", hex(sb6_munchie)
 print "SYM sb6_blocker ", hex(sb6_blocker)

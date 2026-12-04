@@ -12,6 +12,8 @@ filled by sb1_music.apply); on 2-2 ($23) the same SFX is its hatch's sound (HATC
 """
 import struct
 
+from ..rombuild import BuildError
+
 from . import sb1_music
 
 CMD = 0x62
@@ -26,8 +28,16 @@ SB1_PITCH = 0x1000          # the bell's pitch in SB1's SFX
 NOTE0 = 48                  # Hudson note that plays SB1_PITCH (tuning MULT)
 SFX_PITCH24, BASE_MULT = 1011.0, 0x040C   # SFX note 24 with tuning "04 0C 00 CE" (game_sfx.hudson_pitch)
 MULT = round(BASE_MULT * SB1_PITCH / (SFX_PITCH24 * 2 ** ((NOTE0 - 24) / 12)))
-HATCH_STAGES = (0x1C, 0x23, 0x24, 0x27)       # 2-1, 2-3, 2-4 (their gates open), 2-2: one sequence and tone in the ROM for their songs
+HATCH_STAGES = (0x1C, 0x23, 0x24, 0x27, 0x25) # 2-1, 2-3, 2-4, 2-5 (their gates open), 2-2: one sequence and tone in the ROM for their songs
 STAGES = (0x0D, 0x11, 0x18, 0x10, 0x17) + HATCH_STAGES
+# 2-5's fragile floor (SB5's FF FB, features/world2.py FRAGILE5) asks for group 2 $60 = Hudson SFX $68, which is the
+# crack only in zone 3's SFX set (3-11's ice: pointer $567B there); zone 2's set, loaded with 2-5, has another sound
+# there (pointer $5648, asked for by nothing else in 2-5, nothing else points into its first bytes). With these entries
+# (sent with the stage's portal ones) 2-5's ARAM gets zone 3's: its sequence (CRACK_ROM, in the set's data in bank $D8;
+# instrument 1, sample $2C and its tuning are the same in both sets) at CRACK_AT, the pointer, zone 3's priority.
+CRACK_STAGES, CRACK_CMD, CRACK_AT, CRACK_PRIO = (0x25,), 0x68, 0x5648, 0x06
+CRACK_ROM, CRACK_LEN = 0xD8E4A5, 26
+CRACK_SEQ = bytes.fromhex("d1 01 dd 0c d2 05 d8 0f d6 3c e3 11 c1 11 62 dc 14 d6 32 e0 02 c5 d6 19 e1 d0")
 # 2-1's gate and 2-2's hatch (asm/world2.asm): SB6 Unity's Sounds/Gate Opening.wav is a sine playing chromatic notes of 16.7 ms (measured:
 # zero crossings), louder up to 0.4 s and quieter from 1.2 s on. Here: a 64-sample sine (36 bytes of BRR, looped), one
 # key-on, then a tied note every HATCH_STEP ticks (16 ms), the middle trill a loop (E0 n ... E1): MIDI note of each
@@ -138,6 +148,16 @@ def hatch_sequence(addr):
 def hatch_mult():
     """Tuning with which the key-on's note (octave 2 note 12 = 36) plays HATCH[0] (HATCH_NOTE0)."""
     return round(BASE_MULT * hatch_pitch(HATCH[0]) / (SFX_PITCH24 * 2))
+
+
+def crack_entries(rb):
+    """2-5's fragile floor: zone 3's crack as its SFX $68 (CRACK_*)."""
+    from ..romlib import off as _off
+    if bytes(rb.d[_off(CRACK_ROM):_off(CRACK_ROM) + CRACK_LEN]) != CRACK_SEQ:
+        raise BuildError("portal sound: zone 3's crack SFX is not at CRACK_ROM")
+    return [(0x4410 + 2 * (CRACK_CMD - 0x21), struct.pack("<H", CRACK_AT)),
+            (CRACK_AT, bytes([0x01]) + struct.pack("<H", CRACK_AT + 3) + CRACK_SEQ),
+            (0x4550 + (CRACK_CMD - 0x21), bytes([CRACK_PRIO]))]
 
 
 def entries(seq_addr, bell_dir, stage=0):
