@@ -46,7 +46,7 @@ STAGES = [(0x0D, "w1", 0x2300), (0x11, "w2", 0x2300), (0x18, "w3", 0x2400), (0x1
           (0x24, "w23m", 0x5800),          # 2-3: the owner's stage-3.mid, SB2's own song of its 3-1, as 2-2's
           (0x27, "w24m", 0x5800),          # 2-4: the owner's stage-4.mid, SB2's own song of its 4-1, as 2-2's
           (0x25, "w25m", 0x5800),          # 2-5: the owner's stage-5.mid, SB2's own song of its 5-1, as 2-2's
-          (0x26, "w26m", 0x5800),          # 2-6: the owner's boss.mid (SB2's "Boss"), mapped by instrument as 2-1's
+          (0x26, "w26m", 0x5800),          # 2-6: the owner's boss.mid (SB2's "Boss"), fitted to Unity's WAV (tools/music_fit.py)
           (0x6A, "w27m", 0x5800)]          # 2-7 (SB5's zone 3 boss arena $6A): the owner's boss-machine.mid, as 2-6's
 # songs made by tools/midi_song.py from a MIDI (sb1_w5m_song.txt: khinsider's level.mid) play the samples of an
 # SB1 song's sound RAM image: song name -> image name

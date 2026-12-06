@@ -80,7 +80,7 @@ Super Bomberman 6: SNES ROM hack of *Super Bomberman 5 (USA)*. See README.md
   it a magnet bomb aimed at the players (`asm/magnet.asm`), seats at 1-6's spots facing up, Unity's boss intro (no "start" voice,
   music after the jingle, everyone held 1 s more, no start shield: `w26_intro`, `ai_gate`, `qa_check.py w2` `s26_start`); its
   last hit: Unity's escape (players held, nobody hit, its magnet bomb item, the gate opens, it walks into it and is gone:
-  `w26_*`, `ESC6_*`, `s26_end`), music `w26m` (boss.mid, bass on `$05`, organ an octave lower, hits at their pitch);
+  `w26_*`, `ESC6_*`, `s26_end`), music `w26m` (boss.mid fitted to Unity's WAV by `tools/music_fit.py`: tempo, NNLS mix, samples; docs/MUSIC_FIT.md);
   2-7 = stage `$6A` (SB5's zone 3 arena, a boss record as 1-7's, op `FF 1A F6 0B`): Unity's Sun Mask on 1-7's clown engine
   (`sun_*` in `asm/sb1_enemies.asm`, `!CKIND` = 1; faces `features/sunmask.py`: 8x8 tiles, flipped ones shared; down after
   the start jingle behind an HDMA 7 window (descent and intro at half Unity's speed), no "start" voice, no start shield,
@@ -253,6 +253,9 @@ exec callback at `$C0:0AF9` (end of the pad reader).
   jump address, then raw entries `[length, ARAM, ROM long]` that `sb1m_song` sends (`sb1_music.song_list`,
   checked by `sent`; World 1: 225 -> 82 KB, no audible change). New songs go through it and reuse SB1's
   samples byte for byte so they dedupe.
+* Fitting a song to a reference WAV (Unity's): `tools/music_fit.py` (loop -> row, NNLS gains, sample search, Mesen
+  `rec` from fixture frame 300, `eval`), method in docs/MUSIC_FIT.md; in game Hudson songs run ~1 % slower than their
+  nominal row. Owner picks among A/B WAVs.
 * Streamed music shares the chunks that sound like the same place of an earlier bar
   (`title_music.reuse_chunks`, `*_REUSE_TOL` x the chunk's BRR noise, decoded from the S-DSP's real
   history; `phrase_pcm` cuts the WAV to whole phrases, so that a bar is a whole number of chunks; the playlist goes

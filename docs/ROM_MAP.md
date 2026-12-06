@@ -1680,10 +1680,10 @@ script accumulator (`61` = add).
   each load of the stage (`w2_theme`'s 2-6 path: a round again may come without a song upload); SB5's AI writes the
   rival's pad after `intro_pads`, so `world2.ai_gate` (in SB5's freed mine setup, bank `$C4`) runs seat 4's update without
   it meanwhile. No start shield (`$C4:2B16` -> `w26_shield`; SB5's rejoin shield `$C4:28CF` stays). Checked by
-  `qa_check.py w2` (`s26_start`). Music `w26m` (the owner's boss.mid, SB2's "Boss"; its bass on the saw-like `$05`
-  with the bass envelope, entry `$22`: `$09` sounded dull and boomy next to Unity's Stage_2-6.wav; its organ runs an
-  octave lower and its orchestra hits at their own pitch and louder, `_ORGAN26` / `_HIT26`: the loop's last bars' 1-8 kHz
-  were 8-10 dB under Unity's).
+  `qa_check.py w2` (`s26_start`). Music `w26m` (the owner's boss.mid, SB2's "Boss"), v5 of 2026-12-06 fitted to Unity's
+  Stage_2-6.wav (an SNES rip of SB2's song) by `tools/music_fit.py` (docs/MUSIC_FIT.md): Unity's tempo (row 101.554 ms
+  written = tempo 147, ~102.6 ms in game), NNLS L / R gains per track line, samples searched: lead `$04`, organ `$18` (an
+  octave lower), bass `$09` +3 dB; brass `$05`, hits `$06` at their own pitch. 8-18 bytes of ARAM left.
 * 2-7 (`$6A`, `world2.STAGE7`): SB5's zone 3 boss arena record (`$C7:2066`) without its rival root and portal roots
   (`world1.chain`; `world1.DROP_OPS`: type 01's `10`, type 04's `FF F1`; SB5's boss start `FF 7B 04`, two rivals, becomes 1-7's
   `FF 7B 02`), its type 02 script `2A 12 27 13 0B 09 0C 91` = SB6 Unity's Stage_2-7 room (`tools/unity_stage27.py`,

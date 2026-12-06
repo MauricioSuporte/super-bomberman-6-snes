@@ -395,26 +395,31 @@ def _boss_tracks(drums, kit, lines):
     return out
 
 
-# 2-6's bass: $09 (w21m's) sounded dull and boomy next to SB6 Unity's Stage_2-6.wav (its upper harmonics 20-40 dB
-# down, 5 dB too much under 120 Hz); Unity's bass keeps its harmonics: the saw-like $05 with the bass's held ADSR
-# (entry $22), quieter
-_BASS26 = (0x22, 48, 0)
-# its organ runs (program 16, beats 84-171: up to note 101) and orchestra hits (program 55, mostly beats 160-171, the loop's
-# end) next to Unity's Stage_2-6.wav (aligned, music-only renders): the organ an octave lower there (its 1-4 kHz 5 dB over
-# Unity's at beats 150-162), the hits at their own pitch and louder (8-10 dB under it at 1-8 kHz at beats 162-171)
-_ORGAN26, _HIT26 = (0x0E, 48, -12), (0x06, 64, 0)
+# 2-6 (v5 of 2026-12-06, the owner's pick of five A/B versions; method: tools/music_fit.py, docs/MUSIC_FIT.md). Unity's
+# Stage_2-6.wav is an SNES rip of SB2's "Boss" (16 kHz cutoff; loop 68.97 s = 168 beats): rows of 68.97 / 168 / 4 s, written
+# 1.3 % shorter (101.554 ms: tempo 147) because the driver plays ~1 % slower than its nominal tempo in game (measured: within
+# 0.2 % of Unity's). Samples searched per instrument group against Unity (NNLS over a log-band spectrogram): lead $04 (was
+# $16), organ $18 (was $0E, still an octave lower), bass $09 (+3 dB after the fit: 110-200 Hz were 4.5 dB under Unity);
+# brass $05, electric piano $21, marimba $0A, hits $06 kept. L / R gains = NNLS fit (clamped to x0.4..x2.5, loudness kept):
+# hats louder, lead and organ quieter than before. Spectral distance to Unity 7.2 -> 4.8 dB, envelope correlation 0.07 -> 0.72.
+# (Before: bass on the saw $05, entry $22: $09 had sounded dull next to Unity; in the v5 fit $09 wins with the louder mix.)
+_BOSS_INST = {0x02: (0xFF, 0xE0), 0x0B: (0xFF, 0xE0), 0x16: (0xFF, 0xF2), 0x05: (0xFF, 0xEC), 0x0E: (0xFF, 0xE0),
+              0x21: (0xFF, 0xF2, 0x0E), 0x0A: (0xFF, 0xF6), 0x06: (0xFF, 0xF2)}
+_BASS26, _LEAD26, _ORGAN26, _HIT26 = (0x09, 191.2, 0), (0x04, 48, 0), (0x18, 48, -12), (0x06, 64, 0)
 TABLE["w26m"] = dict(
-    midi="SB2 midi/boss.mid", row=413793 / 4000, level=0x148, beats=(0, 4, 172),
-    inst={0x22: (0xFF, 0xE0, 0x05), 0x02: (0xFF, 0xE0), 0x0B: (0xFF, 0xE0), 0x16: (0xFF, 0xF2), 0x05: (0xFF, 0xEC),
-          0x0E: (0xFF, 0xE0), 0x21: (0xFF, 0xF2, 0x0E), 0x0A: (0xFF, 0xF6), 0x06: (0xFF, 0xF2)}, release=0xBA,
-    tracks=_boss_tracks(8, [(38, 0x02, 1.018, .119), (35, 0x0B, .36, .103), (46, 0x02, 2.42, .070), (44, 0x02, 2.6, .050),
-                            (42, 0x02, 2.42, .060), (28, 0x0B, .5, .080)],
-                        [(1, (37, 38), _BASS26, .070, .066), (2, 69, _LEAD, .060, .070),
-                         (3, 57, _BRASS, .060, .045), (5, (57, 69), _BRASS, .045, .065), (4, 57, _BRASS, .050, .040),
-                         (6, (69, 55), _LEAD, .045, .050), (7, 55, _HIT26, .130, .130), (3, 16, _ORGAN26, .045, .030),
-                         (4, 16, _ORGAN26, .035, .045), (5, 16, _ORGAN26, .040, .030), (6, 16, _ORGAN26, .030, .040),
-                         (4, 5, _EP, .040, .040), (5, 5, _EP, .040, .040), (6, 12, _MAR, .030, .060),
-                         (5, 12, _MAR, .050, .030), (5, 55, _HIT26, .100, .100), (1, 69, _LEAD, .050, .050)]))
+    midi="SB2 midi/boss.mid", row=101.554, level=0x148, beats=(0, 4, 172),
+    inst={**_BOSS_INST, 0x09: (0xFF, 0xE0), 0x04: (0xFF, 0xF2), 0x18: (0xFF, 0xE0)}, release=0xBA,
+    tracks=[((1, None, (37, 38)), *_BASS26, .1438, .1485), ((2, None, 69), *_LEAD26, .0696, .0319),
+            ((8, 38), 0x02, None, 1.018, .0659, .064), ((8, 35), 0x0B, None, .36, .0927, .0969),
+            ((8, 46), 0x02, None, 2.42, .1122, .1585), ((8, 44), 0x02, None, 2.6, .0181, .0962),
+            ((8, 42), 0x02, None, 2.42, .0954, .0844), ((8, 28), 0x0B, None, .5, .0869, .0396),
+            ((3, None, 57), *_BRASS, .0578, .054), ((5, None, (57, 69)), *_BRASS, .041, .0563),
+            ((4, None, 57), *_BRASS, .0522, .053), ((6, None, (69, 55)), *_LEAD26, .0574, .0919),
+            ((7, None, 55), *_HIT26, .0671, .0956), ((3, None, 16), *_ORGAN26, .0218, .0165),
+            ((4, None, 16), *_ORGAN26, .0263, .0169), ((5, None, 16), *_ORGAN26, .0349, .0199),
+            ((6, None, 16), *_ORGAN26, .0109, .0145), ((4, None, 5), *_EP, .0145, .024), ((5, None, 5), *_EP, .0145, .0145),
+            ((6, None, 12), *_MAR, .0109, .0493), ((5, None, 12), *_MAR, .0554, .0638), ((5, None, 55), *_HIT26, .122, .0743),
+            ((1, None, 69), *_LEAD26, .0815, .0448)])
 # 2-7's treble was too loud (the owner's call) next to SB6 Unity's Stage_2-7.wav (aligned, music-only renders, 0-30 s):
 # 1-2 kHz +3.3 dB, 2-4 kHz +3.7 dB over Unity's share; its organ arpeggios (program 16, notes 64-102, sample $0E) made
 # half of 1-4 kHz: an octave lower as 2-6's and 9 dB quieter, the electric piano (same sample) too, the brass / saw
@@ -427,7 +432,7 @@ TABLE["w26m"] = dict(
 _ORGAN27 = (0x08, 48, -12)
 TABLE["w27m"] = dict(
     midi="SB2 midi/boss-machine.mid", row=352941 / 4000, level=0x148, beats=(0, 0, 232),
-    inst={0x09: (0xFF, 0xE0), 0x08: (0xFB, 0xE0), **{k: v for k, v in TABLE["w26m"]["inst"].items() if k != 0x22}},
+    inst={0x09: (0xFF, 0xE0), 0x08: (0xFB, 0xE0), **_BOSS_INST},
     release=0xBA,
     tracks=_boss_tracks(8, [(38, 0x02, 1.018, .090), (35, 0x0B, .36, .103), (28, 0x0B, .5, .080), (55, 0x02, 2.0, .033),
                             (47, 0x0B, .6, .070), (48, 0x0B, .7, .070), (42, 0x02, 2.42, .033), (45, 0x0B, .55, .070)],
