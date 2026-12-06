@@ -22,8 +22,12 @@ Suites (tools/qa/suites.py has the scenarios and the ids they look for):
   music    each World 1 stage's music plays (Hudson driver), the title / save menu music, fps without input
   boss16   1-6: intro (players held, rival walks in), white -> black -> Golden, crowd / death sounds, items,
            the kick drop, victory, 1-7 next
-  boss27   2-7: the Sun Mask (intro hold, descent, eyes, winks / kisses, angry, hits, red, death, win, World 3,
-           its faces in VRAM = the sheet)
+  boss27   2-7: the Sun Mask (intro hold, STAGE 2-7 until it comes down, descent once the start jingle is over behind its HDMA 7 window, no
+           "start" voice, no start shield, no springs, its box, the intro's blink, eyes (higher on hurt / angry faces,
+           blinking with its face, death eyes from the fatal hit), winks / kisses, angry (a flame on its heart: still, a
+           circle, the chase; a hit while angry: only the blink, the chase goes on), its 32 px radius, bombs it touches gone, hits, red, death, the Magnet Bomber's death
+           (its tiles / colors, steps, 3 s), win, World 3, its faces in VRAM = the sheet; screenshots of every frame:
+           no floor through its eye holes, eyes and face together, no face gone, its heart over its face)
   boss17   1-7: intro (players held facing up, no idle), lights out with the hole (1P and 4P: no lit lines,
            the NMI ends in the vblank), 8 hits, red below half,
            death explosions, victory, mode $1C
@@ -120,6 +124,8 @@ def _jobs():
     out["boss17"] = [(S.stage_fx(0x68), S.b17_scenarios(), S.b17_eval(None)),
                      (S.B17_1P, S.b17_dark_scenarios(), S.b17_dark_eval(None))]
     out["boss27"] = [(S.stage_fx(S.SUN_STAGE), S.b27_scenarios(), S.b27_eval(None))]
+    out["boss27"] += [(S.stage_fx(S.SUN_STAGE), scs, S.b27_shot_eval(i), f"s6A_4p_shots{i + 1}")
+                      for i, scs in enumerate(S.b27_shot_scenarios())]
     for st in (0x67, 0x68, 0x6A):
         name = {0x67: "boss16", 0x68: "boss17", 0x6A: "boss27"}[st]
         sc = {0x67: S.hold16_scenarios, 0x68: S.hold17_scenarios, 0x6A: S.hold27_scenarios}[st]()

@@ -751,20 +751,25 @@ def sun_defs(sun):
     a = sun["at"]
     d = dict(SSTAGE=world2.STAGE7, SNEXT=world2.NEXT_WORLD, SDATA=a & 0xFFFF, SBANK=a >> 16, SLONG=a,
              SHP=10,                 # Unity's life
-             SWAIT=120, SDOWNT=60, SYTOP=0xD0, SX0=0x78, SY0=0x58,      # hidden, then 1 s coming down (its intro flow)
-             SDOWN=((0x58 + 0x30) << 8) // 60,
-             SINTRO=90, SSPIN=60,    # 0.5 s still, the eyes turn round in 0.5 s, then 0.5 s
+             SDOWNT=120, SYTOP=0xD0, SX0=0x78, SY0=0x58,     # 2 s coming down (its intro flow, half Unity's speed: the owner's)
+             SDOWN=((0x58 + 0x30) << 8) // 120,
+             SINTRO=180, SSPIN=120,  # 1 s still, the eyes turn round in 64 frames, then the rest
              SVXY=0x79,              # 2.5 units / s on the diagonal: 0.47 px a frame on each axis
-             SXLO=0x38, SXHI=0xB8, SYLO=0x48, SYHI=0xA0,
+             SXLO=0x28, SXHI=0xC8, SYLO=0x28, SYHI=0xB0,   # its bounce: a cell further each way, 2 up (the owner's)
              SEVERY=300, SHOLD=60,   # a wink or a kiss every 5 s, its face 1 s
-             SHURT=30, SINV=120, SDIE=300, SOUT=60, SRAD=24,
-             SANGT=360, SFRZ=60, SCHASE=0x60,        # angry: 1 s still, then 5 s after a player
+             SHURT=30, SINV=120, SDIE=300, SOUT=60, SRAD=32, SBRAD=41,   # touch: a circle of 2 units (Unity's), bombs + 9
+             SFRZ=60, SARAD=20, SACIRC=157, SACSTEP=418, SACHT=300, SASTOP=60, SARET=5,   # angry (Unity's AngryRoutine): 1 s,
+             SATMIN=233, SAVNEAR=85, SAVMIN=102,  # a circle of 1.25 units at 3 / s, 5 s after it (2.25 units / s,
+                                                  # 220 deg / s; near it x 0.55 / x 0.35, 1.5 units / s at least), 1 s
              SSTAR=8, SSTARD=6, SV=0x199, SVD=0x121,  # stars: 0.5 units out, 6 units / s
              SHDY=0, SHLIFE=360, SHV=0x99, SHVD=0x6C,  # the heart: 2.25 units / s, 6 s
-             SEYEX=12, SEYEY=3, TEYE=40, TEYEHURT=46, THEART=34,     # sun_fx cells 12-15, 9-11 (tile 32 (j / 8) + 2 (j % 8))
-             PWALK=sunmask.WALK, PHURT=sunmask.HURT, PWINK=sunmask.WINK, PKISS=sunmask.KISS, PANGRY=sunmask.ANGRY,
-             SOX=sunmask.CENTER[0], SOY=sunmask.CENTER[1])
-    return {k: (f"${v:X}" if k in ("SDATA", "SBANK", "SLONG", "SSTAGE", "SNEXT", "SDOWN") else str(v)) for k, v in d.items()}
+             SEYEX=12, SEYEY=3, SEYEUP=6, SEYEUPH=5, SEYEXH=14, SBLINK=44, SBLKN=6, TEYE=40, TEYEHURT=46, THEART=34,     # sun_fx cells 12-15, 9-11 (tile 32 (j / 8) + 2 (j % 8))
+             PWALK=sunmask.WALK, PHURT=sunmask.HURT, PWINK=sunmask.WINK, PKISS=sunmask.KISS, PANGRY=sunmask.ANGRY, PCLOSED=sunmask.CLOSED, SCOLS=2 * sunmask.FACES,
+             SOX=sunmask.CENTER[0], SOY=sunmask.CENTER[1],
+             SJINGLE=world2.START6_MUSIC, SJMAX=400,   # its descent: when the start jingle is over (SB5's music request)
+             MAGT=sun["mag"], MAGC=sun["mag"] + 2048, MAGS=sun["mag"] + 2048 + 30, MAGW=sun["magwait"])
+    return {k: (f"${v:X}" if k in ("SDATA", "SBANK", "SLONG", "SSTAGE", "SNEXT", "SDOWN", "MAGT", "MAGC", "MAGS") else str(v))
+            for k, v in d.items()}
 
 
 def _record(rb, t, old, new, label):
@@ -830,6 +835,9 @@ def apply(rb, po, mounts):
     sun["at"] = rb.alloc(SUN_REGION, sun["data"], f"2-7's Sun Mask: {sunmask.FACES} BG2 faces ({sun['tiles']} tiles 8 x 8, "
                          f"flipped ones shared), colors")
     print(f"Sun Mask: {sun['tiles']} tiles, per face {sun['per_face']}, colors {sun['colors']}, merged {len(sun['merged'])}")
+    mag = sunmask.magnet()
+    sun["mag"], sun["magwait"] = rb.alloc(SUN_REGION, mag["data"], "2-7's end: the Magnet Bomber's death (64 OBJ tiles, "
+                                          "its colors, its steps)"), mag["wait"]
     syms = code(rb, bg, po, len(mounts["scripts"]), sun)
     _grow_set8(rb)
     arc_tab = 0xE30000 + _w(rb, 0xC01C96 + 2 * 8)
@@ -933,6 +941,10 @@ def apply(rb, po, mounts):
     o = syms["clown_oam"]
     rb.patch(0xC00B5D, bytes.fromhex("22 59 14 C0"), bytes([0x22, o & 0xFF, o >> 8 & 0xFF, o >> 16]),
              "main loop, OAM builder: then 1-7's clown's shots and explosions (asm/sb1_enemies.asm clown_oam)")
+    n = syms["sun_nmi"]
+    rb.patch(0xC01528, bytes.fromhex("A9 01 8D 0B 42"), bytes([0x5C, n & 0xFF, n >> 8 & 0xFF, n >> 16, 0xEA]),
+             "NMI, OAM DMA: then 2-7's OBJ priority rotation (asm/sb1_enemies.asm sun_nmi; its RTL at $152D stays: "
+             "$C0:14FC skips the DMA to it)")
     info["_clown"] = dict(pals=bg["pals"], start=syms["clown_start"], sun=syms["sun_start"], hit=syms["clown_hit"], hold=syms["clown_hold"],
                           bg=bg)
     return defs, info

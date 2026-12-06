@@ -846,7 +846,7 @@ def apply(rb):
         "GATECELL": f"${16 * GATE[1] + GATE[0]:02X}", "GATECELLS": ",".join(f"${c:02X}" for c in gate_cells() * (len(GATE_IDS + HATCH_IDS + GATE3_IDS + GATE5_IDS) // 6)
                                                        + gate6_cells() * (len(GATE6_IDS) // 6)),
         "GATEIDS": ",".join(str(i) for i in GATE_IDS + HATCH_IDS + GATE3_IDS + GATE5_IDS + GATE6_IDS),
-        "STAGE6": f"${STAGE6:02X}", "GATE6OFF": str(len(GATE_IDS + HATCH_IDS + GATE3_IDS + GATE5_IDS)),
+        "STAGE6": f"${STAGE6:02X}", "STAGE7": f"${STAGE7:02X}", "GATE6OFF": str(len(GATE_IDS + HATCH_IDS + GATE3_IDS + GATE5_IDS)),
         "GATECELL6": f"${16 * GATE6[1] + GATE6[0]:02X}", "THEMEX6": f"${THEME6:02X}",
         "THEMEMT6": f"${THEME6_TABLES[0] & 0xFFFF:04X}", "THEMECT6": f"${THEME6_TABLES[1] & 0xFFFF:04X}", "STAGE3": f"${GATE3_STAGE:02X}", "STAGE2": f"${HATCH_STAGE:02X}",
         "STAGE4": f"${GATE4_STAGE:02X}", "GATECELL4": f"${16 * GATE4[1] + GATE4[0]:02X}", "GATE4STEP": str(GATE4_STEP),

@@ -692,6 +692,39 @@ lbot:
 
 ; --- stage intro (JSL from $C5:0CEB, set 4 chosen; M/X 8-bit): set 4 arrangement $E0 = "STAGE  -"
 ; (features/world1.py) and SB5's digits $EA+, centred on column 16, stage number without its leading 0
+; --- does the stage show STAGE w-s at its start? ($C5:0CC9, A = $102F, M 8-bit; carry set = no): SB5's stages
+; $0D-$66, and 2-7 (a boss stage: SB5 shows no number there; Unity does)
+intro_which:
+    cmp #$0D
+    bcc .no
+    cmp #$67
+    bcc .yes
+    cmp #!INTROBOSS
+    beq .yes
+.no:
+    sec
+    rtl
+.yes:
+    clc
+    rtl
+
+; the stage intro task's countdown (`DEC $0CFF,X`, 157 frames, then it erases STAGE w-s): 2-7's text stays until its
+; Sun Mask starts to come down (its phase, $7F:E000, past 0 = wait) and goes then; Z = the count is over
+intro_tick:
+    lda.l $7E102F
+    cmp #!INTROBOSS
+    bne +
+    lda.l $7FE000
+    beq ++
+    lda #$01                        ; down: 0 after the DEC (erased now)
+    bra +++
+++  lda #$02                        ; waiting: 1 after the DEC (held)
++++ sta.l $7E0CFF,x
++   lda.l $7E0CFF,x
+    dec a
+    sta.l $7E0CFF,x
+    rtl
+
 intro_label:
     lda.l $7E102F
     asl a
@@ -764,5 +797,7 @@ end:
 print "SYM pm_open ", hex(pm_open)
 print "SYM pm_tick ", hex(pm_tick)
 print "SYM pause_nmi ", hex(pause_nmi)
+print "SYM intro_which ", hex(intro_which)
 print "SYM intro_label ", hex(intro_label)
+print "SYM intro_tick ", hex(intro_tick)
 print "SYM end ", hex(end)

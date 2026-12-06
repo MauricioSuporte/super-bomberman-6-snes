@@ -796,20 +796,189 @@ def b17_eval(fx):
 # ---------------------------------------------------------------- 2-7: SB6 Unity's Sun Mask (asm/sb1_enemies.asm sun_*)
 # its state: the clown's block $7F:E000 (phase $00, timer $01, picture $07, hits $08, x $0B, y $0D, red $18, held $19, BG2
 # on $1A, invulnerable $3C, kind $3E; shots $80-$87; sun_*: $B8 attack timer, $BB pose, $BC angry (word), $BE eyes'
-# direction, $BF hurt eyes, $C4 heart)
+# direction, $BF hurt eyes, $C4 heart; angry $E0 state, $E1 its frames, $E7 target, $E8 / $EA circle's center); OAM
+# shadow $08BF, BG2 on the main screen $030F bit 1
 SUN_STAGE = 0x6A
 SUN_HP, SUN_HURT, SUN_INV = 10, 30, 120          # features/sb1_enemies.py sun_defs SHP, SHURT, SINV
+SUN_BOX = (0x28, 0xC8, 0x28, 0xB0)               # SXLO, SXHI, SYLO, SYHI
+SUN_ANGRY = (60, 157, 300, 60)                   # SFRZ, SACIRC, SACHT, SASTOP
+SUN_RAD = 20                                     # SARAD
+SUN_EYES = (40, 42, 44, 46)                      # TEYE + 0 / 2 / 4, TEYEHURT (from its OBJ tile base $073F)
+SUN_EYEUP = 6                                    # SEYEUP: angry faces (4-6)
+SUN_EYEUPH, SUN_EYEXH = 5, 2                     # SEYEUPH: its damaged face (1); SEYEXH - SEYEX (its holes: wider apart)
+SUN_RADIUS, SUN_BRAD = 32, 41                    # SRAD (a seat's center dies under it), SBRAD (a bomb's cell center)
+SUN_CLOSED, SUN_BLINKN = 7, 6
+SUN_CHASE_HIT = 1850                             # b27_heart: a flame on it while its angry chase runs                    # sunmask.CLOSED, SBLKN: its intro's blink
+SUN_DOWN, SUN_INTRO = 120, 180                   # SDOWNT, SINTRO (half Unity's speed)
+SUN_MAG_DUMP = 2850                              # the Magnet Bomber's tiles are in VRAM
+SUN_END = 2400                                   # b27_fight: its death, blink and the Magnet Bomber's from about here
+
+
+def sun_eye_ys(oam, ctb):
+    """OAM shadow (544 bytes) -> the y of the Sun Mask's eye sprites (tiles ctb + SUN_EYES)."""
+    eyes = {(ctb + t) & 0x1FF for t in SUN_EYES}
+    return [oam[4 * i + 1] for i in range(128)
+            if oam[4 * i + 1] < 224 and (oam[4 * i + 2] | (oam[4 * i + 3] & 1) << 8) in eyes]
 
 
 def b27_scenarios():
     st = [[k, "burn_clown", 8] for k in range(330, 4000, 100)]
-    st += [[k, "read", "sun", 0x1E000, 0xE0] for k in range(0, 4000, 5)]
+    st += [[k, "read", "sun", 0x1E000, 0xF2] for k in range(0, 4000, 5)]
+    st += [[k, "read", "sh", 0x15A2, 4] for k in range(0, 400, 2)]           # no start shield (2-7 as 2-6)
+    st += [[k, "read", "oam", 0x08BF, 544] for k in range(SUN_END, SUN_END + 500)]   # its eyes blink with its face
+    st += [[k, "read", "tm", 0x030F, 1] for k in range(SUN_END, SUN_END + 500)]
     st += [[k, "read", "pos", 0x182A, 4] for k in range(0, 300, 5)]
     st += [[k, "pad", s, ("left", "right", "up", "down")[s], 20] for k in range(5, 300, 40) for s in range(4)]
     st += [[k, "read", "sunf", 0x1E000, 0x40] for k in range(0, 2000)]       # every frame: eyes, hits, blink
     st += [[k, "read", "eye", 0x1E0BE, 1] for k in range(0, 600)]
     st += [[k, "clownpic"] for k in range(100, 3200)]
-    return [Scenario("b27_fight", 4000, steps=st)]
+    st += [[300, "read", "dyn", 0x1152, 256]]                                # no spring left (the field's outer ring)
+    st += [[k, "read", "win", 0x0AEA, 1] for k in range(0, 400, 2)]           # HDMA 7 (its descent's window)
+    st += [[k, "readvr", "txt", 0x4000 + 32 * 14, 64] for k in range(0, 400, 2)]   # BG3 rows 14-15: STAGE 2-7
+    st += [[k, "read", "cht", 0x1E200, 24] for k in range(0, 400, 2)]
+    st += [[k, "read", "vofs", 0x0321, 1] for k in range(0, 400, 2)]
+    st += [[k, "read", "mag", 0x1E0CC, 4] for k in range(2000, 4000)]          # its end: the Magnet Bomber's death steps
+    st += [[SUN_MAG_DUMP, "dump", "mag"]]
+    # its second kiss's heart flies to P1, then to P4, who stays (invincible here); a flame on its cell ($9B) breaks it
+    # (a bomb would be gone: the Sun Mask passes by) -> angry: still, a circle, the chase after P4, still
+    sh = [[1545, "burn_at", 0x9B, 12], [SUN_CHASE_HIT, "burn_clown", 8]] + [[k, "read", "sun", 0x1E000, 0xF2] for k in range(1300, 2400)]
+    sh += [[k, "read", "oam", 0x08BF, 544] for k in range(1300, 1700)]
+    sh += [[k, "read", "kiss", 0x1E000, 0xF2] for k in range(1150, 1300, 5)] + [[k, "clownpic"] for k in range(1150, 1300)]
+    return [Scenario("b27_fight", 4000, steps=st), Scenario("b27_heart", 2400, steps=sh)]
+
+
+def sun_angry_check(res, hv, ha):
+    """2-7's angry (asm/sb1_enemies.asm angry, Unity's AngryRoutine): still, a clockwise circle of SUN_RAD px, the chase
+    (under a pixel a frame: a walking bomber gets away), still, then its bounce; frames counted while it fights."""
+    import math
+    run = [(k, v) for k, v in hv if k in set(ha) and v[0] == 3]
+    seq = [v[0xE0] for i, (k, v) in enumerate(run) if i == 0 or v[0xE0] != run[i - 1][1][0xE0]]
+    lens = [len([1 for k, v in run if v[0xE0] == st]) for st in range(4)]
+    res.ok(f"2-7 angry: still, a circle, the chase, still ({SUN_ANGRY} frames), then it bounces again",
+           seq == [0, 1, 2, 3] and all(abs(a - b) <= 2 for a, b in zip(lens, SUN_ANGRY))
+           and any(v[0xBC] == 0 and v[0] == 3 for k, v in hv if ha and k > ha[-1]),
+           f"states {seq}, frames {lens}")
+    circ = [(v[0x0B], v[0x0D], v[0xE8] | v[0xE9] << 8, v[0xEA] | v[0xEB] << 8) for k, v in run if v[0xE0] == 1]
+    x0, x1, y0, y1 = SUN_BOX
+    far = [(x, y) for x, y, cx, cy in circ if x0 < x < x1 and y0 < y < y1 and abs(math.hypot(x - cx, y - cy) - SUN_RAD) > 2]
+    turn, last = 0.0, None
+    for x, y, cx, cy in circ:
+        a = math.atan2(y - cy, x - cx)
+        if last is not None:
+            turn += (a - last + math.pi) % (2 * math.pi) - math.pi
+        last = a
+    res.ok(f"2-7 angry: a whole circle of {SUN_RAD} px, clockwise on the screen",
+           circ and not far and 300 <= math.degrees(turn) <= 380, f"{len(circ)} frames, off {far[:3]}, "
+                                                                   f"turned {math.degrees(turn):.0f} deg")
+    ch = [(v[0x0B] << 8 | v[0x0A], v[0x0D] << 8 | v[0x0C]) for k, v in run if v[0xE0] == 2]
+    steps = [max(abs(b[0] - a[0]), abs(b[1] - a[1])) for a, b in zip(ch, ch[1:])]
+    res.ok("2-7 angry chase: it moves, under a pixel a frame on each axis (Unity: 2.25 units / s, slower near)",
+           steps and max(steps) < 0x100 and sum(steps) > 0x2000, f"most {max(steps or [0])}/256 px, "
+                                                                  f"{sum(steps) / 256:.0f} px in all")
+
+
+def sun_eyes_check(res, hv, oam):
+    """Its eyes in its eye holes: SUN_EYEUP px higher on the angry faces (4-6), SUN_EYEUPH on the damaged one (1) than
+    on the others (screenshots: sun_screen_check)."""
+    sv = dict(hv)
+    rel = {"walk": [], "hurt": [], "angry": []}
+    for k, o in oam:
+        v = sv.get(k)
+        if not v or v[0] not in (3, 4, 5) or not v[0x1A]:
+            continue
+        ys = sun_eye_ys(o, v[0x1C] | v[0x1D] << 8)
+        pic = v[0x13 + v[0x12]]
+        if ys:
+            rel["hurt" if pic == 1 else "angry" if pic in (4, 5, 6) else "walk"].append(ys[0] - v[0x0D])
+    mode = {b: max(set(r), key=r.count) if r else None for b, r in rel.items()}
+    res.ok(f"2-7: its eyes {SUN_EYEUP} px higher on its angry faces, {SUN_EYEUPH} on its damaged one (their eye holes)",
+           None not in mode.values() and mode["walk"] - mode["angry"] == SUN_EYEUP
+           and mode["walk"] - mode["hurt"] == SUN_EYEUPH,
+           ", ".join(f"{n} {m} ({len(rel[n])} frames)" for n, m in mode.items()))
+
+
+def b27_shot_scenarios():
+    """Screenshots of every frame (tools/qa/sun_screen.py): its descent, intro and first hits (+ its radius and a bomb
+    it touches); its heart and angry; its fatal hit and death. Each in its own Mesen run (~100 s each at most)."""
+    rd = lambda a, b: [[k, "read", "sun", 0x1E000, 0xF2] for k in range(a, b)]
+    shots = lambda a, b: [[150, "shot", "ref"]] + [[k, "shot", f"f{k}"] for k in range(a, b)]
+    burns = lambda b: [[k, "burn_clown", 8] for k in range(330, b, 100)]
+    s1 = burns(1250) + rd(230, 1250) + shots(240, 1250)
+    s2 = [[1545, "burn_at", 0x9B, 12], [SUN_CHASE_HIT, "burn_clown", 8]] + rd(1290, 2260) + shots(1300, 2260)
+    s3 = burns(2900) + rd(2330, 2900) + shots(2340, 2900) + [[k, "read", "oam", 0x08BF, 544] for k in range(2340, 2900)]
+    # its radius: P4's center kept (dx, dy) from its center 20 frames each; then P4 drops a bomb 30 px under it
+    tch = [[k, "stick", 3, dx, dy, 20] for k, (dx, dy) in zip(range(620, 780, 40), SUN_TOUCH)]
+    tch += [[800, "stick", 3, 0, 30, 30], [805, "pad", 3, "a", 3]]
+    tch += [[k, "read", "km", 0x1E028, 1] for k in range(600, 860)] + rd(600, 860)
+    tch += [[k, "read", "fuse", 0x0E40, 20] for k in range(790, 860)] + [[k, "read", "used", 0x1752, 4] for k in range(790, 860)]
+    return [[Scenario("b27_s1", 1251, steps=s1), Scenario("b27_touch", 861, steps=tch)],
+            [Scenario("b27_s2", 2261, steps=s2)], [Scenario("b27_s3", 2901, steps=s3)]]
+
+
+SUN_TOUCH = ((0, 28), (24, 24), (-30, 0), (0, -36))     # P4's center from its center: in, out (34 px), in, out
+
+
+def b27_shot_eval(part):
+    def ev(logs, boot, tag):
+        from . import sun_screen as ss
+        res = Result()
+        sc = {0: "b27_s1", 1: "b27_s2", 2: "b27_s3"}[part]
+        l = logs[sc]
+        sv = dict(l.values.get("sun", []))
+        rng = {0: range(240, 1250), 1: range(1300, 2260), 2: range(2340, 2900)}[part]
+        rows, probs = ss.face_frames(engine.OUT, tag, sc, sv, rng)
+        what = {0: "its descent, intro and first hits", 1: "its heart, angry", 2: "its fatal hit, death"}[part]
+        for kind, text in (("see-through", "never the floor through its eye holes (an eye behind each)"),
+                           ("eyes alone", "never its eyes without its face"),
+                           ("face no eyes", "never its face without its eyes"),
+                           ("face gone", "its face never gone outside its blinks"),
+                           ("heart under", "its heart over its face")):
+            bad = [p for p in probs if p[1] == kind]
+            res.ok(f"2-7 screen ({what}): {text}", rows and not bad,
+                   f"{len(rows)} frames; " + "; ".join(f"f{k} {d}" for k, _, d in bad[:4]) + (f" (+{len(bad) - 4})" if len(bad) > 4 else ""))
+        if part == 0:
+            intro = [(k, v) for k, v in sorted(sv.items()) if v[0] == 2]
+            closed = [k for k, v in intro if v[0x13 + v[0x12]] == SUN_CLOSED]
+            seen = [r["k"] for r in rows if r["pic"] == SUN_CLOSED and r["match"] >= 0.6]
+            last = intro[-1][1] if intro else None
+            res.ok("2-7 intro: after its eyes' turn a blink of both eyes (its closed face), open again before the fight",
+                   SUN_BLINKN <= len(closed) <= SUN_BLINKN + 3 and len(seen) >= SUN_BLINKN - 1 and last is not None
+                   and last[0x13 + last[0x12]] == 0 and closed and closed[0] > intro[0][0] + 120,
+                   f"closed face in frames {closed[:1]}..{closed[-1:]} ({len(closed)}), on the screen {len(seen)}")
+            dn = [r for r in rows if r["ph"] == 1 and r["holes"] > 20]
+            res.ok("2-7 intro: its eyes with its face while it comes down", dn and all(r["eye"] >= 3 for r in dn),
+                   f"{len(dn)} frames with its eye holes below the HUD")
+            t = logs["b27_touch"].values
+            km, tv = dict(t.get("km", [])), dict(t.get("sun", []))
+            got = [all(bool(km.get(k, [0])[0] & 8) for k in range(a + 4, a + 20)) for a in range(620, 780, 40)]
+            want = [dx * dx + dy * dy < SUN_RADIUS ** 2 for dx, dy in SUN_TOUCH]
+            res.ok(f"2-7: a seat dies under {SUN_RADIUS} px from its center (Unity's circle of 2 units)",
+                   got == want and all(not any(km.get(k, [0])[0] & 8 for k in range(a + 4, a + 20))
+                                       for a, w in zip(range(620, 780, 40), want) if not w),
+                   f"P4 at {SUN_TOUCH}: hit {got}")
+            fz, used = dict(t.get("fuse", [])), dict(t.get("used", []))
+            on = [k for k in sorted(fz) if any(fz[k])]
+            res.ok("2-7: a bomb it touches is gone at once, given back, without its fire (Unity's destroyBombsOnTouch)",
+                   on and len(on) <= 4 and used.get(on[-1] + 2, b"x")[3] == 0 and not any(fz[k][i] for k in sorted(fz)
+                   if k > on[-1] for i in range(20)) and all(tv[k][0] == 3 for k in range(800, 830) if k in tv),   # (no fire: not hurt)
+                   f"bomb from f{on[:1]} to f{on[-1:]}, P4's bombs out {used.get(on[-1] + 2, b'?')[3:4].hex() if on else '?'}")
+        if part == 2:
+            fatal = next((k for k, v in sorted(sv.items()) if v[0] >= 5), None)
+            bad = []
+            for k, o in l.values.get("oam", []):
+                v = sv.get(k)
+                if not v or v[0] not in (5, 6) or not v[0x1A]:
+                    continue
+                ctb = v[0x1C] | v[0x1D] << 8
+                tiles = [(o[4 * i + 2] | (o[4 * i + 3] & 1) << 8, o[4 * i + 3] & 0xC0) for i in range(128)
+                         if o[4 * i + 1] < 224 and (o[4 * i + 2] | (o[4 * i + 3] & 1) << 8) in
+                         {(ctb + t) & 0x1FF for t in SUN_EYES}]
+                if not tiles or any(t != (ctb + 44) & 0x1FF or f != 0x80 for t, f in tiles):   # TEYE + 4, V flip
+                    bad.append(k)
+            res.ok("2-7: from its fatal hit on, its death eyes only (looking down), drawn with its face",
+                   fatal is not None and not bad, f"fatal hit f{fatal}, other eyes in {bad[:5]}")
+        return res
+    return ev
 
 
 def sun_pics_check(res, got):
@@ -854,7 +1023,8 @@ def b27_eval(fx):
     def ev(logs, boot, tag):
         res = Result()
         l = logs["b27_fight"]
-        sun_pics_check(res, l.values.get("clownpic", []))
+        hl = logs.get("b27_heart")
+        sun_pics_check(res, l.values.get("clownpic", []) + (hl.values.get("clownpic", []) if hl else []))
         sv = l.values.get("sun", [])
         phase = [(k, v[0]) for k, v in sv]
         fight = next((k for k, p in phase if p >= 3), None)
@@ -867,17 +1037,26 @@ def b27_eval(fx):
         moved = [k for (k, v), (_, w) in zip(pos, pos[1:]) if fight and k < fight - 5 and v != w]
         res.ok("2-7 intro: nobody moves", fight is not None and not moved, f"moves at {moved[:5]}")
         ys = [(k, v[0x0D]) for k, v in sv if v[0] == 1]
-        res.ok("2-7 intro: it comes down from behind the HUD to its place (y $58)",
+        res.ok(f"2-7 intro: it comes down from behind the HUD to its place (y $58) in {SUN_DOWN} frames, its eyes "
+               f"look round in {SUN_INTRO}",
+               ys and SUN_DOWN - 2 <= len(ys) * 5 <= SUN_DOWN + 6 and
+               SUN_INTRO - 6 <= 5 * len([k for k, v in sv if v[0] == 2]) <= SUN_INTRO + 6 and
                ys and ys[0][1] >= 0xC0 and any(v[0x0D] == 0x58 for k, v in sv if v[0] == 2),
                f"y {[hex(y) for _, y in ys[::4]]}")
         ph = dict((k, v[0]) for k, v in l.values.get("sunf", []))
         dirs = {v[0] for k, v in l.values.get("eye", []) if ph.get(k) == 2}
         res.ok("2-7 intro: its eyes turn round (8 directions)", dirs == set(range(8)), f"{sorted(dirs)}")
         xs = [(v[0x0B], v[0x0D]) for k, v in sv if v[0] == 3]
-        res.ok("2-7 fight: it moves, inside its box", len(set(xs)) > 20 and all(0x38 <= x <= 0xB8 and 0x48 <= y <= 0xA0
-                                                                                for x, y in xs), f"{len(set(xs))} places")
+        x0, x1, y0, y1 = SUN_BOX
+        res.ok("2-7 fight: it moves inside its box (a cell further each way than before, 2 up)",
+               len(set(xs)) > 20 and all(x0 <= x <= x1 and y0 <= y <= y1 for x, y in xs)
+               and min(x for x, y in xs) < 0x38 and min(y for x, y in xs) < 0x48 - 16,
+               f"{len(set(xs))} places, x {min(x for x, y in xs)}-{max(x for x, y in xs)}, "
+               f"y {min(y for x, y in xs)}-{max(y for x, y in xs)}" if xs else "")
+        sh = [(k, v.hex(" ")) for k, v in l.values.get("sh", []) if any(b & 0x84 == 0x04 for b in v)]
+        res.ok("2-7 start: no start shield (no $15A2 bit 2 on any seat, as 2-6)", not sh, f"{sh[:3]}")
         wink = [k for k, v in sv if v[7] == 2 and any(v[0x80:0x88])]
-        kiss = [k for k, v in sv if v[7] == 3 and v[0xC4] == 1]
+        kiss = [k for k, v in sv + (hl.values.get("kiss", []) if hl else []) if v[7] == 3 and v[0xC4] == 1]
         res.ok("2-7 fight: winks (its face 2, 8 stars)", wink and any(all(v[0x80:0x88]) for k, v in sv if k in wink),
                f"at {wink[:3]}")
         res.ok("2-7 fight: kisses (its face 3, a heart)", bool(kiss), f"at {kiss[:3]}")
@@ -886,6 +1065,97 @@ def b27_eval(fx):
         apics = {v[7] for k, v in sv if v[0xBC] | v[0xBD] << 8}
         res.ok("2-7: a burnt heart makes it angry (faces 4-6)", not broke or (angry and apics >= {4, 5, 6}),
                f"heart burnt at {broke[:2]}, angry at {angry[:2]}, faces {sorted(apics)}")
+        hv = logs.get("b27_heart") and logs["b27_heart"].values.get("sun", [])
+        hb = next((k for k, v in hv or [] if v[0xC4] >= 2), None)
+        ha = [k for k, v in hv or [] if hb and k >= hb and v[0xBC] | v[0xBD] << 8]
+        hfaces = {v[7] for k, v in hv or [] if k in ha}
+        res.ok("2-7: a flame breaks the heart -> angry (also when the same flame hurts it), faces 4-6",
+               hb is not None and ha and ha[0] - hb <= 4 and hfaces >= {4, 5, 6},
+               f"heart broken at {hb}, angry from {ha[:1]}, faces {sorted(hfaces)}")
+        sun_angry_check(res, hv or [], ha)
+        hd = dict(hv or [])
+        a, b = SUN_CHASE_HIT - 5, SUN_CHASE_HIT + 60
+        win = [hd[k] for k in range(a, b) if k in hd]
+        res.ok("2-7 angry: hurt while it chases, it goes on (no hurt stop: only its invulnerable blink)",
+               win and win[0][8] - win[-1][8] == 1 and all(v[0] == 3 and v[0xE0] == 2 for v in win)
+               and any(v[0x3C] for v in win) and len({(v[0x0B], v[0x0D]) for v in win}) > 15,
+               f"hits {win[0][8] if win else '?'} -> {win[-1][8] if win else '?'}, phases {sorted({v[0] for v in win})}, "
+               f"angry states {sorted({v[0xE0] for v in win})}, places {len({(v[0x0B], v[0x0D]) for v in win})}")
+        sun_eyes_check(res, hv or [], hl.values.get("oam", []) if hl else [])
+        dyn = l.values.get("dyn", [(0, bytes(256))])[0][1]
+        res.ok("2-7: no springs on its field ($1152 bit $20: SB5's arena ring, world1.DROP_OPS)",
+               not any(b & 0x20 for b in dyn), f"{[hex(i) for i, b in enumerate(dyn) if b & 0x20][:6]}")
+        from sb6.features import world2 as W, voice_sfx as VS, sunmask as SM
+        jingle = [k for k, g, i in l.reqs if (g, i) == (0, 0x20)]
+        down = next((k for k, v in sv if v[0] >= 1), None)
+        res.ok(f"2-7 intro: it comes down {W.START6_MUSIC} frames after the start jingle's request (when it is over)",
+               jingle and down and abs(down - jingle[0] - W.START6_MUSIC) <= 6, f"jingle {jingle[:1]}, down at {down}")
+        # its letters / digits: BG3 font tiles $80-$F6 (archive $4D) in the map's rows 14-15
+        txt = {k: sum(0x80 <= (v[2 * i] | v[2 * i + 1] << 8) & 0x3FF <= 0xF6 for i in range(64))
+               for k, v in l.values.get("txt", [])}
+        fd = next((k for k, v in l.values.get("sunf", []) if v[0] >= 1), None)
+        up = min((k for k in txt if txt[k] >= 6), default=None)     # (its task starts once the stage is shown)
+        early = [k for k in txt if fd and up is not None and up <= k < fd and txt[k] < 6]
+        late = [k for k in txt if fd and k >= fd + 4 and txt[k]]
+        res.ok("2-7 intro: STAGE 2-7 on the screen until it starts down (longer than SB5's 157 frames), erased as it does (pause.intro_tick)",
+               fd and up is not None and fd - up > 100 and not early and not late, f"up at {up}, down at {fd}, erased early {early[:3]}, still up {late[:3]}")
+        res.ok("2-7: no \"start\" voice (SFX $63)", not [k for k, c in l.cmds if c == VS.CMD], "")
+        win = dict(l.values.get("win", []))
+        cht = dict(l.values.get("cht", []))
+        vofs = dict(l.values.get("vofs", []))
+        bad, sp = [], dict(sv)
+        for k, v in sv:
+            if k not in win or k >= 400 or sp.get(k - 5, v)[0] != v[0]:
+                continue
+            if bool(win[k][0] & 0x80) != (v[0] == 1):
+                bad.append((k, v[0], hex(win[k][0])))
+            if v[0] == 1 and k in cht:
+                t = -vofs[k][0] & 0xFF
+                lines, n, i, tb = [], 0, 0, cht[k]
+                while i < len(tb) and tb[i]:
+                    lines += [tb[i + 1] == 0 and tb[i + 2] == 0xFF] * tb[i]
+                    i += 3
+                want = [21 <= y < 24 or (160 < t < 224 and y >= t) for y in range(224)]
+                if lines[:224] != want:
+                    bad.append((k, "table", t))
+        res.ok("2-7 intro: window 1 (HDMA 7) hides BG2 on the HUD's lines 21-23 and where its face would wrap, "
+               "only while it comes down", not bad, f"{bad[:4]}")
+        mag = l.values.get("mag", [])
+        pics = [v[2] for k, v in mag if v[3] == 1]
+        seq = [p for i, p in enumerate(pics) if i == 0 or p != pics[i - 1]]
+        want = [0xFF] + [p for i, p in enumerate([0xFF if f is None else f for f in SM.MAGNET_STEPS])
+                         if i == 0 or p != [0xFF if f is None else f for f in SM.MAGNET_STEPS][i - 1]]
+        res.ok("2-7 end: the Magnet Bomber's death where the Sun Mask was (Unity's 25 steps, its blink out)",
+               seq == want, f"{seq}")
+        sm7 = [k for k, v in mag if v[3] == 1 and v[2] != 0xFF]
+        vic = [k for k, g, i in l.reqs if (g, i) == (0, 0x0F)]
+        res.ok("2-7 end: the boss victory 3 s after it appears (Unity: its death 2 s, then 1 s)",
+               sm7 and vic and abs(vic[0] - sm7[0] - 180) <= 4, f"shown from {sm7[:1]}, victory music {vic[:1]}")
+        try:
+            d = open(os.path.join(engine.ROOT, "build", "qa", f"{tag}.log_b27_fight_mag.dump"), "rb").read()[4:]
+            cb = l.values.get("sun", [])
+            ctb = next(v[0x1C] | v[0x1D] << 8 for k, v in cb if k >= 2600)
+            sl = next(v[0x1E] for k, v in cb if k >= 2600)
+            data = SM.magnet()["data"]
+            vr = d[2 * (0x6000 + 16 * ctb):2 * (0x6000 + 16 * ctb) + 2048]
+            cg = d[0x10000 + 256 + 32 * sl + 2:0x10000 + 256 + 32 * sl + 32]
+            res.ok("2-7 end: its 64 tiles in the Sun Mask's OBJ page and its colors in its palette",
+                   vr == data[:2048] and cg == data[2048:2078], f"tiles {vr == data[:2048]}, colors {cg == data[2048:2078]}")
+        except (OSError, StopIteration) as e:
+            res.ok("2-7 end: its tiles / colors dump", False, str(e))
+        tm = dict(l.values.get("tm", []))
+        cvis = {k: v for k, v in sv}
+        bad, seen = [], 0
+        ctb = next((v[0x1C] | v[0x1D] << 8 for k, v in sv if v[0] >= 5), 0)
+        for k, o in l.values.get("oam", []):
+            p = cvis.get(k - k % 5)
+            if not p or p[0] not in (5, 6) or k + 1 not in tm:
+                continue
+            seen += 1             # (sun_nmi sets $030F in the NMI that sends this OAM: read a frame later)
+            if bool(sun_eye_ys(o, ctb)) != bool(tm[k + 1][0] & 2):
+                bad.append((k, p[0], len(sun_eye_ys(o, ctb)), tm[k + 1][0]))
+        res.ok("2-7 death: its eyes shown exactly when its face is (BG2 on the main screen, $030F bit 1, set with the OAM)",
+               seen > 100 and not bad, f"{seen} frames, wrong {bad[:4]}")
         sf = l.values.get("sunf", [])
         first = next((k for k, v in sf if v[0] == 4), None)
         hurt = [k for k, v in sf if first and k >= first and v[0] == 4]
@@ -4321,7 +4591,7 @@ def voice_end_scenarios(stage, ring):
     if stage == 0x68:
         sc, n, w = b17_scenarios()[0], 2800, 2600
     elif stage == SUN_STAGE:
-        sc, n, w = b27_scenarios()[0], 2950, 2550   # (2-7: victory music ~2610, clear jingle ~2710)
+        sc, n, w = b27_scenarios()[0], 3350, 2950   # (2-7: victory music ~2985, clear jingle ~3085)
     else:
         sc, n, w = b16_scenarios()[0], 3300, 1950   # (the Golden's death moves with the ROM: ~2100-2950)
     st = [s for s in sc.steps if s[0] < n and s[1] in ("burn_clown", "burn", "pad")]

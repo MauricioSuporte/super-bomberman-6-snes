@@ -254,6 +254,7 @@ end
 --   place seat x y             moves the seat's object to cell (x, y)
 --   read name addr n           logs n bytes (V line)
 --   readcg name idx n          logs CGRAM colors idx .. idx+n-1
+--   readvr name word n         logs VRAM words word .. word+n-1
 --   clownpic                   logs 1-7's clown's picture in VRAM the first time it is shown
 --   readoam name               logs the OAM (544 bytes)
 --   lit name                   logs the screen brightness (0 = forced blank)
@@ -526,6 +527,7 @@ do
   end
 end
 function OPS.readcg(st) W(string.format("V %d %s %s", k, st[3], hexs(st[4] * 2, st[5] * 2, emu.memType.snesCgRam))) end
+function OPS.readvr(st) W(string.format("V %d %s %s", k, st[3], hexs(st[4] * 2, st[5] * 2, emu.memType.snesVideoRam))) end
 function OPS.force_anim(st) local obj = r(0x17FA + st[3]) if obj ~= 0xFF then forced[obj] = st[4] end end
 function OPS.unforce(st) forced = {} end
 function OPS.invincible(st) invincible = st[3] == 1 end
@@ -533,6 +535,12 @@ function OPS.kill(st) wr(0x1D50, 0) killing = true end
 function OPS.burn(st) burning = st[3] or 20 burn_actor = st[4] end
 local clown_burn = 0
 function OPS.burn_clown(st) clown_burn = st[3] or 20 end
+-- stick seat dx dy frames: the seat's center kept dx, dy px from the Sun Mask's center ($7F:E00B, $7F:E00D) each frame
+local sticks = {}
+function OPS.stick(st) sticks[st[3]] = {st[4], st[5], st[6] or 20} end
+-- burn_at cell [frames]: a flame on that cell (if free) for that many frames (20)
+local cell_burn = {}
+function OPS.burn_at(st) cell_burn[st[3]] = st[4] or 20 end
 local extra_pads = {}       -- {seat, buttons, until k}
 function OPS.blast(st)      -- blast seat cell: the seat stands next to `cell` (a free neighbour) and drops a bomb
   local c = st[4]
@@ -791,6 +799,7 @@ local function begin(i)
   flamed = false
   flame_moved = false
   watch, forced, invincible, runs, killing, extra_pads, burning, clown_burn, burnt = {}, {}, sc.invincible ~= false, 0, false, {}, 0, 0, {}
+  cell_burn, sticks = {}, {}
   dsp_on = false
   shows = {}
   wlog_on = {}
@@ -927,6 +936,27 @@ emu.addEventCallback(function()
       end
     end
     if burning == 0 then for c, v in pairs(burnt) do wr(0x1052 + c, v) end burnt = {} end
+  end
+  for s, v in pairs(sticks) do
+    if v[3] > 0 then
+      local obj = r(0x17FA + s)
+      if obj ~= 0xFF then
+        local px, py = (rm(0x7FE00B) + v[1] - 8 - rw(0x1D3B)) & 0xFFFF, (rm(0x7FE00D) + v[2] - 8 - rw(0x1D3D)) & 0xFFFF
+        wr(0x055F + obj, px) wr(0x0560 + obj, px >> 8)
+        wr(0x05BF + obj, py) wr(0x05C0 + obj, py >> 8)
+      end
+      v[3] = v[3] - 1
+    else sticks[s] = nil end
+  end
+  for c, n in pairs(cell_burn) do
+    if n > 0 then
+      if burnt[c] == nil and r(0x1052 + c) == 0 then burnt[c] = 0 end
+      if burnt[c] ~= nil then wr(0x1052 + c, 0x05) end
+      cell_burn[c] = n - 1
+    else
+      if burnt[c] ~= nil then wr(0x1052 + c, burnt[c]) burnt[c] = nil end
+      cell_burn[c] = nil
+    end
   end
   if clown_burn > 0 then               -- flames on the free cells around the clown's center ($7F:E00B x, $7F:E00D y)
     clown_burn = clown_burn - 1

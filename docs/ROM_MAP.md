@@ -1688,19 +1688,67 @@ script accumulator (`61` = add).
   (`world1.chain`; `world1.DROP_OPS`: type 01's `10`, type 04's `FF F1`; SB5's boss start `FF 7B 04`, two rivals, becomes 1-7's
   `FF 7B 02`), its type 02 script `2A 12 27 13 0B 09 0C 91` = SB6 Unity's Stage_2-7 room (`tools/unity_stage27.py`,
   `sb1_stages` "sb6_2-7": theme 9, archive `$13`, palette `$12`, map `$91`, flames drawn over the floor: `flames_only`).
+  Its type 06 `FF F3 04` (SB5's springs on the field's outer ring, `$1152` bit `$20`: a bomber touching one teetered and
+  fell) is dropped too (`world1.DROP_OPS`): the whole field is floor.
   Four seats fight (co-op's three-seat rule of SB5's `$6A` is gone: `c4_boss_slots`). Started by `FF 1A F6 0B` (world1
   `STAGE_OPS`, op 11: `ANIMSTART` then `sun_start`). The boss: SB6 Unity's Sun Mask on 1-7's clown engine
   (`asm/sb1_enemies.asm` `sun_*`, `!CKIND` = 1; faces `features/sunmask.py` from `assets/enemies/sb6_sunmask.png`: 7 faces
   of 96 x 96 cut in 8 x 8 tiles, a tile equal to another flipped stored once, BG palettes 3 / 6, a face over 64 tiles gets
   its most alike ones merged; stars, heart, eyes = `assets/enemies/sb6_sun_fx.png` by `tools/sun_assets.py`). Phases
-  (`!CPH`): 0 hidden 120 frames, 1 down from behind the HUD (60 frames, y `$D0` -> `$58`), 2 intro (90 frames: its eyes look
-  down, turn round once, look down; players held: `$7F:E019` = `$A5`), 3 fight (diagonal bounce at `$79` per axis inside x
-  `$38-$B8`, y `$48-$A0`; every 300 frames a wink = 8 stars, or a kiss = a heart that homes on the nearest seat for 360
-  frames; a flame on the heart -> angry 360 frames: 60 still, then it chases at `$60`), 4 hurt (30 frames), 5 dying (300
-  frames of explosions), 6 blink, 7 = 1-7's end (`ph_sunk`, victory, `$2B`). 10 hits, invulnerable 120 frames after one
-  (BG2 blinks), red below half, touch radius 24. Eyes = OBJ (priority 2, behind the face's priority-1 tiles) at the
-  center +-12 x, -3 y, 8 directions. Music `w27m` (the owner's boss-machine.mid); "good" with the boss clear jingle
-  (`voice_sfx.END_STAGES`). QA: `qa_check.py boss27`.
+  (`!CPH`): 0 hidden until the start jingle is over (`sp_wait`: `SJINGLE` = `world2.START6_MUSIC` frames after its request,
+  `$7F:FB04` set by `vs_ask` and cleared by `sun_start`; at most `SJMAX` frames), 1 down from behind the HUD (120 frames, y
+  `$D0` -> `$58`; BG2's 256 lines would show the face's top part at the bottom of the screen: `swin_on` puts BG2 in
+  window 1 (`$0306` / `$0311` shadows) with HDMA 7 (`sun_win`, table `$7F:E200` rebuilt every frame from `$0321`) over
+  lines 21-23 and from the face's wrapped top line t (-`$0321` over 160) down; `swin_off` at its place), 2 intro (180
+  frames: its eyes look down, turn round once in 64 frames, look down, then a blink of both eyes (`!SBLINK` frames
+  before the fight: its closed face 7 = Unity's Closed.png, `!SBLKN` frames on the screen, open again); players held:
+  `$7F:E019` = `$A5`; the descent and the intro at half Unity's speed, the owner's call), 3 fight (diagonal bounce at `$79` per axis inside x `$28-$C8`, y
+  `$28-$B0`: a cell further each way than SB5's arena would say, 2 up; every 300 frames a wink = 8 stars, or a kiss = a
+  heart that homes on the nearest seat for 360 frames; a flame on a cell under any corner of the heart, in the fight or
+  its hurt (the same flame often hurts it next frame: a hit no longer clears it) -> angry (`angry`, Unity's
+  AngryRoutine, states `$7F:E0E0`: its angry faces 4-6 in turns, the next once the last is on the screen (a face takes
+  4 frames into the hidden BG2 buffer; Unity 3); 60 frames still, a clockwise circle of 20 px (1.25 units) from where it
+  is toward its target in 157 frames (3 units / s), 300 frames after the target (the nearest seat when it got angry;
+  aim taken every 5 frames, `aim`: hardware divider + `atantab`; it turns at most 233 + 4 x distance 1/65536 of a turn a
+  frame and moves at 85 + 5/8 x distance 1/256 px a frame, at least 102, the distance up to 112 px: under a walking
+  bomber's speed near it, `mulsin` with the hardware multiplier + `sintab`; off its box it comes back in, its way
+  mirrored), 60 still (its walking face the last 30), then the bounce), 4 hurt (30
+  frames), 5 dying (300 frames of explosions), 6 blink, 7 its end as Unity's EndStageAfterMagnetRunner (`sp_magnet`:
+  `mag_load` sends 64 tiles of `assets/enemies/sb6_magnet_death.png` (Unity's MagnetBomber frames 19-22, `sunmask.magnet()`)
+  into its OBJ page (VRAM `$6000` + 16 x `$073F`: the stars / heart / eyes are gone) through SB5's VRAM queue and its 15
+  colors into its OBJ palette; `sun_moam` draws 4 16x16 OBJ on its center through the prefab's 25 death steps of 1/14 s,
+  the last ones blinking; 3 s after it showed (2 s death + 1 s)) 8 = 1-7's end (`ph_sunk`, victory, `$2B`). No "start"
+  voice (2-7 has no voice record). 10 hits, invulnerable 120 frames after one
+  (BG2 blinks), red below half. Touch (`sun_touch`, every phase it fights or is hurt): a seat whose center is under 32 px
+  from its center dies (Unity's CircleCollider2D, 2 units: dx^2 + dy^2 with the hardware multiplier, `dist2`); every
+  3rd frame a bomb at rest under 41 px (its cell's center) is gone without its fire and given back to its owner (Unity's
+  destroyBombsOnTouch): SB5's `$C5:189E` (JSL, A = the cell: frees the object, `DEC $1752,owner`, clears the cell's
+  bomb bits, unlinks the slot; callers `$C0:2EB5`, `$C5:0BB0`...). Eyes = OBJ (priority 2, behind the face's priority-1
+  tiles) at the center +-12 x, -3 y, chosen from the face on the screen (`!CPIC` of `!CSHOW`, not the one wanted): the
+  angry faces' eye holes are 6 px higher (`!SEYEUP`), the damaged face's 5 higher and 2 further apart (`!SEYEUPH`,
+  `!SEYEXH` = 14: its mirrored damaged eye covers the whole hole), 8 directions; from its fatal hit on its death eyes
+  (looking down) only. Eyes, BG2's buffer and BG2's main-screen bit all come from `sun_oam` (the main loop's OAM
+  builder, after the tasks), which leaves the last two in `+$F5` / `+$F6` with `+$F4` = 1; `sun_nmi` copies them to
+  SB5's shadows `$0369` / `$030F` only right after an OAM DMA (SB5's NMI sends OAM only when `$03D3` says the main loop
+  built it, but its line IRQ `$C0:F0CD` writes BG2SC / TM from the shadows every frame: on a lag frame the face blinked
+  without its eyes, the eyes alone in its death); `pic_tick` starts no new upload while `+$F4` waits, `clown_task`
+  leaves `$030F` alone for the sun. `sun_nmi` tests `!CKIND` first (one test on every other stage: the voice ring's
+  main-loop passes have no room for more). Its heart first in the OAM (over its eyes), and while
+  `sun_oam` draws, `sun_nmi` (after SB5's OAM DMA, `$C0:1528`: `$2102` = `$D0`, `$2103` = `$80`, OBJ priority
+  rotation) makes OAM entry 104 the first: a bomber's OBJ (entries 0-103, priority 2) over its heart (priority 3)
+  won the OBJ pixel and then went behind the face's priority-1 tiles (its heart under its face). A hit while angry
+  (`sp_fight` `.hit`, `!SANG` > 0) only blinks it (invulnerable, red below half): angry goes on, no hurt face, no stop
+  (the owner's call). Its intro shows "STAGE 2-7": SB5's `$C5:0CC6` makes the stage intro task for `$102F` in
+  `$0D-$66` only; `intro_which` (`asm/pause.asm`, `pause.INTRO_BOSS`) adds `$6A`, numbers table `$80:8A8A` + 2 x `$6A`
+  = 2007. The task's countdown (`DEC $0CFF,X` at `$C5:0D4D`, 157 frames) goes through `intro_tick`: on 2-7 the text
+  stays until the Sun Mask starts down (`!CB` phase past 0, ~176 frames) and is erased then (the owner's call; its
+  `$0AEE` is the boss record's `$80`, no pause, not the text). `qa.lua` `readvr` (VRAM words): BG3 rows 14-15. No start shield (`w26_shield`: 2-7 as 2-6, a rejoin's stays). Music `w27m` (the owner's boss-machine.mid,
+  its treble lowered next to Unity's Stage_2-7.wav; its organ = SB2's sample `$08`, a stopped pipe's hollow wave, attack
+  24 ms: `$0E` zapped like a laser, the owner's call: `midi_song.py` `_ORGAN27`; SB2's own 3-7 song from its DSP log,
+  loop only with aliased / half-rate samples to fit, was tried 2026-12-05 and rejected by the owner); "good" with the boss clear jingle
+  (`voice_sfx.END_STAGES`). QA: `qa_check.py boss27` (also screenshots of every frame, `tools/qa/sun_screen.py`: no
+  floor through its eye holes, never eyes without the face or the face without eyes, no face gone outside its blinks,
+  its heart over its face; `stick` keeps a seat at a distance for its radius, a bomb under it).
 
 ## SB1 2-8's clown (Super Bomberman (USA), HiROM, file offset = address & `$3FFFFF`)
 

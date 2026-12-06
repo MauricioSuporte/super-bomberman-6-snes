@@ -224,6 +224,9 @@ def hdma_table(box):
 
 
 
+INTRO_BOSS = 0x6A          # 2-7 (world2.STAGE7): a boss stage with SB5's stage intro text
+
+
 def boss_numbers():
     """Stages $67-$70 (SB5's bosses, whose number SB5 does not write): world << 4 | stage (World 1's, 2-7)."""
     from . import world1, world2
@@ -264,7 +267,7 @@ def apply(rb):
             "LEFT": f"${fw['l']:04X}",
             "RIGHT": f"${fw['r']:04X}", "BLANK": f"${BLANK:04X}",
             "LS0": f"${0x2000 | PAL_LABEL << 10 | LABEL_TILE:04X}",
-            "BOSSNUM": ",".join(f"${b:02X}" for b in boss_numbers()),
+            "BOSSNUM": ",".join(f"${b:02X}" for b in boss_numbers()), "INTROBOSS": f"${INTRO_BOSS:02X}",
             "LVRAM": f"${BG3_MAP + 32 * LABEL_ROW:04X}", "LC0": str(LEFT + 1), "LC1": str(RIGHT - 1)}
     runs, syms = asar.assemble_into(rb.d, ASM, defs)
     start, end = region.cursor, syms["end"]
@@ -283,6 +286,19 @@ def apply(rb):
     rb.patch(0xC50CEB, bytes([0xA9, 0x10, 0x8D, 0x28, 0x1D, 0xA9]),
              bytes([0x22, syms["intro_label"] & 0xFF, syms["intro_label"] >> 8 & 0xFF, syms["intro_label"] >> 16,
                     0x80, 0xC50D48 - 0xC50CF1 & 0xFF]), "STAGE: stage intro text (JSL intro_label, BRA $0D48)")
+    # 2-7 (a boss stage) shows STAGE 2-7 at its start too (SB5 creates the intro task for $0D-$66 only)
+    from . import world1
+    rb.patch(0xC50CC9, bytes.fromhex("C9 0D 90 0B C9 67 B0 07"),
+             b"\x22" + le24(syms["intro_which"]) + bytes([0xB0, 0xC50CD8 - 0xC50CCF, 0xEA, 0xEA]),
+             "stage intro: which stages show STAGE w-s (asm/pause.asm intro_which: + 2-7)")
+    # its countdown (`DEC $0CFF,X` / `BEQ` / `RTL`): 2-7's text goes when the Sun Mask starts down (intro_tick);
+    # not over -> the RTL at $C5:0CD8
+    rb.patch(0xC50D4D, bytes.fromhex("DE FF 0C F0 01 6B"),
+             b"\x22" + le24(syms["intro_tick"]) + bytes([0xD0, (0xC50CD8 - 0xC50D53) & 0xFF]),
+             "stage intro: its countdown through intro_tick (2-7: gone as the boss comes down)")
+    o = world1.NUMBERS + 2 * INTRO_BOSS & 0x3FFFFF
+    rb.patch(world1.NUMBERS + 2 * INTRO_BOSS, bytes(rb.d[o:o + 2]), (2007).to_bytes(2, "little"),
+             "World 2: stage $6A (2-7) shows 2-7 at its start")
     rb.patch(0xC5009E, bytes.fromhex("20 B7 00 F0"), b"\x5C" + le24(syms["pm_tick"]),
              "pause: each paused frame runs the menu instead of the Start test (asm/pause.asm pm_tick)")
     # the music keeps playing through the pause (as in SB6): skip SB5's driver commands group $10 id 6 (pause the

@@ -415,17 +415,28 @@ TABLE["w26m"] = dict(
                          (4, 16, _ORGAN26, .035, .045), (5, 16, _ORGAN26, .040, .030), (6, 16, _ORGAN26, .030, .040),
                          (4, 5, _EP, .040, .040), (5, 5, _EP, .040, .040), (6, 12, _MAR, .030, .060),
                          (5, 12, _MAR, .050, .030), (5, 55, _HIT26, .100, .100), (1, 69, _LEAD, .050, .050)]))
+# 2-7's treble was too loud (the owner's call) next to SB6 Unity's Stage_2-7.wav (aligned, music-only renders, 0-30 s):
+# 1-2 kHz +3.3 dB, 2-4 kHz +3.7 dB over Unity's share; its organ arpeggios (program 16, notes 64-102, sample $0E) made
+# half of 1-4 kHz: an octave lower as 2-6's and 9 dB quieter, the electric piano (same sample) too, the brass / saw
+# lead ($05) 4 dB, the snare 2.4 dB, hats / splash 5 dB -> 1-2 kHz +0.6, 2-4 kHz -0.3 (above 5 kHz the renderer's
+# cubic interpolation, brighter than the S-DSP's Gaussian one, keeps no reference)
+# Its organ (program 16, ~2000 notes of 1/3 beat, notes 64-102, every part of the song) sounded like a laser next to
+# Unity's pipe organ (the owner's call): sample $0E (a loop with a strong 2nd harmonic, 0.82, and another wave before
+# it) with an instant attack zapped on each note. Now $08 (the same SB2 set: a hollow wave, odd harmonics 1 / 0.25 /
+# 0.10, a stopped pipe's) with a 24 ms attack (ADSR A = $B: a pipe's speech), an octave lower as before.
+_ORGAN27 = (0x08, 48, -12)
 TABLE["w27m"] = dict(
     midi="SB2 midi/boss-machine.mid", row=352941 / 4000, level=0x148, beats=(0, 0, 232),
-    inst={0x09: (0xFF, 0xE0), **{k: v for k, v in TABLE["w26m"]["inst"].items() if k != 0x22}}, release=0xBA,
-    tracks=_boss_tracks(8, [(38, 0x02, 1.018, .119), (35, 0x0B, .36, .103), (28, 0x0B, .5, .080), (55, 0x02, 2.0, .060),
-                            (47, 0x0B, .6, .070), (48, 0x0B, .7, .070), (42, 0x02, 2.42, .060), (45, 0x0B, .55, .070)],
+    inst={0x09: (0xFF, 0xE0), 0x08: (0xFB, 0xE0), **{k: v for k, v in TABLE["w26m"]["inst"].items() if k != 0x22}},
+    release=0xBA,
+    tracks=_boss_tracks(8, [(38, 0x02, 1.018, .090), (35, 0x0B, .36, .103), (28, 0x0B, .5, .080), (55, 0x02, 2.0, .033),
+                            (47, 0x0B, .6, .070), (48, 0x0B, .7, .070), (42, 0x02, 2.42, .033), (45, 0x0B, .55, .070)],
                         [(1, (37, 38), _BASS, .095, .090), (2, 69, _LEAD, .060, .070),
-                         (3, (57, 81), _BRASS, .055, .045), (4, 81, _BRASS, .045, .055), (5, 57, _BRASS, .050, .040),
+                         (3, (57, 81), _BRASS, .035, .029), (4, 81, _BRASS, .029, .035), (5, 57, _BRASS, .032, .026),
                          (6, 69, _LEAD, .045, .050), (7, 55, _HIT, .090, .090), (3, 69, _LEAD, .040, .040),
-                         (4, (69, 57), _BRASS, .040, .040), (4, 5, _EP, .040, .040), (6, 5, _EP, .040, .040),
-                         (7, 5, _EP, .040, .040), (5, 16, _ORGAN, .040, .030), (6, 16, _ORGAN, .030, .040),
-                         (7, 16, _ORGAN, .035, .035), (5, 12, _MAR, .030, .050), (6, 12, _MAR, .050, .030),
+                         (4, (69, 57), _BRASS, .026, .026), (4, 5, _EP, .014, .014), (6, 5, _EP, .014, .014),
+                         (7, 5, _EP, .014, .014), (5, 16, _ORGAN27, .014, .011), (6, 16, _ORGAN27, .011, .014),
+                         (7, 16, _ORGAN27, .013, .013), (5, 12, _MAR, .030, .050), (6, 12, _MAR, .050, .030),
                          (7, 12, _MAR, .040, .040)]))
 
 

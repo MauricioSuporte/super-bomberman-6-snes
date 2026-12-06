@@ -151,6 +151,31 @@ endmacro
 !HA    = !CB+$C4
 !HT    = !CB+$C6
 !SAF   = !CB+$C8          ;   angry: animation frames
+!SAST  = !CB+$E0          ;   angry: state (0 still, 1 circle, 2 chase, 3 still), its frames left (word), the chase's
+!SAT   = !CB+$E1          ;   way (word, 1/256 of a turn . 1/256), frames to its next aim, the angle wanted, its target
+!SAAN  = !CB+$E3          ;   seat, the circle's center x / y (px words), how far round (word), its start angle, the
+!SART  = !CB+$E5          ;   target's distance, scratch
+!SADS  = !CB+$E6
+!SATG  = !CB+$E7
+!SACX  = !CB+$E8
+!SACY  = !CB+$EA
+!SATH  = !CB+$EC
+!SAA0  = !CB+$EE
+!SADI  = !CB+$EF
+!SATMP = !CB+$F0
+!SBK   = !CB+$F1          ;   intro: frames its closed face (the blink) was on the screen
+!SBC   = !CB+$F2          ;   frames to its next look for bombs it touches (0-2)
+!SROT  = !CB+$F3          ;   NMIs left with OBJ priority rotation from its OAM entries (sun_nmi)
+!SAPP  = !CB+$F4          ;   1 = sun_nmi sets the next two with the OAM it sends
+!SSC   = !CB+$F5          ;   BG2SC ($0369) for its face's buffer on the screen
+!SVIS  = !CB+$F6          ;   BG2 on ($030F bit 1)
+!SJW   = !CB+$CA          ;   hidden: frames since sun_start (word; its descent waits for the start jingle's end)
+!MSTEP = !CB+$CC          ;   its end: the Magnet Bomber's death step, frames left of it, picture ($FF none), 1 = on
+!MFR   = !CB+$CD
+!MPIC  = !CB+$CE
+!MON   = !CB+$CF
+!SWIN  = !CB+$D0          ;   1: HDMA 7 window 1 hides BG2 where its face would wrap (coming down); saved $0306, $0311
+!SWSV  = !CB+$D1
 !CBUF0 = $3400            ; VRAM: buffer tiles, maps (BG2SC values), first tile
 !CBUF1 = $3800
 !CSC0  = $48
@@ -232,6 +257,8 @@ clown_task:
     lda #$04
     sta.l $7E1D1E
 .shown:
+    lda.l !CKIND                ; (the sun: sun_nmi sets BG2 on / off with its eyes' OAM)
+    bne .own
     lda.l !CVIS
     beq .hide
     lda.l $7E030F
@@ -241,6 +268,7 @@ clown_task:
     lda.l $7E030F
     and #$FD
 +   sta.l $7E030F
+.own:
     plp
     rtl
 
@@ -1071,7 +1099,11 @@ pic_tick:
     sep #$30
     rts
 .idle:
-    lda.l !CSHOW
+    lda.l !CKIND                ; the sun: no new upload until sun_nmi has shown the last buffer switch (the
+    beq +                       ; hidden buffer would still be on the screen)
+    lda.l !SAPP
+    bne .rts
++   lda.l !CSHOW
     tax
     lda.l !CSHW
     cmp #!CPICS
@@ -1100,6 +1132,10 @@ pic_tick:
     rts
 
 setsc:
+    lda.l !CKIND                ; the sun: sun_oam sets it, with its eyes and BG2 on / off, at one place of the frame
+    beq setsc_now
+    rts
+setsc_now:
     lda.l !CSHOW
     beq +
     lda #!CSC1
@@ -1514,9 +1550,9 @@ setpal:
 .rts:
     rts
 .sun:
-    lda.l !SLONG+14,x
+    lda.l !SLONG+!SCOLS,x
     sta.w $2910+32*!CPAL1+2,y
-    lda.l !SLONG+14+30,x
+    lda.l !SLONG+!SCOLS+30,x
     sta.w $2910+32*!CPAL2+2,y
     inx
     inx
@@ -2343,7 +2379,7 @@ boom_pic:                       ; SB1 $C6:2F23: pictures 4-8 for 5, 4, 2, 1, 1 f
 ; priority 1: they show through the eye holes), its stars the clown's shots, its heart one OBJ. Phases (!CPH):
 ; 0 hidden, 1 it comes down from behind the HUD, 2 intro (eyes look down, spin), 3 fight (a diagonal bounce,
 ; every !SEVERY frames a wink: 8 stars, or a kiss: a heart flying after the nearest player; a flame on the heart
-; makes it angry: !SFRZ frames still, then it chases), 4 hurt, 5 dying (explosions), 6 blinking out, 7 gone
+; makes it angry: `angry`), 4 hurt, 5 dying (explosions), 6 blinking out, 7 gone
 ; (the clown's ph_sunk: the win, the next stage !SNEXT). Players' pads held (!CHOLD) in 0-2 and 5-7.
 sun_start:
     jsl clown_start
@@ -2353,13 +2389,21 @@ sun_start:
     sta.l !CKIND
     lda #!SHP
     sta.l !CHITS
-    lda #!SWAIT
+    lda #!SJINGLE               ; (its descent: SJINGLE frames after the start jingle's request, sp_wait)
     sta.l !CTIM
     lda #$00
     sta.l !CTIM+1
     sta.l !CWANT
     sta.l !SNXT
     sta.l !HA
+    sta.l !SJW
+    sta.l !SJW+1
+    sta.l !MON
+    sta.l !SWIN
+    sta.l !SBK
+    sta.l !SBC
+    sta.l !SAPP
+    sta.l $7FFB04               ; (asm/game_sfx.asm vs_ask sets it at the start jingle's request)
     lda #$FF                    ; (setpal loads its colors when it shows)
     sta.l !CFL
     lda #!SX0
@@ -2383,7 +2427,7 @@ sun_start:
 
 sun_body:
     lda.l !CPH
-    cmp #$08
+    cmp #$09
     bcc +
     rtl
 +   lda #$00
@@ -2401,21 +2445,38 @@ sun_body:
 +   jsr place
     jsr sun_blink
     jsr pic_tick
+    jsr sun_win
     rtl
 .phases:
-    dw sp_wait, sp_down, sp_intro, sp_fight, sp_hurt, sp_dying, sp_blink, ph_sunk
+    dw sp_wait, sp_down, sp_intro, sp_fight, sp_hurt, sp_dying, sp_blink, sp_magnet, ph_sunk
 
+; hidden until the start jingle is over: !SJINGLE frames after its request (SB5 asks for the music then; Unity's boss
+; comes down once its intro jingle has played), or !SJMAX frames after sun_start without one
 sp_wait:
+    rep #$20
+    lda.l !SJW
+    inc a
+    sta.l !SJW
+    cmp.w #!SJMAX
+    sep #$20
+    bcs .go
+    lda.l $7FFB04
+    beq .rts
     jsr tick
-    bne +
+    bne .rts
+.go:
     lda #$00
     jsr setpal
     lda #!SDOWNT
     sta.l !CTIM
+    lda #$00
+    sta.l !CTIM+1
     lda #$01
     sta.l !CVIS
     sta.l !CPH
-+   rts
+    jsr swin_on
+.rts:
+    rts
 
 ; !SDOWNT frames from !SYTOP (above the field, behind the HUD) to !SY0
 sp_down:
@@ -2435,6 +2496,7 @@ sp_down:
     sta.l !CTIM
     lda #$02
     sta.l !CPH
+    jsr swin_off
 +   rts
 
 ; still: the eyes look down, then turn round once (counterclockwise), then the fight
@@ -2443,12 +2505,13 @@ sp_intro:
     beq .go
     cmp #!SSPIN
     bcs .rts
-    cmp #!SSPIN-32
+    cmp #!SSPIN-64
     bcc .down
-    sta.l !CT0                  ; one turn from down, 4 frames a direction
-    lda #!SSPIN-1+24
+    sta.l !CT0                  ; one turn from down, 8 frames a direction
+    lda #!SSPIN-1+48
     sec
     sbc.l !CT0
+    lsr a
     lsr a
     lsr a
     and #$07
@@ -2458,8 +2521,30 @@ sp_intro:
 .down:
     lda #$06
     sta.l !SDIR
+    lda.l !CTIM                 ; then a blink of both eyes (Unity's Closed.png): its closed face !SBLKN frames on the
+    cmp #!SBLINK                ; screen, then open again before the fight
+    bcs .rts
+    lda.l !SBK
+    cmp #!SBLKN
+    bcs .open
+    lda #!PCLOSED
+    sta.l !CWANT
+    lda.l !CSHOW
+    tax
+    lda.l !CPIC,x
+    cmp #!PCLOSED
+    bne .rts
+    lda.l !SBK
+    inc a
+    sta.l !SBK
+    rts
+.open:
+    lda #!PWALK
+    sta.l !CWANT
     rts
 .go:
+    lda #!PWALK
+    sta.l !CWANT
     lda #$00
     sta.l !CHOLD
     rep #$20
@@ -2480,11 +2565,9 @@ sp_fight:
     bcs .hit
 +   jsr sun_touch
     rep #$20
-    lda.l !SANG
-    beq .calm
-    dec a
-    sta.l !SANG
+    lda.l !SANG                 ; (angry: its own states, !SANG back to 0 at their end)
     sep #$20
+    beq .calm
     jmp angry
 .calm:
     sep #$20
@@ -2526,21 +2609,24 @@ sp_fight:
 .rts:
     rts
 .hit:
-    lda #$00
+    lda #$00                    ; (an angry one stays angry: the flame that broke its heart often hurts it next)
     sta.l !SPOSE
-    sta.l !SANG
-    sta.l !SANG+1
     lda.l !CHITS
     dec a
     sta.l !CHITS
     beq .death
     jsr hp_pal
-    lda #!SHURT
+    lda #!SINV
+    sta.l !CINV
+    rep #$20                    ; angry: it goes on (Unity: only its invulnerable blink), no hurt stop
+    lda.l !SANG
+    sep #$20
+    beq +
+    jmp angry
++   lda #!SHURT
     sta.l !CTIM
     lda #$00
     sta.l !CTIM+1
-    lda #!SINV
-    sta.l !CINV
     lda #!PHURT
     sta.l !CWANT
     lda #$01
@@ -2561,8 +2647,11 @@ sp_fight:
     sep #$20
     lda #!PHURT
     sta.l !CWANT
-    lda #$01
+    lda #$06                    ; its death eyes from the fatal hit on, looking down (sun_eyes)
+    sta.l !SDIR
+    lda #$00
     sta.l !SEYE
+    lda #$01
     sta.l !CVIS
     lda #$05
     sta.l !CPH
@@ -2585,16 +2674,7 @@ sp_hurt:
 sp_dying:
     jsr tick
     beq .out
-    rep #$20
-    lda.l !CTIM
-    cmp.w #!SDIE-60             ; the damaged eyes for a second, then looking down
-    sep #$20
-    bne +
-    lda #$00
-    sta.l !SEYE
-    lda #$06
-    sta.l !SDIR
-+   lda.l !CEXT
+    lda.l !CEXT
     inc a
     sta.l !CEXT
     and #$03
@@ -2624,10 +2704,321 @@ sp_blink:
     lda #$00
     sta.l !CVIS
     sta.l !HA
-    lda #$10
-    sta.l !CTIM
+    sta.l !MON
     lda #$07
     sta.l !CPH
+    rts
+
+; its end (Unity's EndStageAfterMagnetRunner): the Magnet Bomber where it died, its death steps (features/sunmask.py
+; magnet(): !MAGS [picture, frames]), then !MAGW frames more (2 s of its death + 1 s), then ph_sunk (16 frames, the win)
+sp_magnet:
+    lda.l !MON
+    bne .run
+    jsr mag_load                ; its tiles into the page of the stars / heart / eyes, its colors into their palette
+    lda #$00
+    ldx #$07
+-   sta.l !SHA,x
+    dex
+    bpl -
+    ldx #$03
+-   sta.l !EXA,x
+    dex
+    bpl -
+    sta.l !MSTEP
+    lda #$FF
+    sta.l !MPIC
+    lda #$01
+    sta.l !MON
+    lda #$08                    ; (the VRAM queue sends them meanwhile)
+    sta.l !MFR
+    rts
+.run:
+    lda.l !MFR
+    beq .wait
+    dec a
+    sta.l !MFR
+    bne .rts
+    lda.l !MSTEP
+    asl a
+    tax
+    lda.l !MAGS+1,x
+    beq .over
+    sta.l !MFR
+    lda.l !MAGS,x
+    sta.l !MPIC
+    lda.l !MSTEP
+    inc a
+    sta.l !MSTEP
+    rts
+.over:
+    lda #$FF
+    sta.l !MPIC
+    rep #$20
+    lda.w #!MAGW-16
+    sta.l !CTIM
+    sep #$20
+    rts
+.wait:
+    jsr tick
+    bne .rts
+    lda #$10
+    sta.l !CTIM
+    lda #$08
+    sta.l !CPH
+.rts:
+    rts
+
+; 64 tiles (!MAGT) at the body's OBJ tiles (VRAM $6000 + 16 x !CTB) through SB5's VRAM queue, 8 entries of 8 tiles;
+; its 15 colors (!MAGC) into the body's OBJ palette (CGRAM copy, all sent at the next NMI)
+mag_load:
+    phb
+    pea.w ((!MAGT>>16)<<8)|(!MAGT>>16)
+    plb
+    plb
+    rep #$30
+    lda.l !CTB
+    and.w #$01FF
+    asl a
+    asl a
+    asl a
+    asl a
+    clc
+    adc.w #$6000
+    sta.l !CT0
+    ldy.w #$0000
+.ent:
+    lda.l $7E0357
+    tax
+    lda.w #$0084
+    sta.l $7E8000,x
+    lda.w #$0100
+    sta.l $7E8002,x
+    lda.l !CT0
+    sta.l $7E8004,x
+    clc
+    adc.w #$0080
+    sta.l !CT0
+    txa
+    clc
+    adc.w #6
+    tax
+.copy:
+    lda.w !MAGT&$FFFF,y
+    sta.l $7E8000,x
+    inx
+    inx
+    iny
+    iny
+    tya
+    and.w #$00FF
+    bne .copy
+    txa
+    and.w #$3FFF
+    sta.l $7E0357
+    cpy.w #$0800
+    bcc .ent
+    lda.l !CSL
+    and.w #$0007
+    asl a
+    asl a
+    asl a
+    asl a
+    asl a
+    tax
+    ldy.w #$0000
+-   lda.w !MAGC&$FFFF,y
+    sta.l $7E2A12,x
+    inx
+    inx
+    iny
+    iny
+    cpy.w #30
+    bcc -
+    sep #$30
+    lda #$01
+    sta.l $7E0351
+    plb
+    rts
+
+; OAM: the Magnet Bomber's picture !MPIC (32 x 32: 16x16 OBJ at tiles 4 p, 4 p + 2, 4 p + 32, 4 p + 34) on the center
+sun_moam:
+    lda.l !CPH
+    cmp #$07
+    bne +
+    lda.l !MPIC
+    cmp #$04
+    bcc ++
++   rts
+++
+    lda #$30
+    sta.l !OPRI
+    lda #$00
+    sta.l !OFL
+    sta.l !OTL+1
+    ldx #$00
+.one:
+    phx
+    lda.l !MPIC                 ; (spr uses !CT3)
+    asl a
+    asl a
+    clc
+    adc.l .tl,x
+    sta.l !OTL
+    rep #$20
+    lda.l !CXP
+    xba
+    and.w #$00FF
+    sec
+    sbc.w #16
+    sta.l !OFX
+    lda.l !CYP
+    xba
+    and.w #$00FF
+    sec
+    sbc.w #16
+    sta.l !OFY
+    sep #$20
+    lda.l .dx,x
+    clc
+    adc.l !OFX
+    sta.l !OFX
+    lda.l !OFX+1
+    adc #$00
+    sta.l !OFX+1
+    lda.l .dy,x
+    clc
+    adc.l !OFY
+    sta.l !OFY
+    lda.l !OFY+1
+    adc #$00
+    sta.l !OFY+1
+    jsr spr
+    plx
+    inx
+    cpx #$04
+    bne .one
+.rts:
+    rts
+.tl:
+    db 0, 2, 32, 34
+.dx:
+    db 0, 16, 0, 16
+.dy:
+    db 0, 0, 16, 16
+
+; coming down (!SWIN): BG2 in window 1 on the main screen, HDMA 7 sets window 1 per line (!CHT, rebuilt every frame
+; from the BG2 scroll $0321): lines 21-23 (the HUD's, BG2 the face's map there) and, while the face's top part would
+; wrap to the bottom of the screen (its top line t = -$0321 over 160), lines t-223
+swin_on:
+    lda.l $7E0306
+    sta.l !SWSV
+    ora #$20                    ; W12SEL: BG2 window 1 on
+    sta.l $7E0306
+    lda.l $7E0311
+    sta.l !SWSV+1
+    ora #$02                    ; TMW: BG2
+    sta.l $7E0311
+    lda #$01
+    sta.l !SWIN
+    jsr sun_win
+    lda #$01                    ; HDMA 7: window 1 left / right per line
+    sta.l $004370
+    lda #$26
+    sta.l $004371
+    lda.b #!CHT
+    sta.l $004372
+    lda.b #!CHT>>8
+    sta.l $004373
+    lda.b #!CHT>>16
+    sta.l $004374
+    lda.l $7E033E               ; channel 7 on (SB5 reloads $0AEA from $033E)
+    ora #$80
+    sta.l $7E033E
+    lda.l $7E0AEA
+    ora #$80
+    sta.l $7E0AEA
+    rts
+
+swin_off:
+    lda.l !SWIN
+    beq .rts
+    lda #$00
+    sta.l !SWIN
+    lda.l !SWSV
+    sta.l $7E0306
+    lda.l !SWSV+1
+    sta.l $7E0311
+    lda.l $7E033E
+    and #$7F
+    sta.l $7E033E
+    lda.l $7E0AEA
+    and #$7F
+    sta.l $7E0AEA
+.rts:
+    rts
+
+sun_win:
+    lda.l !SWIN
+    bne +
+    rts
++   ldx #$00
+    lda #21
+    ldy #$00
+    jsr .emit
+    lda #3
+    ldy #$01
+    jsr .emit
+    lda.l $7E0321
+    eor #$FF
+    inc a
+    cmp #161
+    bcc .flat
+    cmp #224
+    bcs .flat
+    sta.l !CT0
+    sec
+    sbc #24
+    ldy #$00
+    jsr .emit
+    lda #224
+    sec
+    sbc.l !CT0
+    ldy #$01
+    jsr .emit
+    bra .end
+.flat:
+    lda #200
+    ldy #$00
+    jsr .emit
+.end:
+    lda #$00
+    sta.l !CHT,x
+    rts
+.emit:                          ; A lines (0: none), Y 0 no window / 1 the whole line
+    cmp #$00
+    beq .r
+    cmp #128
+    bcc .one
+    sec
+    sbc #127
+    pha
+    lda #127
+    jsr .one
+    pla
+    bra .emit
+.one:
+    sta.l !CHT,x
+    inx
+    lda #$FF
+    cpy #$00
+    beq +
+    lda #$00
++   sta.l !CHT,x
+    inx
+    eor #$FF
+    sta.l !CHT,x
+    inx
+.r:
     rts
 
 ; fight / hurt: BG2 off 4 frames in 8 while invulnerable
@@ -2646,6 +3037,40 @@ sun_blink:
 .rts:
     rts
 
+; SB5's OAM DMA in the NMI ($C0:1528, after it): while the Sun Mask is drawn, OBJ priority rotation from OAM entry
+; 104 (OSL: its heart, eyes, explosions). A bomber's OBJ (entries 0-103, priority 2) over its heart (priority 3) would
+; win the OBJ pixel and then go behind its face's priority-1 tiles: its heart under its face. Real hardware's
+; $2103 bit 7 (the first OBJ = $2102 / 2), written after the DMA; SB5 writes 0 / 0 before the next one.
+sun_nmi:
+    lda #$01
+    sta.l $00420B
+    lda.l !CKIND                ; (every other stage: one test; !CKIND = 1 only on 2-7)
+    bne +
+    rtl
++   lda.l !SAPP                 ; its face's buffer and BG2 on / off with the OAM just sent (sun_oam)
+    beq ++
+    lda.l !SSC
+    sta.l $7E0369
+    lda.l $7E030F
+    and #$FD
+    sta.l $7E030F
+    lda.l !SVIS
+    beq +
+    lda.l $7E030F
+    ora #$02
+    sta.l $7E030F
++   lda #$00
+    sta.l !SAPP
+++  lda.l !SROT
+    beq +
+    dec a
+    sta.l !SROT
+    lda #$D0
+    sta.l $002102
+    lda #$80
+    sta.l $002103
++   rtl
+
 sun_inv:
     lda.l !CINV
     beq +
@@ -2653,15 +3078,126 @@ sun_inv:
     sta.l !CINV
 +   rts
 
-; a live seat within !SRAD px of its center on both axes dies
+; a live seat whose center is under !SRAD px from its center dies (Unity's CircleCollider2D, radius 2 units), and a
+; bomb at rest or rolling under !SBRAD px from it is gone, given back to its owner (Unity's destroyBombsOnTouch: SB5's
+; $C5:189E, a bomb on a cell taken away without its fire), every 3rd frame
 sun_touch:
-    lda.l !CXP+1
-    sta.l !CTX
-    lda.l !CYP+1
-    sta.l !CTY
-    lda #!SRAD
-    sta.l !CRAD
-    jmp touch
+    ldx #$00
+.seat:
+    jsr alive
+    bcc .next
+    lda $182A,x
+    clc
+    adc #$08
+    sec
+    sbc.l !CXP+1
+    jsr dabs
+    cmp #!SRAD
+    bcs .next
+    sta.l !CT1
+    lda $1872,x
+    clc
+    adc #$08
+    sec
+    sbc.l !CYP+1
+    jsr dabs
+    cmp #!SRAD
+    bcs .next
+    sta.l !CT1+1
+    jsr dist2
+    cmp.w #!SRAD*!SRAD
+    sep #$20
+    bcs .next
+    lda.l !CKM
+    ora.l bits,x
+    sta.l !CKM
+.next:
+    inx
+    cpx #$04
+    bcc .seat
+    lda.l !SBC
+    inc a
+    cmp #$03
+    bcc +
+    lda #$00
++   sta.l !SBC
+    beq +
+    rts
++   ldx #$13
+.bomb:
+    lda $0E40,x
+    beq .nb
+    lda $0E90,x
+    bit #$E8
+    bne .nb
+    lda $0E7C,x
+    asl a
+    asl a
+    asl a
+    asl a
+    clc
+    adc #$08
+    sec
+    sbc.l !CXP+1
+    jsr dabs
+    cmp #!SBRAD
+    bcs .nb
+    sta.l !CT1
+    lda $0E7C,x
+    and #$F0
+    clc
+    adc #$08
+    sec
+    sbc.l !CYP+1
+    jsr dabs
+    cmp #!SBRAD
+    bcs .nb
+    sta.l !CT1+1
+    jsr dist2
+    cmp.w #!SBRAD*!SBRAD
+    sep #$20
+    bcs .nb
+    phx
+    lda $0E7C,x
+    jsl $C5189E
+    plx
+.nb:
+    dex
+    bpl .bomb
+    rts
+
+; A - B (8-bit, carry from the SBC) -> its size
+dabs:
+    bcs +
+    eor #$FF
+    inc a
++   rts
+
+; !CT1 / !CT1+1 = |dx| / |dy| -> A (M 16-bit on return) = dx^2 + dy^2 (the multiplier)
+dist2:
+    lda.l !CT1
+    sta.l $004202
+    sta.l $004203
+    nop
+    nop
+    nop
+    nop
+    rep #$20
+    lda.l $004216
+    sta.l !CT2
+    sep #$20
+    lda.l !CT1+1
+    sta.l $004202
+    sta.l $004203
+    nop
+    nop
+    nop
+    nop
+    rep #$20
+    lda.l $004216
+    clc
+    adc.l !CT2
+    rts
 
 ; diagonal, turned back at the box's sides (SunMaskMovement: ForceDiagonal, a bounce)
 bounce:
@@ -2696,45 +3232,241 @@ sun_lo:
 sun_hi:
     dw !SXHI<<8, !SYHI<<8
 
-; angry (its heart was burnt): !SANG frames; still while over !SANGT - !SFRZ, then after the nearest player
+; angry (its heart was burnt), Unity's AngryRoutine: !SAST 0 still !SFRZ frames, 1 a clockwise circle of !SARAD px
+; from where it is, toward its target (!SACIRC frames), 2 after it !SACHT frames (aim taken every !SARET frames, turning
+; at most !SATMIN + 4 x distance 1/256 of a turn a frame, !SAVNEAR + 5/8 x distance 1/256 px a frame (at least !SAVMIN):
+; slower than a walking bomber when near), 3 still !SASTOP frames (its walking face for the last half); then its bounce.
+; Target: the nearest seat when it gets angry (!SATG); it gone, the chase ends.
 angry:
-    lda.l !SAF
-    inc a
-    sta.l !SAF
-    lsr a
-    lsr a
-    lsr a
-    and #$03
-    tax
-    lda.l .pics,x
+    lda.l !SAST
+    cmp #$03
+    bne .face
+    lda.l !SAT
+    cmp #!SASTOP/2
+    bcs .face
+    lda #!PWALK
     sta.l !CWANT
-    rep #$20
-    lda.l !SANG
-    beq .end
-    cmp.w #!SANGT-!SFRZ
-    sep #$20
-    bcs .rts
-    jsr target
-    cpy #$FF
-    beq .rts
-    lda $182A,y
-    clc
-    adc #$08
-    ldx #$00
-    jsr .step
-    lda $1872,y
-    clc
-    adc #$08
-    ldx #$02
-.step:                          ; one axis toward A (X = 0 x, 2 y): !SCHASE a frame, kept in the box
-    cmp.l !CXP+1,x
-    beq .rts
-    rep #$20
-    lda.w #!SCHASE
+    bra .state
+.face:
+    lda.l !CWANT                ; its 3 angry faces in turns, the next one wanted once the last is on the screen
+    cmp #!PANGRY                ; (a face takes 4 frames into the hidden BG2 buffer: 4 frames each; Unity: 0.05 s)
+    bcc .first
+    lda.l !CSHOW
+    tax
+    lda.l !CPIC,x
+    cmp.l !CWANT
+    bne .state
+    inc a
+    cmp #!PANGRY+3
+    bcc +
+.first:
+    lda #!PANGRY
++   sta.l !CWANT
+.state:
+    lda.l !SAST
+    asl a
+    tax
+    jmp (.st,x)
+.st:
+    dw .still, .circle, .chase, .stop
+
+.still:
+    jsr .dec
+    bne .rts
+    lda.l !SATG
+    tay
+    jsr alive_y
     bcs +
-    lda.w #-!SCHASE
+    jmp .tostop
++
+    jsr aim
+    sta.l !SAA0
+    clc                         ; center = here - !SARAD toward it
+    adc #$80
+    jsr .ofs                    ; !CT0 / !CT1 = !SARAD (cos, sin) of A
+    rep #$20
+    lda.l !CXP+1
+    and.w #$00FF
+    clc
+    adc.l !CT0
+    sta.l !SACX
+    lda.l !CYP+1
+    and.w #$00FF
+    clc
+    adc.l !CT1
+    sta.l !SACY
+    lda.w #$0000
+    sta.l !SATH
+    lda.w #!SACIRC
+    sta.l !SAT
+    sep #$20
+    lda #$01
+    sta.l !SAST
+.rts:
+    rts
+.tostop:
+    rep #$20
+    lda.w #!SASTOP
+    sta.l !SAT
+    sep #$20
+    lda #$03
+    sta.l !SAST
+    rts
+
+.circle:
+    rep #$20
+    lda.l !SATH
+    clc
+    adc.w #!SACSTEP
+    sta.l !SATH
+    sep #$20
+    xba
+    clc
+    adc.l !SAA0
+    jsr .ofs
+    rep #$20
+    lda.l !SACX
+    clc
+    adc.l !CT0
+    xba
+    and.w #$FF00
+    ldx #$00
+    jsr .clamp
+    lda.l !SACY
+    clc
+    adc.l !CT1
+    xba
+    and.w #$FF00
+    ldx #$02
+    jsr .clamp
+    sep #$20
+    jsr .dec
+    bne .rts
+    lda.l !SATG
+    tay
+    jsr alive_y
+    bcs +
+    jmp .tostop
++
+    jsr aim
+    sta.l !SADS
+    sta.l !SAAN+1
+    lda #$00
+    sta.l !SAAN
+    sta.l !SART
+    rep #$20
+    lda.w #!SACHT
+    sta.l !SAT
+    sep #$20
+    lda #$02
+    sta.l !SAST
+    rts
+
+.chase:
+    lda.l !SATG
+    tay
+    jsr alive_y
+    bcs +
+    jmp .tostop
++
+    lda.l !SART
+    dec a
+    bpl +
+    jsr aim
+    sta.l !SADS
+    lda #!SARET-1
++   sta.l !SART
+    lda.l !SADI                 ; distance (px), up to 112 (Unity's 7 units)
+    cmp #112
+    bcc +
+    lda #112
++   sta.l !CT2
+    rep #$20                    ; turn: !SATMIN + 4 d (1/256 of 1/256 of a turn)
+    and.w #$00FF
+    asl a
+    asl a
+    clc
+    adc.w #!SATMIN
+    sta.l !CT3
+    lda.l !SADS-1               ; (high byte: the angle wanted)
+    and.w #$FF00
+    sec
+    sbc.l !SAAN
+    bmi .left
+    cmp.l !CT3
+    bcc +
+    lda.l !CT3
+    bra +
+.left:
+    eor.w #$FFFF
+    inc a
+    cmp.l !CT3
+    bcc ++
+    lda.l !CT3
+++  eor.w #$FFFF
+    inc a
 +   clc
-    adc.l !CXP,x
+    adc.l !SAAN
+    sta.l !SAAN
+    lda.l !CT2                  ; speed: !SAVNEAR + 5/8 d, at least !SAVMIN
+    and.w #$00FF
+    sta.l !CT0
+    asl a
+    asl a
+    adc.l !CT0
+    lsr a
+    lsr a
+    lsr a
+    clc
+    adc.w #!SAVNEAR
+    cmp.w #!SAVMIN
+    bcs +
+    lda.w #!SAVMIN
++   sep #$20
+    sta.l !CT2
+    lda.l !SAAN+1
+    clc
+    adc #$40
+    jsr mulsin
+    clc
+    adc.l !CXP
+    ldx #$00
+    jsr .wall
+    sep #$20
+    lda.l !SAAN+1
+    jsr mulsin
+    clc
+    adc.l !CYP
+    ldx #$02
+    jsr .wall
+    sep #$20
+    jsr .dec
+    bne +
+    jmp .tostop
++   rts
+
+.stop:
+    jsr .dec
+    bne +
+    rep #$20
+    lda.w #$0000
+    sta.l !SANG
+    sep #$20
+    lda #!PWALK
+    sta.l !CWANT
++   rts
+
+; frames left - 1 (word) -> Z
+.dec:
+    rep #$20
+    lda.l !SAT
+    dec a
+    sta.l !SAT
+    sep #$20
+    rts
+
+; A (M 16-bit) = new x / y (X = 0 / 2): kept in its box
+.clamp:
     cmp.l sun_lo,x
     bcs +
     lda.l sun_lo,x
@@ -2742,16 +3474,231 @@ angry:
     bcc +
     lda.l sun_hi,x
 +   sta.l !CXP,x
-    sep #$20
-.rts:
     rts
-.end:
+
+; A (M 16-bit) = new x / y (X = 0 / 2): off its box it comes back in, its way mirrored (Unity's ResolveAngryChaseBounds)
+.wall:
+    cmp.l sun_lo,x
+    bcs +
+    lda.l sun_lo,x
+    bra .mirror
++   cmp.l sun_hi,x
+    bcc .ok
+    lda.l sun_hi,x
+.mirror:
+    sta.l !CXP,x
     sep #$20
-    lda #!PWALK
-    sta.l !CWANT
+    lda #$00                    ; x: 128 - angle; y: - angle
+    cpx #$00
+    bne +
+    lda #$80
++   sec
+    sbc.l !SAAN+1
+    sta.l !SAAN+1
+    lda #$00
+    cpx #$00
+    bne +
+    lda #$80
++   sec
+    sbc.l !SADS
+    sta.l !SADS
     rts
-.pics:
-    db !PANGRY, !PANGRY+1, !PANGRY+2, !PANGRY+1
+.ok:
+    sta.l !CXP,x
+    rts
+
+; A = angle -> !CT0 / !CT1 = !SARAD cos / sin (pixels, words)
+.ofs:
+    pha
+    clc
+    adc #$40
+    jsr mulsin_r
+    sta.l !CT0
+    sep #$20
+    pla
+    jsr mulsin_r
+    sta.l !CT1
+    sep #$20
+    rts
+
+; A (8-bit) = angle, !CT2 = factor (mulsin_r: !SARAD) -> A (M 16-bit on return) = factor sin(angle) / 128, signed
+; (the multiplier $4202: only the main loop uses it)
+mulsin:
+    tax
+    lda.l !CT2
+    bra +
+mulsin_r:
+    tax
+    lda #!SARAD
++   sta.l $004202
+    lda.l sintab,x
+    ldx #$00
+    cmp #$00
+    bpl +
+    eor #$FF
+    inc a
+    ldx #$01
++   sta.l $004203
+    rep #$20                    ; (8 cycles)
+    nop
+    nop
+    nop
+    lda.l $004216
+    asl a
+    xba
+    and.w #$00FF
+    cpx #$01
+    bne +
+    eor.w #$FFFF
+    inc a
++   rts
+
+; seat Y alive -> C (keeps X, Y)
+alive_y:
+    phx
+    tyx
+    jsr alive
+    plx
+    rts
+
+; Y = seat -> A = the angle toward it (0 right, 64 down), !SADI = its distance (px, about max + min / 2, up to 255)
+aim:
+    lda $182A,y
+    clc
+    adc #$08
+    sta.l !CT0
+    lda #$00
+    rol a
+    sta.l !CT0+1
+    lda $1872,y
+    clc
+    adc #$08
+    sta.l !CT1
+    lda #$00
+    rol a
+    sta.l !CT1+1
+    rep #$20
+    lda.l !CXP
+    xba
+    and.w #$00FF
+    sta.l !CT2
+    lda.l !CT0
+    sec
+    sbc.l !CT2
+    sta.l !CT0                  ; dx
+    lda.l !CYP
+    xba
+    and.w #$00FF
+    sta.l !CT2
+    lda.l !CT1
+    sec
+    sbc.l !CT2
+    sta.l !CT1                  ; dy
+    jsr .abs
+    lsr a
+    sta.l !CT3                  ; |dy| / 2
+    lda.l !CT0
+    jsr .abs
+    lsr a
+    sta.l !CT2                  ; |dx| / 2
+    sep #$20
+    lda #$00
+    sta.l !SATMP
+    rep #$20
+    lda.l !CT2
+    cmp.l !CT3
+    bcc +
+    beq +
+    pha                         ; |dx| > |dy|: min in !CT2, max in !CT3
+    lda.l !CT3
+    sta.l !CT2
+    pla
+    sta.l !CT3
+    sep #$20
+    lda #$01
+    sta.l !SATMP
+    rep #$20
++   lda.l !CT3
+    asl a
+    clc
+    adc.l !CT2
+    cmp.w #$0100
+    bcc +
+    lda.w #$00FF
++   sep #$20
+    sta.l !SADI
+    lda.l !CT3
+    bne +
+    lda #$40                    ; on it
+    rts
++   rep #$20
+    lda.l !CT2                  ; min * 32 / max (the divider $4204)
+    asl a
+    asl a
+    asl a
+    asl a
+    asl a
+    sta.l $004204
+    sep #$20
+    lda.l !CT3
+    sta.l $004206
+    nop                         ; (16 cycles)
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    lda.l $004214
+    tax
+    lda.l atantab,x
+    sta.l !CT2
+    lda.l !SATMP                ; |dx| > |dy|: that angle, else 64 - it
+    bne +
+    lda #$40
+    sec
+    sbc.l !CT2
+    sta.l !CT2
++   lda.l !CT0+1                ; dx < 0: 128 - a
+    bpl +
+    lda #$80
+    sec
+    sbc.l !CT2
+    sta.l !CT2
++   lda.l !CT1+1                ; dy < 0: - a
+    bpl +
+    lda #$00
+    sec
+    sbc.l !CT2
+    rts
++   lda.l !CT2
+    rts
+.abs:
+    bpl +
+    eor.w #$FFFF
+    inc a
++   rts
+
+sintab:                         ; 127 sin(2 pi i / 256): angle 0 right, 64 down (screen y)
+    db 0, 3, 6, 9, 12, 16, 19, 22, 25, 28, 31, 34, 37, 40, 43, 46
+    db 49, 51, 54, 57, 60, 63, 65, 68, 71, 73, 76, 78, 81, 83, 85, 88
+    db 90, 92, 94, 96, 98, 100, 102, 104, 106, 107, 109, 111, 112, 113, 115, 116
+    db 117, 118, 120, 121, 122, 122, 123, 124, 125, 125, 126, 126, 126, 127, 127, 127
+    db 127, 127, 127, 127, 126, 126, 126, 125, 125, 124, 123, 122, 122, 121, 120, 118
+    db 117, 116, 115, 113, 112, 111, 109, 107, 106, 104, 102, 100, 98, 96, 94, 92
+    db 90, 88, 85, 83, 81, 78, 76, 73, 71, 68, 65, 63, 60, 57, 54, 51
+    db 49, 46, 43, 40, 37, 34, 31, 28, 25, 22, 19, 16, 12, 9, 6, 3
+    db 0, -3, -6, -9, -12, -16, -19, -22, -25, -28, -31, -34, -37, -40, -43, -46
+    db -49, -51, -54, -57, -60, -63, -65, -68, -71, -73, -76, -78, -81, -83, -85, -88
+    db -90, -92, -94, -96, -98, -100, -102, -104, -106, -107, -109, -111, -112, -113, -115, -116
+    db -117, -118, -120, -121, -122, -122, -123, -124, -125, -125, -126, -126, -126, -127, -127, -127
+    db -127, -127, -127, -127, -126, -126, -126, -125, -125, -124, -123, -122, -122, -121, -120, -118
+    db -117, -116, -115, -113, -112, -111, -109, -107, -106, -104, -102, -100, -98, -96, -94, -92
+    db -90, -88, -85, -83, -81, -78, -76, -73, -71, -68, -65, -63, -60, -57, -54, -51
+    db -49, -46, -43, -40, -37, -34, -31, -28, -25, -22, -19, -16, -12, -9, -6, -3
+atantab:                        ; 256 / (2 pi) atan(i / 32), i = 0-32
+    db 0, 1, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 25, 26, 27, 28, 29, 29, 30, 31, 31, 32
 
 ; the eyes toward the nearest live player, in 8 directions (0 right, then counterclockwise)
 sun_look:
@@ -2915,30 +3862,54 @@ heart:
 +   lda.l !HY+1
     cmp #$D0
     bcs .move
+    ldx #$03                    ; a flame on a cell under any corner of its 16 x 16 (Unity: its collider in an explosion)
+.corner:
+    lda.l !HY+1
+    clc
+    adc.l .cy,x
     and #$F0
     sta.l !CT0
     lda.l !HX+1
+    clc
+    adc.l .cx,x
     lsr a
     lsr a
     lsr a
     lsr a
     ora.l !CT0
+    phx
     tax
     lda $1052,x
+    plx
     and #$04
-    beq .move
+    bne .burnt
+    dex
+    bpl .corner
+    bra .move
+.burnt:
     lda #$02
     sta.l !HA
-    lda.l !CPH
+    lda.l !CPH                  ; angry in its fight, also when the same flame hurt it (hurt, then angry)
     cmp #$03
+    beq ++
+    cmp #$04
     bne +
-    rep #$20
-    lda.w #!SANGT
+++  jsr target                  ; its target: the nearest seat (Unity: the bomb's owner)
+    cpy #$FF
+    beq +
+    tya
+    sta.l !SATG
+    lda #$01
     sta.l !SANG
-    sep #$20
     lda #$00
+    sta.l !SANG+1
     sta.l !SPOSE
     sta.l !SAF
+    sta.l !SAST
+    lda.b #!SFRZ
+    sta.l !SAT
+    lda #$00
+    sta.l !SAT+1
 +   rts
 .move:
     jsr target
@@ -2997,29 +3968,57 @@ heart:
     rts
 .speed:
     dw !SHV, !SHVD
+.cx:
+    db -6, 6, -6, 6
+.cy:
+    db -6, -6, 6, 6
 
 ; OAM (from clown_oam, DB = $7E, M/X 8-bit): its eyes behind the face, its heart
 sun_oam:
+    lda #$02                    ; (sun_nmi: its OBJ first)
+    sta.l !SROT
+    jsr sun_hoam                ; (OAM order: its heart over its eyes)
+    jsr sun_moam
     jsr sun_eyes
-    jmp sun_hoam
+    lda.l !CPH                  ; then its BG2 buffer and BG2 on / off from the same state as the eyes, for sun_nmi
+    cmp #$08                    ; to set in the NMI that sends this OAM (SB5's line IRQ sends $0369 / $030F every
+    bcs .rts                    ; frame, its NMI the OAM only after a whole main loop: set here, a lag frame showed
+    lda.l !CSHOW                ; the face without its eyes or the eyes alone)
+    beq +
+    lda #!CSC1
+    bra ++
++   lda #!CSC0
+++  sta.l !SSC
+    lda.l !CVIS
+    sta.l !SVIS
+    lda #$01
+    sta.l !SAPP
+.rts:
+    rts
 
 sun_eyes:
-    lda.l !CVIS
+    lda.l !CVIS                 ; with its face, always (phases 1-6; the HUD's lines hide both)
     bne +
     rts
-+   lda.l !CYP+1                ; (coming down: no eyes over the HUD)
-    cmp #$30
-    bcs +
-    rts
-+   cmp #$C0
++   lda.l !CPH
+    beq .none
+    cmp #$07
     bcc +
+.none:
     rts
 +   lda #$20
     sta.l !OPRI
     lda #$00
     sta.l !OTL+1
-    lda.l !SEYE
-    beq +
+    ldx #$06                    ; its fatal hit on: its death eyes, looking down
+    lda.l !CPH
+    cmp #$05
+    bcs .dir
+    lda.l !CSHOW                ; the damaged eyes with the damaged face on the screen (not before its upload is over)
+    tax
+    lda.l !CPIC,x
+    cmp #!PHURT
+    bne +
     lda #!TEYEHURT
     sta.l !OTL
     lda #$00
@@ -3029,6 +4028,7 @@ sun_eyes:
 +   lda.l !SDIR
     and #$07
     tax
+.dir:
     lda.l .tile,x
     sta.l !OTL
     lda.l .flip,x
@@ -3042,18 +4042,55 @@ sun_eyes:
     sec
     sbc.w #!SEYEX+8
     sta.l !OFX
-    lda.l !CYP
+    lda.l !OTL                  ; (the damaged eye is wider apart: its holes)
+    and.w #$00FF
+    cmp.w #!TEYEHURT
+    bne +
+    lda.l !OFX
+    sec
+    sbc.w #!SEYEXH-!SEYEX
+    sta.l !OFX
++   lda.l !CYP
     xba
     and.w #$00FF
-    sec
+    cmp.w #$00C0                ; (above the field, coming down)
+    bcc +
+    ora.w #$FF00
++   sec
     sbc.w #!SEYEY+8
     sta.l !OFY
     sep #$20
-    jsr spr
+    lda.l !CSHOW                ; the face on screen: its eye holes are !SEYEUP higher on the angry ones (Unity's
+    tax                         ; angryEyesYOffset), !SEYEUPH on the damaged one
+    lda.l !CPIC,x
+    ldx #!SEYEUPH
+    cmp #!PHURT
+    beq +
+    ldx #!SEYEUP
+    cmp #!PANGRY
+    bcc ++
+    cmp #!PANGRY+3
+    bcs ++
++   txa                         ; (!CT3+1 holds the right eye's flip)
+    sta.l !CT2
+    lda #$00
+    sta.l !CT2+1
     rep #$20
-    lda.l !OFX
-    clc
-    adc.w #2*!SEYEX
+    lda.l !OFY
+    sec
+    sbc.l !CT2
+    sta.l !OFY
+    sep #$20
+++  jsr spr
+    rep #$20
+    lda.l !OTL
+    and.w #$00FF
+    cmp.w #!TEYEHURT
+    lda.w #2*!SEYEX
+    bcc +
+    lda.w #2*!SEYEXH
++   clc
+    adc.l !OFX
     sta.l !OFX
     sep #$20
     lda.l !OFL
@@ -3252,6 +4289,7 @@ endif
     rts
 
 print "SYM sun_start ", hex(sun_start)
+print "SYM sun_nmi ", hex(sun_nmi)
 
 print "SYM clown_hold ", hex(!CHOLD)
 print "SYM clown_killseats ", hex(killseats)

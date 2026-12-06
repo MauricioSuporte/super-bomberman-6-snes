@@ -503,7 +503,8 @@ DROP_OPS = {0x10: {0x06: [bytes.fromhex("FF 8D DA"), bytes.fromhex("FF 8D DB"), 
             # 2-7 (SB5's zone 3 boss arena): the same, and its fixed soft blocks (FF F1 list $10): Unity's room has none
             # and SB5's boss start FF 7B 04 (its two rival seats: seat 4 died at the start) is 1-7's FF 7B 02
             world2.STAGE7: {0x01: [bytes([0x10]), (bytes.fromhex("FF 7B 04"), bytes.fromhex("FF 7B 02"))],
-                            0x04: [bytes.fromhex("FF F1")]},
+                            0x04: [bytes.fromhex("FF F1")],
+                            0x06: [bytes.fromhex("FF F3")]},    # (its springs, list 4: the field's outer ring)
             # 1-6's duels: the same 16 random soft blocks, drawn as the floor (SB1's tournament arena has none)
             0x67: {0x01: [bytes([0x10])]}, 0x69: {0x01: [bytes([0x10])]}, 0x6B: {0x01: [bytes([0x10])]}}
 

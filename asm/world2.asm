@@ -1108,10 +1108,18 @@ w26_dead:
 ; 2-6: none (no blinking at its start; a seat joining later gets SB5's rejoin shield, $C4:28CF)
 w26_shield:
     lda.l $7E1031
+    cmp #!STAGE7                ; 2-7 (Unity's boss stages): no start shield either; a rejoin's stays ($C4:28CF)
+    beq .none
     cmp #!STAGE6
     beq +
     lda #!FUSE
     sta $170A,x
+    rtl
+.none:
+    lda $15A2,x
+    and #$FB
+    sta $15A2,x
+    stz $170A,x
     rtl
 +   lda $15A2,x
     and #$FB

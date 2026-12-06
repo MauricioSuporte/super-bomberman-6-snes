@@ -82,8 +82,16 @@ Super Bomberman 6: SNES ROM hack of *Super Bomberman 5 (USA)*. See README.md
   last hit: Unity's escape (players held, nobody hit, its magnet bomb item, the gate opens, it walks into it and is gone:
   `w26_*`, `ESC6_*`, `s26_end`), music `w26m` (boss.mid, bass on `$05`, organ an octave lower, hits at their pitch);
   2-7 = stage `$6A` (SB5's zone 3 arena, a boss record as 1-7's, op `FF 1A F6 0B`): Unity's Sun Mask on 1-7's clown engine
-  (`sun_*` in `asm/sb1_enemies.asm`, `!CKIND` = 1; faces `features/sunmask.py`: 8x8 tiles, flipped ones shared), its
-  room `sb6_2-7` (`flames_only`), music `w27m` (boss-machine.mid), then World 3 (`$2B`); `qa_check.py boss27`. SB5's
+  (`sun_*` in `asm/sb1_enemies.asm`, `!CKIND` = 1; faces `features/sunmask.py`: 8x8 tiles, flipped ones shared; down after
+  the start jingle behind an HDMA 7 window (descent and intro at half Unity's speed), no "start" voice, no start shield,
+  a blink (closed face 7) before the fight, a broken heart -> Unity's angry (still, a circle, a lagging chase: `angry`, `aim`,
+  `mulsin`; hit while angry = only the blink, angry goes on), "STAGE 2-7" in its intro until it starts down (`pause.intro_which`, `intro_tick`), a circle of 32 px kills, bombs it touches are gone and given back (`sun_touch`, SB5's `$C5:189E`); eyes, BG2 buffer
+  and BG2 on / off decided together in `sun_oam` (eyes from the face on the screen), applied by `sun_nmi` after SB5's OAM DMA
+  (a lag frame keeps both; one `!CKIND` test on other stages: the voice ring has no NMI time to spare), which also rotates
+  OBJ priority (its heart over a bomber over its face); its end = the Magnet Bomber's death
+  in its OBJ page: `sp_magnet`, `sunmask.magnet()`; SB5's ring of springs dropped), its
+  room `sb6_2-7` (`flames_only`), music `w27m` (boss-machine.mid, organ = sample `$08`; SB2's own 3-7 song, squeezed into the ARAM, was rejected), then World 3 (`$2B`);
+  `qa_check.py boss27` (screenshots of every frame: `tools/qa/sun_screen.py`). SB5's
   other zone 2 stages `$1D-$22` are out (their maps freed). Its stages go through every stage suite, coop4 and flames.
 * Title OPTIONS: `features/options.py` turns it into a title submenu (DISCORD ->
   QR code from `assets/options/discord_qr.png`, BG3 set 5 arrangements 6-7);
