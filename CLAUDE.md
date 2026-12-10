@@ -102,7 +102,8 @@ Super Bomberman 6: SNES ROM hack of *Super Bomberman 5 (USA)*. See README.md
   the cheat "kode" on the title; battery RAM `$30:7F00`): its toast (OBJ, OAM 88-123, slides down) on the idle title
   only, with Unity's LifeUp.wav as the stream driver's aux sample (`title_music.lifeup`, command 30, ARAM
   `$DD00-$FCFF`); ACHIEVEMENTS = its own scene, mode `$0B` (Unity's yellow pictures, list rows with a category icon,
-  the detail box with the achievement's icon; VRAM below `$4000`: the title does not reload its BG3); a character
+  the detail box with the achievement's icon; VRAM below `$4000`: the title does not reload its BG3; music = an original
+  Hudson song, `tools/compose_ach.py` -> `midi_song.py achm`, loaded as a stage's through `sb1_music.STAGES` mode `$0B`); a character
   whose achievement is not obtained is locked in the picker (`char_locks`: dimmed, A refused). RESET SAVE erases
   SB5's files (its own init) and the achievements. OBSEL on the title is `$63`: small sprites are 16x16. Boss Rush /
   difficulty / Battle achievements wait for those modes. `qa_check.py ach`.

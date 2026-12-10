@@ -87,11 +87,11 @@ local function scene(name)          -- ACHIEVEMENTS: the scene (mode $0B), B bac
   waitf(30)
   op("shot", name) op("oam", name) op("cg", name)
   waitf(100)
-  op("shot", name .. "_2")
+  op("shot", name .. "_2") op("snd", name)
   press("b")
-  until_(function() return idle_title() and r(0x1036) == 0 end, name .. " closed", 600)
+  until_(function() return idle_title() and r(0x1036) == 0 and r(0x0100) == 1 end, name .. " closed", 600)   -- its Hudson song gone, the title's stream back
   waitf(20)
-  op("menu", name .. "_closed")
+  op("menu", name .. "_closed") op("snd", name .. "_closed")
 end
 
 until_(idle_title, "title idle", 1500)
@@ -194,6 +194,10 @@ emu.addEventCallback(function()
     pi = pi + 1
   elseif p[1] == "menu" then L(string.format("N %d %s %02X %02X %02X", F, p[2], r(0x1036), r(0x1032), r(0x1037))) pi = pi + 1
   elseif p[1] == "sram" then L(string.format("S %d %s %s", F, p[2], hex(function(a) return emu.read(a, SRAM) end, 0, 0x200)))
+    pi = pi + 1
+  elseif p[1] == "snd" then        -- sound: $0100 (stream on), SPC PC, the envelopes of voices 1-7
+    local e = {} for v = 1, 7 do e[#e + 1] = string.format("%02X", emu.read(0x10 * v + 8, emu.memType.spcDspRegisters)) end
+    L(string.format("U %d %s %02X %04X %s", F, p[2], r(0x0100), emu.getState()["spc.pc"], table.concat(e)))
     pi = pi + 1
   elseif p[1] == "ppu" then L(string.format("R %d %s %s", F, p[2], hex(r, 0x313, 5))) pi = pi + 1
   elseif p[1] == "until" then

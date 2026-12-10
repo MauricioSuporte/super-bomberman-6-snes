@@ -149,7 +149,11 @@ script accumulator (`61` = add).
   ended by a 24-bit 0): handler 2 `FF 1A FE 10` (`scene_setup`: mode 1, OBSEL `$63`, BG1 = panels with priority,
   BG2 = Unity's two yellow pictures swapped every 2 s through BG2SC, written by `ach_nmi`; VRAM below `$4000`: the
   title reloads its BG1 / BG2 when it comes back but not its BG3, map `$4000`, tiles `$5000-$5FFF`), task 8
-  `FF 1A FE 11` (cursor sprites OAM 0-3, B) then mode 2 with `$0199` = 2. RESET SAVE (`FF 1A FE 20-24`): a BG3
+  `FF 1A FE 11` (cursor sprites OAM 0-3, B) then mode 2 with `$0199` = 2. Music: a Hudson song (`achm`,
+  `tools/compose_ach.py` -> `assets/sound/compose/achievements.mid` -> `midi_song.py` -> `sb1_music.STAGES` entry for
+  mode `$0B`): handler 1 `FF A0 06` (loaded black, as a stage), task 8 `42 06 00`; the title's `42 02 00` brings its
+  stream back. SB5 objects still running there ask for SFX `$73` (no data with that song: the driver ran into its
+  samples ~4 s in): `sound_hook` drops group 2 ids `$20+` in mode `$0B` while Hudson's driver runs. RESET SAVE (`FF 1A FE 20-24`): a BG3
   box (set 5 arrangements 10-12, BG3 tiles `$001+`) over the title halved by color math (CGADSUB `$E3`; shadows
   `$0313-$0317` saved and restored); erase = SB5's `$C0:4804` (JSR'd through `pea $47CE`, the RTL at `$C0:47CF`,
   with DB `$C0`, D 0, `$30:6000` = 1 / 0 around it) and no achievement. Picker (`asm/picker.asm`): a character whose

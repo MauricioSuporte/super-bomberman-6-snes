@@ -444,6 +444,18 @@ TABLE["w27m"] = dict(
                          (7, 16, _ORGAN27, .013, .013), (5, 12, _MAR, .030, .050), (6, 12, _MAR, .050, .030),
                          (7, 12, _MAR, .040, .040)]))
 
+# The achievements scene (mode $0B, achm): an original piece (tools/compose_ach.py -> assets/sound/compose/achievements.mid)
+# in the mood of SB6 Unity's "Achievements Menu Music.wav" (83 bpm, F minor: its beat 722.5 ms, the row written 1.3 %
+# shorter as 2-6's), on the SB2 samples the stages already upload: marimba melody $0A, electric piano $21, bass $09,
+# kick $0B, snare / hats $02. Track 1 melody, 2 piano, 3 bass, 4 drums.
+TABLE["achm"] = dict(
+    midi="sound/compose/achievements.mid", row=178.3, level=0x148, beats=(0, 0, 64),
+    inst={0x0A: (0xFF, 0xF6), 0x21: (0xFF, 0xF2, 0x0E), 0x09: (0xFF, 0xE0), 0x0B: (0xFF, 0xE0), 0x02: (0xFF, 0xE0)},
+    release=0xBA,
+    tracks=[(1, 0x0A, 48.4, 0, .075, .085), (3, 0x09, 191.2, 0, .14, .14),
+            ((4, 36), 0x0B, None, .36, .10, .10), ((4, 38), 0x02, None, 1.018, .075, .07),
+            (2, 0x21, 48, 0, .040, .032), ((4, 42), 0x02, None, 2.42, .030, .045)])
+
 
 def midi_levels(path):
     """[{(tick, note): velocity x volume x expression, 0-1} a track]"""

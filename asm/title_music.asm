@@ -132,6 +132,18 @@ endif
     jsl !GS_SOUND
     bcc +
     brl .swallow
++   lda.l !active           ; the achievements scene (mode $0B) plays a Hudson song with no stage SFX data:
+    bne +                   ; SB5's objects still running there ask for SFX $73, which ran the driver into
+    lda.l $7E1031           ; its samples; only the menu SFX (ids under $20) go through
+    cmp #$0B
+    bne +
+    lda $06,s
+    cmp #$02
+    bne +
+    lda $05,s
+    cmp #$20
+    bcc +
+    brl .swallow
 +   lda $06,s               ; group
     cmp #$02
     bne .not_sfx

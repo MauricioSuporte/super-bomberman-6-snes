@@ -224,6 +224,12 @@ def main():
                             for fr in (0, 1)))
         check(f"{name} scene on the screen (Unity's picture, both backgrounds)", min(best) >= 0.97,
               " / ".join(f"{b:.3f}" for b in best))
+        u = next((ln.split() for ln in lines if ln.startswith("U ") and ln.split()[2] == name), None)
+        uc = next((ln.split() for ln in lines if ln.startswith("U ") and ln.split()[2] == name + "_closed"), None)
+        voices = sum(1 for k in range(7) if u and int(u[5][2 * k:2 * k + 2], 16) > 0)
+        check(f"{name} scene: its Hudson song plays (no stream, voices sounding), the title's stream after",
+              u is not None and u[3] == "00" and not 0x7000 <= int(u[4], 16) < 0x8000 and voices >= 2 and uc is not None
+              and uc[3] == "01", f"{u[3:] if u else '-'} / {uc[3:] if uc else '-'}")
         nm = menu_rec(name + "_closed")
         check(f"{name} scene: B -> the title, cursor on ACHIEVEMENTS", nm is not None and nm[:2] == ["00", "01"], f"{nm}")
 

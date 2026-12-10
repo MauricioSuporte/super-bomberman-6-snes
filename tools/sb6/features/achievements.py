@@ -948,11 +948,15 @@ def scene_record(rb):
     (1 / 2 / 6 run in forced blank, 8 is the task after the fade-in)."""
     op = lambda n: bytes([0xFF, 0x1A, 0xFE, n])
     # 1: as SB5's Options ($C7:00FD) without its music request (the title's music goes on)
-    h1 = bytes.fromhex("FF 04 00 FF 21 01 00 00 00 00 FF 21 02 00 00 00 00 FF 21 03 00 00 00 00 0D 08 13 00 FF 9F 00")
+    # + FF A0 06: music id 6 loaded while the screen is black (set $2C + song 5: features/sb1_music.py sends the scene's
+    # own Hudson song, tools/compose_ach.py, as on a stage: sb1m_song matches mode $0B)
+    h1 = bytes.fromhex("FF 04 00 FF 21 01 00 00 00 00 FF 21 02 00 00 00 00 FF 21 03 00 00 00 00 0D 08 13 00 FF A0 06 FF 9F 00")
     h2 = op(0x10) + b"\x00"                       # the scene: VRAM, CGRAM, PPU registers
     empty = b"\x00"
     # 8: the scene until B; then SB5's back sound, the title ($0199 = 2: cursor on ACHIEVEMENTS)
-    t8 = op(0x11) + bytes.fromhex("42 03 02 5B 02 5F 99 01 06 06 0F 02 00")
+    # 42 06 00: its song (stage SFX asked for by SB5's objects still running here are dropped: asm/title_music.asm
+    # sound_hook, mode $0B)
+    t8 = bytes.fromhex("42 06 00") + op(0x11) + bytes.fromhex("42 03 02 5B 02 5F 99 01 06 06 0F 02 00")
     blob = bytearray()
     parts = {}
     for name, data in (("h1", h1), ("h2", h2), ("empty", empty), ("t8", t8)):
