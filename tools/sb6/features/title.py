@@ -25,7 +25,7 @@ from ..romlib import off
 from .. import asar
 from ..rombuild import BuildError
 from . import title_anim
-from . import options
+from . import achievements, options
 from .title_text import text_tiles
 
 ASM = os.path.join(os.path.dirname(__file__), "..", "..", "..", "asm", "title_anim.asm")
@@ -266,11 +266,12 @@ def apply(rb, asset_dir, out_dir, starts, version_text, boot=None, cache_dir=Non
     arr3 = arrangement(len(text), 2, (32 - len(text)) // 2, VERSION_ROW, ver_top + ver_bottom)
     arrs = [arr3, arr3, arr3, players_menu(rb, dig_top, dig_bottom),
             arrangement(32, 28, 0, 0, boot["words"]) if boot else arr3]
-    arrs += options.arrangements(arrangement, discord, qr)       # 6 DISCORD, 7 QR code
+    arrs += options.arrangements(arrangement, discord, qr)       # 6 OPTIONS, 7 QR, 8 title menu, 9 GAME MODES
+    arrs += achievements.arrangements(arrangement)              # 10-12 RESET SAVE box
     blob = bytearray(2 * len(arrs)) + b"".join(arrs)
     arr_table = rb.alloc("bulk", bytes(blob),
                          "set 5 arrangement table: 3 (version, BG3), 4 (1-4 PLAYER GAME, BG3), 5 (boot logo), "
-                         "6 (DISCORD), 7 (QR code)")
+                         "6 (OPTIONS), 7 (QR code), 8 (title menu), 9 (GAME MODES), 10-12 (RESET SAVE box)")
     pos = arr_table + 2 * len(arrs)
     for i, a in enumerate(arrs):
         blob[2 * i:2 * i + 2] = rb.le16(pos & 0xFFFF)

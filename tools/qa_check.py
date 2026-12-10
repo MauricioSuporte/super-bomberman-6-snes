@@ -76,6 +76,9 @@ Suites (tools/qa/suites.py has the scenarios and the ids they look for):
   menus    tools/menu_check.py (one player, the Normal Game menus: every accept / back sound plays to its end, each
            screen's music (stream tracks switched in place), the character selection's last confirmation shows
            before its fade, NORMAL MODE items -> their file lists and back in ~0.5 s, a file -> the stage; ~15 s)
+  ach      tools/ach_check.py (achievements: TinyBomber locked in the picker, the ACHIEVEMENTS scene locked /
+           unlocked as built, the cheat "kode" saves TinyBomber, LifeUp and the toast sliding down on time and on the
+           screen, OPTIONS: DISCORD's QR, RESET SAVE's box (cancel, erase); ~40 s)
   perf     tools/coop4_check.py (fps >= 50, Louie colors, P3/P4 colors, safe starts; ~1 min)
   flames   tools/flame_check.py (explosions look like 1-1's on every stage; ~1 min)
 
@@ -96,7 +99,8 @@ from qa import engine, suites as S  # noqa: E402
 ROOT = engine.ROOT
 JOBS = int(os.environ.get("JOBS", "6"))
 SLOW = {"perf", "flames"}
-EXTERNAL = {"perf": ["tools/coop4_check.py"], "flames": ["tools/flame_check.py"], "menus": ["tools/menu_check.py"]}
+EXTERNAL = {"perf": ["tools/coop4_check.py"], "flames": ["tools/flame_check.py"], "menus": ["tools/menu_check.py"],
+            "ach": ["tools/ach_check.py"]}
 
 
 def _jobs():

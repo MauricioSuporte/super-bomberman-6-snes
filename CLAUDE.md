@@ -93,10 +93,19 @@ Super Bomberman 6: SNES ROM hack of *Super Bomberman 5 (USA)*. See README.md
   room `sb6_2-7` (`flames_only`), music `w27m` (boss-machine.mid, organ = sample `$08`; SB2's own 3-7 song, squeezed into the ARAM, was rejected), then World 3 (`$2B`);
   `qa_check.py boss27` (screenshots of every frame: `tools/qa/sun_screen.py`). SB5's
   other zone 2 stages `$1D-$22` are out (their maps freed). Its stages go through every stage suite, coop4 and flames.
-* Title OPTIONS: `features/options.py` turns it into a title submenu (DISCORD ->
-  QR code from `assets/options/discord_qr.png`, BG3 set 5 arrangements 6-7);
-  new options go there (menu `$1036` 3, QR/modal 4). SB5's Options, Sound
-  Test and Password screens are freed (modes `$0B`/7 lead to the title).
+* Title menus as Unity's: `features/options.py` (menu `$1036` 0 = GAME MODES / ACHIEVEMENTS / OPTIONS, 5 = GAME
+  MODES -> NORMAL GAME / BATTLE GAME, 3 = OPTIONS: DISCORD -> QR code from `assets/options/discord_qr.png`, RESET
+  SAVE -> Unity's confirm box; 4 = QR / box; BG3 set 5 arrangements 6-12); new options go in OPTIONS. SB5's Options,
+  Sound Test and Password screens are freed (mode 7 leads to the title, `$0B` is the achievements scene). Scripts
+  that walk the title press A twice (menu 0 then 5) and set `$7F:FD82` = `$FFFF` (no locked character).
+* Achievements: `features/achievements.py` + `asm/achievements.asm` (Unity's catalog; only TinyBomber for now,
+  the cheat "kode" on the title; battery RAM `$30:7F00`): its toast (OBJ, OAM 88-123, slides down) on the idle title
+  only, with Unity's LifeUp.wav as the stream driver's aux sample (`title_music.lifeup`, command 30, ARAM
+  `$DD00-$FCFF`); ACHIEVEMENTS = its own scene, mode `$0B` (Unity's yellow pictures, list rows with a category icon,
+  the detail box with the achievement's icon; VRAM below `$4000`: the title does not reload its BG3); a character
+  whose achievement is not obtained is locked in the picker (`char_locks`: dimmed, A refused). RESET SAVE erases
+  SB5's files (its own init) and the achievements. OBSEL on the title is `$63`: small sprites are 16x16. Boss Rush /
+  difficulty / Battle achievements wait for those modes. `qa_check.py ach`.
 * Character select (Normal Game): `features/picker.py` + `asm/picker.asm`
   redraw SB5's Battle picker like the SB6 fan game's SkinSelect: SB5's
   script sets the screen up, then its task sleeps in `pk_loop` while

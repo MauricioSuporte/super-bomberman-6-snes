@@ -141,6 +141,12 @@ pick_op:
     bcs +
     jml $C1467C
 +
+if !ACH_OP
+    cmp #$FE                        ; FE n: the achievements panel (asm/achievements.asm)
+    bne +
+    jml !ACH_OP
++
+endif
 if !TITLE_OP
     cmp #$F8                        ; F8-FC: the animated title (asm/title_anim.asm)
     bcc +
@@ -942,7 +948,13 @@ back:
 
 ; A / Start: the character and color, unless another player has them
 confirm:
-    stx !e
+    lda !pidx,x                     ; a locked character (features/achievements.py): refused
+    jsr islocked
+    bcc +
+    lda #$03
+    jsr sfx
+    rts
++   stx !e
     ldy #$00
 -   cpy !e
     beq +
@@ -1079,7 +1091,13 @@ anims:
     stz !stop,x
     lda !kind,x
     beq .none
-    jsr seqread
+    cmp #$01                        ; under the cursor but locked: its first pose, still
+    bne +
+    lda !achar,x
+    jsr islocked
+    bcc +
+    inc !stop,x
++   jsr seqread
 .pose:
     sta !tim,x
     lda !t1
@@ -1219,6 +1237,11 @@ colors:
     cpx #$04
     bcs +
     lda !pidx,x
++   cmp #$FF
+    beq +
+    jsr islocked                    ; locked: it keeps its dimmed portrait
+    bcc +
+    lda #$FF
 +   cmp !hov
     beq +
     sta !hovw
@@ -1776,6 +1799,9 @@ pick_nmi:
 if !TITLE_NMI
     jsl !TITLE_NMI                  ; the animated title's transfers and scroll
 endif
+if !ACH_NMI
+    jsl !ACH_NMI                    ; the achievements' graphics and palettes (asm/achievements.asm)
+endif
 if !WMAP_NMI
     jsl !WMAP_NMI                   ; the ZONE1 world map's sea (asm/world_map.asm)
 endif
@@ -1813,7 +1839,9 @@ endif
     bne .quit
     jsr nmi_load
     bra .quit
-+   jsr nmi_hover                   ; C set: a swap was made (the VBlank is used up)
++   jsr nmi_lock                    ; C set: the locked portraits were dimmed (the VBlank is used up)
+    bcs .quit
+    jsr nmi_hover                   ; C set: a swap was made (the VBlank is used up)
     bcs .quit
     jsr nmi_poses
 .quit:
@@ -1880,8 +1908,69 @@ nmi_hover:
     sec
     rts
 
-; A = cell, X = 0 at rest / 2 cursor face
+; once loaded: the locked characters' portraits dimmed (cellswap at rest)
+nmi_lock:
+    lda.l !SL+$7A
+    beq +
+    clc
+    rts
++   lda #$01
+    sta.l !SL+$7A
+    ldy #$00
+-   tya
+    jsr islocked
+    bcc +
+    phy
+    ldx #$00
+    jsr cellswap
+    ply
++   iny
+    cpy #!N
+    bcc -
+    sec
+    rts
+
+; A = character: C set = locked (its achievement not obtained yet). A, X, Y kept, M/X 8-bit.
+islocked:
+    pha
+    phx
+    asl a
+    tax
+    rep #$20
+    lda.l !PK_LOCKBIT,x
+    beq .no
+    and.l !ACHFLAGS
+    bne .no
+    sep #$20
+    plx
+    pla
+    sec
+    rts
+.no:
+    sep #$20
+    plx
+    pla
+    clc
+    rts
+
+; A = cell, X = 0 at rest (dimmed when locked) / 2 cursor face
 cellswap:
+    pha
+    cpx #$00
+    bne .free
+    jsr islocked
+    bcc .free
+    pla
+    rep #$30
+    and #$00FF
+    sta.l !nt0
+    txy
+    asl a
+    tax
+    lda.l !PK_LOCKP,x               ; the dimmed tiles
+    bra .src
+.free:
+    pla
     rep #$30
     and #$00FF
     sta.l !nt0
@@ -1890,6 +1979,7 @@ cellswap:
     asl a
     clc
     adc.l swaptab,x                 ; rest / cursor tiles
+.src:
     sta $4302
     lda.l !nt0
     xba                             ; 256 words per cell

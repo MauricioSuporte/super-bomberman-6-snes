@@ -21,7 +21,10 @@
 ;   port 0 = sequence number $00-$7F; ports 1-3 = 3 data bytes. The SPC copies
 ;            the bytes and echoes the sequence on port 0. A chunk is 54
 ;            consecutive sequences (162 bytes = 18 BRR blocks = 18 ms).
-;   port 0 = $80 | toggle << 6 | n, n = 1..30: play SFX slot n (echoed).
+;   port 0 = $80 | toggle << 6 | n, n = 1..29: play SFX slot n (echoed).
+;   port 0 = $80 | toggle << 6 | 30: the next port 1 chunks are the aux sample
+;            (to !AUX, outside the ring: directory entry 1+MAX_SRC; the SB6
+;            unlock sound), echoed; release zeroes !AUX-!AUX_END again.
 ;   port 0 = $80 | toggle << 6 | 31: flush (the next track follows; ports 1 / 2
 ;            = its voice / main volume), echoed.
 ;   port 0 = $80: release. The SPC restores Hudson's state, sets port 3 =
@@ -64,12 +67,13 @@ base !BASE
 !sfx    = $18       ; word: next SFX script byte
 !sfx_wait = $1A     ; 4 ms ticks before the next SFX frame (signed)
 !sfx_on = $1B
-!p      = $1C       ; word, init only
+!p      = $1C       ; word: init, then the ARAM write pointer of the aux chunks
 !ZP_SAVE = 14
 
 dir:
     dw !RING, !RING                 ; sample 0: start and loop = ring start
     skip 4*!MAX_SRC                 ; samples 1..: copies of Hudson's entries
+    dw !AUX, !AUX                   ; sample 1+MAX_SRC: the aux sample (command 30), no loop
 
 entry:
     push p
@@ -229,6 +233,9 @@ main:
 +   cmp a,#$1f
     bne +
     jmp flush
++   cmp a,#$1e
+    bne +
+    jmp aux_begin
 +   mov y,!seq
     mov $f4,y                       ; acknowledge the command
     dec a
@@ -248,6 +255,39 @@ main:
 
     ; A chunk starts: the first 3 bytes are already in ports 1-3.
 .chunk:
+    mov a,aux_left
+    beq .ring
+    ; An aux chunk (command 30): to !p, outside the ring; the stream is not
+    ; told (its level and slot stay).
+    mov x,#54
+    mov y,#0
+.atriple:
+    mov a,$f5 : mov (!p)+y,a : inc y
+    mov a,$f6 : mov (!p)+y,a : inc y
+    mov a,$f7 : mov (!p)+y,a : inc y
+    mov a,!seq
+    mov $f4,a                       ; acknowledge
+    dec x
+    beq .astored
+    inc a
+    and a,#$7f
+    mov !seq,a
+.await:
+    cmp a,$f4
+    bne .await
+    bra .atriple
+.astored:
+    mov a,!p
+    clrc
+    adc a,#162
+    mov !p,a
+    mov a,!p+1
+    adc a,#0
+    mov !p+1,a
+    dec aux_left
+    jmp main
+
+.ring:
     mov x,#54
     mov y,#0
 .triple:
@@ -306,6 +346,21 @@ flush:
     mov $f4,y                       ; acknowledge
     jmp main
 
+; Command 30: the next port 1 chunks are a sample for the SFX voice (the
+; aux sample, directory entry 1+MAX_SRC): they go to !AUX on, which is the
+; echo buffer of Hudson's songs (echo writes stay off while streaming; it is
+; cleared on release). The stream keeps playing from the ring meanwhile.
+aux_begin:
+    mov a,$f5
+    mov aux_left,a
+    mov !p,#!AUX&$ff
+    mov !p+1,#!AUX>>8
+    mov a,#1
+    mov aux_used,a
+    mov y,!seq
+    mov $f4,y                       ; acknowledge
+    jmp main
+
 ; Writes SFX frames until the next wait leaves time to spare.
 sfx_step:
     mov y,#0
@@ -348,7 +403,19 @@ release:
     mov y,#0                        ; let the DSP see the key off
 -   nop
     dbnz y,-
-    mov x,#0
+    mov a,aux_used                  ; an aux sample in the echo buffer: zeros
+    beq +                           ; again, so Hudson's echo starts silent
+    mov !p,#!AUX&$ff
+    mov !p+1,#!AUX>>8
+    mov a,#0
+    mov y,a
+-   mov (!p)+y,a
+    inc y
+    bne -
+    inc !p+1
+    cmp !p+1,#!AUX_END>>8
+    bne -
++   mov x,#0
 -   mov a,dsp_save_regs+x
     mov $f2,a
     mov a,save_dsp+x
@@ -402,6 +469,8 @@ dsp_init:
     db $0c,!MVOL, $1c,!MVOL
 dsp_init_end:
 
+aux_left: db 0                      ; aux chunks still to come (command 30)
+aux_used: db 0                      ; 1 = the aux area was written (cleared on release)
 save_kick: db 0
 save_zp: skip !ZP_SAVE
 save_dsp: skip !DSP_SAVE
@@ -410,4 +479,5 @@ sfx_bin:
     incbin "!SFX_BIN"
 
 assert pc() <= !RING, "stream driver does not fit below the ring"
+print "SYM entry ", hex(entry)
 print "SYM end ", hex(pc())

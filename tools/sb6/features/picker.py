@@ -31,7 +31,7 @@ import numpy as np
 from PIL import Image
 
 from .. import asar
-from . import bombers, title_music
+from . import achievements, bombers, title_music
 from ..rombuild import BuildError
 from ..romlib import off
 
@@ -628,6 +628,13 @@ def apply(rb, base_rom, bomber, title=None, wmap_nmi=0, wmap_op=0, w1_op=0, paus
         rest_tiles += _encode(rest[c], _tile_sets(rest[c]), p, pals)
         rest_map.append([PORTRAIT_TILE + 16 * c + t | STATIC_PALS[p[t]] << 10 | 0x2000 for t in range(16)])
     static_cg = [(16 * STATIC_PALS[k], [_bgr(rgb) for rgb in pal]) for k, pal in enumerate(pals) if pal]
+    # locked characters (features/achievements.py): their portrait at rest dimmed, in the same palettes
+    locks = {c: b for c, b in achievements.char_locks().items() if c < n}
+    lock_tiles = {}
+    for c in locks:
+        idx = achievements.locked_portrait(rest[c], pick[16 * c:16 * c + 16], pals)
+        lock_tiles[c] = b"".join(_tile4([[int(v) for v in idx[ty * 8 + y, tx * 8:tx * 8 + 8]] for y in range(8)])
+                                 for ty in range(4) for tx in range(4))
 
     # portraits under the cursor: two palettes per character, colors per skin
     hov_tiles, hov_map, hov_cols = bytearray(), [], []
@@ -716,6 +723,10 @@ def apply(rb, base_rom, bomber, title=None, wmap_nmi=0, wmap_op=0, w1_op=0, paus
     blob.add("pk_htiles", bytes(hov_tiles))
     blob.add("pk_rmap", b"".join(struct.pack("<16H", *m) for m in rest_map))
     blob.add("pk_hmap", b"".join(struct.pack("<16H", *m) for m in hov_map))
+    for c, d in lock_tiles.items():
+        blob.add(f"pk_ltiles{c}", d)
+    blob.add("pk_lockbit", b"".join(struct.pack("<H", 1 << locks[c] if c in locks else 0) for c in range(n)))
+    blob.add("pk_lockp", bytes(2 * n))                                       # patched below
     blob.add("pk_glyphs", _glyph_tiles())
     blob.add("pk_btiles", btiles)
     for c in range(n):
@@ -762,6 +773,8 @@ def apply(rb, base_rom, bomber, title=None, wmap_nmi=0, wmap_op=0, w1_op=0, paus
     data[blob.labels["pk_jobs"]:blob.labels["pk_jobs"] + len(recs)] = recs
     if len({a >> 16 for a in lab.values()}) != 1:
         raise BuildError("picker: tables across a bank")
+    for c in lock_tiles:
+        struct.pack_into("<H", data, blob.labels["pk_lockp"] + 2 * c, lab[f"pk_ltiles{c}"] & 0xFFFF)
     for c in range(n):
         struct.pack_into("<H", data, blob.labels["pk_hcolp"] + 2 * c, lab[f"pk_hcol{c}"] & 0xFFFF)
         struct.pack_into("<H", data, blob.labels["pk_tintp"] + 2 * c, lab[f"pk_tint{c}"] & 0xFFFF)
@@ -769,7 +782,7 @@ def apply(rb, base_rom, bomber, title=None, wmap_nmi=0, wmap_op=0, w1_op=0, paus
         struct.pack_into("<H", data, blob.labels["pk_winp"] + 2 * c, lab[f"pk_seq{c}_{WIN:02X}"] & 0xFFFF)
     rb.d[off(addr):off(addr) + len(data)] = data
 
-    defines = {k.upper(): f"${v:06X}" for k, v in lab.items() if not re.match(r"pk_(hcol|tint)\d+$|pk_seq", k)}
+    defines = {k.upper(): f"${v:06X}" for k, v in lab.items() if not re.match(r"pk_(hcol|tint|ltiles)\d+$|pk_seq", k)}
     reg = rb.regions["bulk"]
     defines.update({
         "E4": f"${reg.cursor:06X}", "OFFSEAT": f"${OFF_SEAT:02X}", "OWNID": f"${own_id:02X}",
@@ -784,6 +797,9 @@ def apply(rb, base_rom, bomber, title=None, wmap_nmi=0, wmap_op=0, w1_op=0, paus
         "TITLE_NMI": f"${(title or {}).get('title_nmi', 0):06X}",
         "WMAP_NMI": f"${wmap_nmi:06X}",
         "PAUSE_NMI": f"${pause_nmi:06X}",
+        "ACH_OP": f"${achievements.SYMS.get('ach_op', 0):06X}",
+        "ACH_NMI": f"${achievements.SYMS.get('ach_nmi', 0):06X}",
+        "ACHFLAGS": f"${achievements.FLAGS:06X}",
         "WMAP_OP": f"${wmap_op:06X}",
         "W1_OP": f"${w1_op:06X}",
         "CHPAL": ",".join(f"${v:02X}" for v in chpal), "CHCOL": ",".join(str(v) for v in chcol)})

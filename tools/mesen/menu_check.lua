@@ -65,6 +65,7 @@ emu.addEventCallback(function()
   if hold > 0 then hold = hold - 1 end
   if idle > 0 then idle = idle - 1 end
   local mode, b = r(0x1031), r(0x0300)
+  if mode == 2 then emu.write(0x7FFD82, 0xFF, emu.memType.snesMemory) emu.write(0x7FFD83, 0xFF, emu.memType.snesMemory) end   -- no locked character
   local on = (b & 0x80) == 0 and (b & 0x0F) == 15
   lit = on and lit + 1 or 0
   local v0 = emu.read(0x08, emu.memType.spcDspRegisters) > 0 and 1 or 0
@@ -95,6 +96,7 @@ emu.addEventCallback(function()
   elseif t == "pick" then adv = mode == 4 and rm(0x7FFC00) == 2 and lit >= 20
   elseif t == "title" then adv = mode == 2 and r(0x1036) == 0 and lit >= 20 and r(0x0100) == 1 and r(0x010A) == 1
   elseif t == "players" then adv = mode == 2 and r(0x1036) == 1 and lit >= 20
+  elseif t == "modes" then adv = mode == 2 and r(0x1036) == 5 and lit >= 20   -- GAME MODES (features/options.py)
   elseif t == "ready" then                -- (not while the hand slides in: $C7:1220-$125C, the cursor's routines)
     local lo = t0pc & 0xFFFF
     adv = t0pc >> 16 == 0xC7 and t0n >= 12 and mode == 3 and not (lo >= 0x1220 and lo < 0x125D)

@@ -875,6 +875,7 @@ emu.addEventCallback(function()
     local mode = r(0x1031)
     if mode ~= lastmode then W(string.format("X %d boot mode %02X", frame, mode)) lastmode = mode end
     inj = {}
+    if mode == 2 then emu.write(0x7FFD82, 0xFF, emu.memType.snesMemory) emu.write(0x7FFD83, 0xFF, emu.memType.snesMemory) end   -- every achievement: no locked character (features/achievements.py FLAGS)
     if mode == 4 and rm(0x7FFC00) == 2 then                -- SB6 picker ready: seat $7F:FC03 chooses
       local s = rm(0x7FFC03)
       if s ~= pk.seat then pk.seat, pk.t, pk.plan = s, 0, seat_plan(s) end
@@ -894,7 +895,7 @@ emu.addEventCallback(function()
       elseif tphase == 2 then if r(0x1032) < N - 1 then press("down") else tphase = 3 end
       elseif tphase == 3 then press("start") tphase = 4
       elseif tphase == 4 and mode == 3 and frame % 60 == 0 then press("start")
-      elseif tphase == 1 and r(0x1036) == 0 and frame % 60 == 0 then press("start") end
+      elseif tphase == 1 and (r(0x1036) == 0 or r(0x1036) == 5) and frame % 60 == 0 then press("start") end   -- title menu -> GAME MODES -> NORMAL GAME
     end
     if pk.last and frame == pk.last + 40 then         -- every seat confirmed: the player row's colors (OBJ palettes 0-3)
       bootv[#bootv + 1] = "V 0 picker_cg " .. hexs(0x100, 0x80, emu.memType.snesCgRam)

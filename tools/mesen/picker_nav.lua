@@ -67,7 +67,8 @@ emu.addEventCallback(function()
       elseif phase==2 then if r(0x1032)<N-1 then press("down") else phase=3 end
       elseif phase==3 then press("start") phase=4
       elseif phase==4 and mode==3 and f%60==0 then press("start")
-      elseif phase==1 and r(0x1036)==0 and f%60==0 then press("start") end
+      elseif phase==1 and (r(0x1036)==0 or r(0x1036)==5) and f%60==0 then press("start") end
+      if mode==2 then emu.write(0x7FFD82,0xFF,emu.memType.snesMemory) emu.write(0x7FFD83,0xFF,emu.memType.snesMemory) end
     end
     if mode>=0x0D and mode<0x74 and not stage then stage=f L("stage reached mode "..string.format("%02X",mode)) end
     if stage and (f-stage==560 or f-stage==600) then shot("stage"..(f-stage)) L("obj "..hx(0x17FA,6).." st "..hx(0x15A2,5).." x "..hx(0x1602,4)) end

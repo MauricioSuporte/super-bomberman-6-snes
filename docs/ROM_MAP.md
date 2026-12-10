@@ -125,6 +125,39 @@ script accumulator (`61` = add).
   decoded during the intro) skips to the finished scene. Checked in Mesen:
   VRAM after the intro equal to the build's simulation, skip, the OPTIONS
   submenu and QR, Normal Game to stage 1, attract demo and back.
+* OBSEL on the title is `$63` (`$C0:F5F1` every NMI): small sprites = 16x16, large = 32x32, base `$6000`, gap 0.
+  The menu cursor and the achievements' sprites are small (high table size bit 0). BG3's V scroll is 0, so BG3
+  shows one line higher than a sprite at the same Y (sprites at Y show from line Y + 1).
+* Title menus as Unity's (`features/options.py`): menu 0 = GAME MODES / ACHIEVEMENTS / OPTIONS (set 5
+  arrangement 8, where SB5 drew set 4 arrangement 5), menu 5 = GAME MODES (arrangement 9: NORMAL GAME / BATTLE
+  GAME; SB5's item checks `$C7:18A8` / `$C7:1941` test menu 5), menu 3 = OPTIONS (arrangement 6: DISCORD / RESET
+  SAVE), menu 4 = QR or RESET SAVE box. `$C7:18D5` calls `s_confirm`, then ends the task at `$C7:1AA3` when it
+  left `$1036` = 4 with a mode switch (ACHIEVEMENTS: `06 06 0F 0B`, as SB5's OPTIONS); B: `$C7:19A6` falls through
+  to `$C7:19AD`, a call to `s_back` (players menu -> GAME MODES -> menu 0, OPTIONS -> menu 0 on item 2). The title's
+  task 8 clears the item at `$C7:1863` after the fade-in: a call there puts the cursor on ACHIEVEMENTS when
+  `$0199` = 2 (back from the scene). Native ops that wait for a pad read `$3B+seat` / `$36+seat` and clear them
+  (they stay set until a script input op reads them).
+* Achievements (`tools/sb6/features/achievements.py`, `asm/achievements.asm`; Unity's AchievementCatalog /
+  GlobalUnlockController / UnlockToastPresenter / AchievementsMenu): the cheat "kode" on the idle title menu
+  (`ach_pads`, chained at `$C0:0B54` after the pad reader; new directions `$3B+seat`, actions `$36+seat`)
+  unlocks TinyBomber (battery RAM `$30:7F00`), the last A is cleared from `$36-$3A`. Its toast: OAM 88-123, OBJ
+  tiles `$100-$19F` (BG1's wave areas, unused once the title idles), palettes 6-7, sent by `ach_nmi` (from
+  `pick_nmi`, 512-byte DMA pieces while the V counter is 225-249: the title's own NMI work ends ~line 230-257);
+  `ach_tick` (from `e4_tick` after the OAM builder) moves it by NMI frames (the title's main loop runs at 30 or
+  60 Hz); it slides down in `TOAST_IN` frames (smoothstep: Unity's cubic without its alpha fade looked like a pop).
+  The scene = mode `$0B` (SB5's Options' slot; record in `free_c7_options`, `scene_record`: 24-bit table pointers
+  ended by a 24-bit 0): handler 2 `FF 1A FE 10` (`scene_setup`: mode 1, OBSEL `$63`, BG1 = panels with priority,
+  BG2 = Unity's two yellow pictures swapped every 2 s through BG2SC, written by `ach_nmi`; VRAM below `$4000`: the
+  title reloads its BG1 / BG2 when it comes back but not its BG3, map `$4000`, tiles `$5000-$5FFF`), task 8
+  `FF 1A FE 11` (cursor sprites OAM 0-3, B) then mode 2 with `$0199` = 2. RESET SAVE (`FF 1A FE 20-24`): a BG3
+  box (set 5 arrangements 10-12, BG3 tiles `$001+`) over the title halved by color math (CGADSUB `$E3`; shadows
+  `$0313-$0317` saved and restored); erase = SB5's `$C0:4804` (JSR'd through `pea $47CE`, the RTL at `$C0:47CF`,
+  with DB `$C0`, D 0, `$30:6000` = 1 / 0 around it) and no achievement. Picker (`asm/picker.asm`): a character whose
+  achievement is not obtained (`pk_lockbit`) gets its dimmed portrait at rest (`pk_lockp`, `nmi_lock` once loaded),
+  no cursor face, stands still, A refused (SFX 3).
+* Script op `5D addr 86 v 49 n` (skip n bytes unless [addr] = v): n is signed, a body of 128+ bytes jumps back
+  (`options._skip_if_not` refuses it). The stream driver's entry (the JMP over the loader's RET) is its `entry`
+  symbol (`asm/spc/stream.asm`), after the directory; it used to be `$7004`, reached by NOPs (zero entries).
 * Title flow in mode 2: task 5 runs the handlers (forced blank from the end
   of the boot logo's fade), fade-in over 16 frames, then the task at
   `$C7:1847` (`06 04`, `42 02 00` music, cursor Y, `24 D3 1A C7` PUSH START

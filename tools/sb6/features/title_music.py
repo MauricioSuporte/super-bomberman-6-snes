@@ -107,6 +107,14 @@ MENU_SFX = [
 STREAM_ONLY = {PALETTE_SFX}
 SFX_ALIAS = {2: 3}         # while streaming: SB5's refusal (the Battle menus) plays the back sound, as the picker does
 SFX_PITCH = {(2, 7): 0x05E9, (2, 4): 0x04FA, (1, 12): 0x03F3}
+# The achievements' unlock sound (Unity's Sounds/LifeUp.wav, features/achievements.py): only while a menu
+# streams. Sent on demand as the driver's aux sample (command 30) into ARAM AUX_BASE-AUX_END, the echo buffer
+# of Hudson's songs (echo writes are off while streaming; the driver zeroes it on release; a song's samples
+# there are lost, so $03CD = $FF after it), played on the SFX voice from slot LIFEUP_SLOT.
+LIFEUP_WAV = "lifeup.wav"
+AUX_WRAM = 0x7FFDC0       # asm/title_music.asm: aux chunks left, command sent, data offset (word)
+LIFEUP_RATE = 9000        # 1.55 s -> 49 chunks: <= 8 KB
+AUX_BASE, AUX_END = 0xDD00, 0xFD00
 SFX_SRCN = 0x39           # directory entries $39-$3B ($FDE4, tuning $FEE4): no set or song uses them
 # directory entry of each menu SFX sample: $39-$3B, then $3E ($3C/$3D are game_sfx.py's)
 SFX_DIRS = (0x39, 0x3A, 0x3B, 0x3E)
@@ -423,22 +431,46 @@ def chunk_positions(first_bank, count):
     return pos
 
 
-def sfx_tables(samples, cache_dir):
+def lifeup_sample(sound_dir, cache_dir):
+    """The unlock sound as the driver's aux sample: (BRR padded to whole chunks, chunks, pitch, frames)."""
+    rate, x = read_wav(os.path.join(sound_dir, LIFEUP_WAV))
+    loud = np.flatnonzero(np.abs(x) > 0.003 * np.abs(x).max())
+    y = resampled(x[loud[0]:loud[-1] + 1], rate, LIFEUP_RATE)
+    fade = round(LIFEUP_RATE * 0.03)
+    y[-fade:] *= np.linspace(1, 0, fade)
+    y = np.concatenate([y, np.zeros(-len(y) % 16)])
+    data = bytearray(encoded_pcm(to_pcm(y), cache_dir, "lifeup"))
+    data[-9] |= 1                           # END without loop
+    data += bytes(-len(data) % CHUNK)       # whole chunks (blocks after END are never read)
+    if AUX_BASE + len(data) > AUX_END:
+        raise ValueError(f"{LIFEUP_WAV}: {len(data)} bytes, {AUX_END - AUX_BASE} fit in the aux area")
+    return bytes(data), len(data) // CHUNK, round(LIFEUP_RATE * 4096 / 32000), int(np.ceil(len(y) / LIFEUP_RATE * 60.0988))
+
+
+def sfx_tables(samples, cache_dir, aux=None):
     """Builds the driver's SFX scripts and the CPU's id -> slot table.
 
     Script format (asm/spc/stream.asm): pairs (DSP reg, value); $FE n = wait
     n * 4 ms; $FF = end. A script keys voice 0 off, waits, then sets the
     sample (an index in the driver's directory, copied from Hudson's entry),
-    ADSR, pitch and volume and keys it on; the sample ends by itself."""
-    if len(samples) > min(MAX_SLOTS, MAX_SRC):
+    ADSR, pitch and volume and keys it on; the sample ends by itself.
+    aux = (pitch, frames) of the aux sample (directory entry 1 + MAX_SRC): one
+    more script after the menu SFX (slot len(samples) + 1, no id: sent by
+    the driver's own code)."""
+    if len(samples) > min(MAX_SLOTS, MAX_SRC) or len(samples) + (aux is not None) > MAX_SLOTS:
         raise ValueError("too many SFX")
     srcs, scripts = [], []
+
+    def script(src, pitch):
+        return bytes([0x5C, 0x01, 0xFE, 0x02,
+                      0x04, src, 0x05, 0xFF, 0x06, 0xE0, 0x02, pitch & 0xFF, 0x03, pitch >> 8,
+                      0x00, STREAM_SFX_VOL, 0x01, STREAM_SFX_VOL, 0x5C, 0x00, 0x4C, 0x01,
+                      0xFE, 0x02, 0xFF])
     for k, (sid, _, pitch, _, _, _) in enumerate(samples):
         srcs.append(SFX_DIRS[k])
-        scripts.append(bytes([0x5C, 0x01, 0xFE, 0x02,
-                              0x04, k + 1, 0x05, 0xFF, 0x06, 0xE0, 0x02, pitch & 0xFF, 0x03, pitch >> 8,
-                              0x00, STREAM_SFX_VOL, 0x01, STREAM_SFX_VOL, 0x5C, 0x00, 0x4C, 0x01,
-                              0xFE, 0x02, 0xFF]))
+        scripts.append(script(k + 1, pitch))
+    if aux is not None:
+        scripts.append(script(1 + MAX_SRC, aux[0]))
     ids = [smp[0] for smp in samples]
     head = bytes([len(srcs)]) + bytes(srcs).ljust(MAX_SRC, b"\x00")
     offsets, pos = bytearray(), len(head) + 2 * MAX_SLOTS
@@ -460,6 +492,8 @@ def sfx_tables(samples, cache_dir):
         fh.write(bytes(slots))
     # frames each slot plays (release waits for the last SFX sent): its ticks of SFX_TICK_MS
     lens = [0] + [int(np.ceil(smp[5] * SFX_TICK_MS / FRAME_MS)) for smp in samples]
+    if aux is not None:
+        lens.append(aux[1] + 2)
     return bin_path, slot_path, ids, lens
 
 
@@ -571,12 +605,15 @@ def apply(rb, wav, sound_dir, cache_dir, game_sfx, first_bank=0xE5, drop_frames=
     # Driver image uploaded to ARAM $7000: driver pages + first chunks. The
     # driver is sized first (asar pass with a large area), then the ring
     # takes every whole chunk up to the end of the title song area.
-    sfx_bin, sfx_slots, sfx_ids, sfx_lens = sfx_tables(samples, cache_dir)
+    lifeup, lifeup_chunks, lifeup_pitch, lifeup_frames = lifeup_sample(sound_dir, cache_dir)
+    sfx_bin, sfx_slots, sfx_ids, sfx_lens = sfx_tables(samples, cache_dir, aux=(lifeup_pitch, lifeup_frames))
+    lifeup_slot = len(samples) + 1
     def rate_defs(rate, vol, mvol):
         return dict(PITCH=_h(round(rate * 4096 / 32000), 4), TIMER0=round(8000 * CHUNK_SAMPLES / rate),
                     VOL=_h(vol, 2), MVOL=_h(mvol, 2))
 
-    spc_defs = dict(BASE=_h(ARAM_BASE, 4), PREFILL=PREFILL, SFX_BIN=sfx_bin.replace("\\", "/"))
+    spc_defs = dict(BASE=_h(ARAM_BASE, 4), PREFILL=PREFILL, SFX_BIN=sfx_bin.replace("\\", "/"),
+                    AUX=_h(AUX_BASE, 4), AUX_END=_h(AUX_END, 4))
     _, syms = asar.assemble_blob(ASM_SPC, 0x2000, dict(spc_defs, DRIVER_SIZE="$1000", CHUNKS=1,
                                                        **rate_defs(RATE, VOL, MVOL)))
     driver_size = (syms["end"] - ARAM_BASE + 0xFF) & ~0xFF
@@ -607,11 +644,14 @@ def apply(rb, wav, sound_dir, cache_dir, game_sfx, first_bank=0xE5, drop_frames=
     segs_path = os.path.join(cache_dir, "stream_segs.bin")
     with open(segs_path, "wb") as fh:
         fh.write(segs_bin)
-    entry = ARAM_BASE + 4
+    entry = syms["entry"]                  # after the directory (the loader's RET jumps here)
     jmp_entry = (0x1041, bytes([0x5F, entry & 0xFF, entry >> 8]))
     l_stream = _list([(ARAM_BASE, blob), jmp_entry], struct.pack("<H", entry))
     blob_addr = rb.alloc(audio + list(save_regions), l_stream, "title music: upload list = SPC stream driver + prefill (ARAM $7000), "
                          "JMP entry over the loader's RET")
+    lifeup_addr = rb.alloc(audio + list(save_regions), lifeup,
+                           f"achievements: unlock sound (Unity's LifeUp.wav, {LIFEUP_RATE} Hz BRR, the stream "
+                           f"driver's aux sample: {lifeup_chunks} chunks to ARAM ${AUX_BASE:04X})")
     samples_addr = rb.alloc("bulk", l_samples, "menu SFX: upload list = 3 BRR samples (ARAM $B900), directory "
                             "and tuning entries $39-$3B")
     new_addr = rb.alloc("bulk", l_new, "menu SFX: upload list = instruments 28-30 and SB6 definitions of SFX 1, 4, 3")
@@ -632,6 +672,8 @@ def apply(rb, wav, sound_dir, cache_dir, game_sfx, first_bank=0xE5, drop_frames=
                     BATTLE_START=_h(BATTLE_START, 2),
                     SAVE_SET=_h(SAVE_SET if save_wav else 0xFF, 2), SAVE_MODE=_h(SAVE_MODE, 2),
                     SFX_SLOTS=sfx_slots.replace("\\", "/"),
+                    LIFEUP_DATA=_h(lifeup_addr, 6), LIFEUP_CHUNKS=lifeup_chunks, LIFEUP_SLOT=lifeup_slot,
+                    AUXW=_h(AUX_WRAM, 6),
                     SFX_LENS=",".join(str(n) for n in sfx_lens), SFX_MAXLEN=max(sfx_lens),
                     TRACK_VOLS=",".join(_h(v, 2) for v in (VOL, MVOL, VOL, MVOL, save_vol, save_mvol, battle_vol,
                                                              battle_mvol, start_vol, start_mvol)),
@@ -674,7 +716,9 @@ def apply(rb, wav, sound_dir, cache_dir, game_sfx, first_bank=0xE5, drop_frames=
                 battle=dict(seconds=battle_seconds, stored=len(battle_store), played=len(battle),
                             chunks=battle_stored, vol=(battle_vol, battle_mvol), start=len(start),
                             start_seconds=start_seconds),
-                map_music=syms.get("map_music", 0))
+                map_music=syms.get("map_music", 0), lifeup=syms["lifeup"],
+                lifeup_info=dict(chunks=lifeup_chunks, bytes=len(lifeup), rate=LIFEUP_RATE, frames=lifeup_frames,
+                                 slot=lifeup_slot))
 
 
 # SB5's title song (music id 2 = set $28, its sequence, + song 1). The title scripts still loaded it with

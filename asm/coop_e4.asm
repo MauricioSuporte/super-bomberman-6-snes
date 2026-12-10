@@ -186,6 +186,9 @@ e4_tick:
     jsl $C022F0
     jsl !LOUIE_TICK
     jsl !PICK_TICK
+if !ACH_TICK
+    jsl !ACH_TICK                   ; the achievements' toast / panel sprites (asm/achievements.asm)
+endif
     php
     sep #$30
     lda.l $7E0000|!coopst

@@ -42,7 +42,7 @@ ITEMS = ("New Game", "Continue", "Erase File")
 # Players menu with pads 1-2 plugged in (the testrunner's ports, no multitap): down, down, up, down -> 2, 1, 2, 1
 # PLAYER GAME (the cursor stops at the pads plugged in, asm/picker.asm FF 1A F7)
 PADS = [("down", 1), ("down", 0), ("up", 1), ("down", 0)]
-PLAN = ["title", "start", "players", "w10"] + [x for i, (b, _) in enumerate(PADS) for x in (b, "w10", f"mark:pads{i}")]
+PLAN = ["title", "start", "modes", "start", "players", "w10"] + [x for i, (b, _) in enumerate(PADS) for x in (b, "w10", f"mark:pads{i}")]
 PLAN += ["w10", "mark:title_accept", "start", "pick", "w20",
         "mark:pick_accept", "a", "ready", "oam:menu", "w10", "mark:menu_back", "b", "pick", "w20",
         "mark:pick_back", "b", "players", "w20", "start", "pick", "w20", "right", "w10", "right", "w20", "mark:pick_accept2", "a", "ready"]
@@ -52,8 +52,9 @@ for i in range(3):
 PLAN += ["item:0", "w20", "a", "ready", "w10", "mark:file", "stage", "w240", "mark:end"]
 
 # Battle Mode: 1300 frames idle in its menus (the music loops after 1074), B, then a battle
-BPLAN = ["title", "down", "w20", "mark:battle_open", "start", "w100", "lit", "mark:battle_idle", "w1300",
-         "mark:battle_back", "b", "title", "down", "w20", "start", "w100", "lit", "mark:battle_go", "battle", "w200",
+BPLAN = ["title", "start", "modes", "down", "w20", "mark:battle_open", "start", "w100", "lit", "mark:battle_idle", "w1300",
+         "mark:battle_back", "b", "title", "item:0", "start", "modes", "down", "w20", "start", "w100", "lit", "mark:battle_go",
+         "battle", "w200",
          "mark:battle_on"]
 BATTLE_FANFARE = 230    # frames the battle's start fanfare plays at least (3.9 s)
 

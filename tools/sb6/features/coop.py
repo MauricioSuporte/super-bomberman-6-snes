@@ -21,6 +21,7 @@ so the cartridge runs its own code paths.
 import os
 
 from .. import asar
+from . import achievements
 from ..romlib import off
 from .title import PLAYERS_ARR, SET as TITLE_SET
 
@@ -96,6 +97,7 @@ def _jsl(a):
 def _assemble(rb, louie_tick, pick):
     defines = {name.upper(): _h(rb.regions[reg].cursor, 6) for name, reg in SECTIONS.items()}
     defines["LOUIE_TICK"] = _h(louie_tick, 6)
+    defines["ACH_TICK"] = _h(achievements.SYMS.get("ach_tick", 0), 6)
     for n, most in CHAMELEONS.items():
         defines[f"CHAM{n}"] = str(most)
     for name in ("pick_tick", "pick_apply", "pick_spawn"):

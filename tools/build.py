@@ -15,7 +15,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from sb6.rombuild import RomBuild, BuildError  # noqa: E402
-from sb6.features import bomberman_sprites, bombers, bombs, boot_logo, coop, eggs, explosions, game_sfx, hud, items, louie_abilities, louies, menu_bg, options, start_shield, pause, picker, portal, magnet, poyo, sb1_enemies, sb1_music, sb1_stages, stage_items, title, title_music, voice_sfx, world1, world2, world_map  # noqa: E402
+from sb6.features import achievements, bomberman_sprites, bombers, bombs, boot_logo, coop, eggs, explosions, game_sfx, hud, items, louie_abilities, louies, menu_bg, options, start_shield, pause, picker, portal, magnet, poyo, sb1_enemies, sb1_music, sb1_stages, stage_items, title, title_music, voice_sfx, world1, world2, world_map  # noqa: E402
 from sb6 import bomber as sprite_bomber  # noqa: E402
 from sb6.objsheets import ObjSheets  # noqa: E402
 
@@ -227,6 +227,12 @@ def main():
     for n, i in stages.items():
         print(f"world 1: {n} = {i['metatiles']} metatiles, {i['tiles']} tiles, {i['palettes']} palettes "
               f"({i['approx']} pixels approximated), {i['bytes']} bytes LZ")
+    ach = achievements.apply(rb, music, args.out)     # before picker / coop: they call its NMI / op / tick
+    li = music["lifeup_info"]
+    print(f"achievements: {len(achievements.CATALOG)} (konami -> TinyBomber), toast {ach['toast_sprites']} sprites, "
+          f"scene (mode $0B) {ach['bg_tiles']} + {ach['fg_tiles']} tiles ({ach['merged']} colors merged), "
+          f"reset box {ach['reset_tiles']} BG3 tiles; LifeUp {li['chunks']} chunks ({li['bytes']} bytes, "
+          f"{li['rate']} Hz, {li['frames']} frames); preview build/achievements_preview.png")
     pz = pause.apply(rb)             # in-stage pause menu (Normal Game): its NMI part goes through pick_nmi
     print(f"pause: RESUME / RETURN TO WORLD MAP / RETURN TO TITLE in the Normal Game ({pz['tiles']} BG3 glyphs)")
     hz = hud.apply(rb, base_rom, os.path.join(args.out, "hud_preview.png"))
@@ -238,8 +244,8 @@ def main():
 
     coop.apply(rb, louie["louie_tick"], pick)
     print("co-op: Normal Game for 1-4 players (multitap on port 2)")
-    options.apply(rb, title.SET)
-    print("options: title submenu (DISCORD -> QR code); SB5's Options, Sound Test and Password screens freed")
+    options.apply(rb, title.SET, ach["record"])
+    print("options: title menu GAME MODES / ACHIEVEMENTS / OPTIONS (DISCORD -> QR code, RESET SAVE); SB5's Options, Sound Test and Password screens freed")
     la = louie_abilities.apply(rb)   # after world1 / sb1_enemies: chains their main-loop JSLs
     print("louie abilities: Red stuns enemies, Yellow kicks bomb trains, Black Louie hatches and dashes, "
           f"Green / Black afterimages; code ${la['la_red'] & 0xFFFFFF:06X}-${la['end_c4']:06X}")

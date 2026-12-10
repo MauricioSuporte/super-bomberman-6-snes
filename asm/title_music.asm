@@ -73,6 +73,9 @@ org !CODE
 !track  = $00010A       ; track streaming (0 intro, 1 title, 2 save menu, 3 Battle menus, 4 battle start)
 !seg    = $00010B       ; word: offset in segs of the segment being sent
 !pend   = $00010D       ; track (2 / 3) to start on the next main-loop pass, 0 = none
+!auxn   = !AUXW         ; aux sample chunks still to send (lifeup; 0 = none)
+!auxs   = !AUXW+1       ; 1 = command 30 sent for them
+!auxp   = !AUXW+2       ; word: offset of the next one in LIFEUP_DATA
 !sfxend = $00019A       ; NMI frame count when the driver's last SFX ends
 !sfxon  = $00019B       ; 1 = that SFX may still play (release waits for it)
 !NMI_FRAMES = $000068   ; incremented by the NMI handler ($C0:F431)
@@ -550,6 +553,8 @@ start_stream:
     sep #$30
     lda.l !NMI_FRAMES
     sta.l !frame
+    lda #$00                ; a new driver: no aux sample on its way
+    sta.l !auxn
     lda #$01
     sta.l !active
     lda #$FF
@@ -662,9 +667,111 @@ release:
     bne -
     lda #$00
     sta.l !active
+    sta.l !auxn
     lda #$FF
     sta.l !song
     plp
+    rts
+
+; ---- lifeup (JSL, any M/X): the achievements' unlock sound ----------------
+; Only while a menu streams: its sample goes to the driver as aux chunks (a
+; few per feed), then its SFX slot plays. Out: C set = it is on its way.
+lifeup:
+    php
+    sep #$20
+    lda.l !active
+    beq .no
+    lda.l !auxn
+    bne .no
+    lda #!LIFEUP_CHUNKS
+    sta.l !auxn
+    lda #$00
+    sta.l !auxs
+    sta.l !auxp
+    sta.l !auxp+1
+    plp
+    sec
+    rtl
+.no:
+    plp
+    clc
+    rtl
+
+; feed, while !auxn > 0 (M 8-bit, X 16-bit): command 30, then up to 3 of the
+; sample's chunks; the last one starts its SFX slot.
+aux_feed:
+    phb
+    lda.l !auxs
+    bne +
+    lda #!LIFEUP_CHUNKS
+    sta.l APUIO1
+    lda.l !sfxtog
+    eor #$40
+    and #$40
+    sta.l !sfxtog
+    ora #$80|30
+    sta.l APUIO0
+-   cmp.l APUIO0
+    bne -
+    lda #$01
+    sta.l !auxs
++   lda.b #!LIFEUP_DATA>>16
+    pha
+    plb
+    lda #$03
+    pha
+.chunk:
+    rep #$20
+    lda.l !auxp
+    clc
+    adc.w #!LIFEUP_DATA
+    tay
+    sep #$20
+    ldx.w #54
+    lda.l !seq
+    xba
+.triple:
+    lda.w $0000,y
+    sta.l APUIO1
+    iny
+    lda.w $0000,y
+    sta.l APUIO2
+    iny
+    lda.w $0000,y
+    sta.l APUIO3
+    iny
+    xba
+    sta.l APUIO0
+-   cmp.l APUIO0
+    bne -
+    inc a
+    and #$7F
+    xba
+    dex
+    bne .triple
+    xba
+    sta.l !seq
+    rep #$20
+    lda.l !auxp
+    clc
+    adc.w #162
+    sta.l !auxp
+    sep #$20
+    lda.l !auxn
+    dec a
+    sta.l !auxn
+    bne +
+    lda #!LIFEUP_SLOT       ; all in ARAM: play it
+    jsr send_sfx
+    lda #$FF                ; a song's samples there are gone
+    sta.l !song
+    bra ++
++   pla
+    dec a
+    pha
+    bne .chunk
+++  pla
+    plb
     rts
 
 if !FD
@@ -1069,7 +1176,13 @@ feed:
     cmp #$00
     bne +
     brl .out
-+   pha                     ; [1,s] = free chunks, then chunks to send
++   xba
+    lda.l !auxn             ; the unlock sound first (the ring has ~2 s)
+    beq +
+    jsr aux_feed
+    brl .out
++   xba
+    pha                     ; [1,s] = free chunks, then chunks to send
     lda.l !NMI_FRAMES
     sec
     sbc.l !frame
@@ -1179,4 +1292,5 @@ print "SYM pre_start ", hex(pre_start)
 print "SYM set_hook ", hex(set_hook)
 print "SYM song_hook ", hex(song_hook)
 print "SYM sb1m_song ", hex(sb1m_song)
+print "SYM lifeup ", hex(lifeup)
 print "SYM end ", hex(pc())
