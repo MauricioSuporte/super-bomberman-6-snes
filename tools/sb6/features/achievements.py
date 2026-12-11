@@ -14,7 +14,7 @@ Boss Rush achievements wait for those modes (the owner's call, 2026-12-07).
   tokens as Unity's (up, down, left, right, B, A from the new presses of every seat, others ignored; a wrong
   token restarts at 1 when it is up); the last A is swallowed (no menu item is accepted by it).
 * Toast (Unity's 160x48 ToastBackground + 32x32 icon + PressStart2P text, "New Character" in yellow and
-  "TinyBomber Unlocked" in light blue): 34 16x16 sprites (OAM 88-121, OBJ palettes 6 / 7, tiles `$100-$19F`
+  "Tiny Bomber Unlocked" in light blue): 34 16x16 sprites (OAM 88-121, OBJ palettes 6 / 7, tiles `$100-$19F`
   = the animated title's falling wave areas, free once it idles) at the top right, sliding down from above in
   10 frames (Unity's ease out), 5 s, back up in 12; shown only on the idle title (a toast pending elsewhere
   waits for it); with Unity's LifeUp.wav (title_music `lifeup`: the stream driver's aux sample).
@@ -47,9 +47,10 @@ ASSETS = os.path.join(ROOT, "assets", "achievements")
 # Unity's catalog (AchievementCatalog.All, English texts of GameTextDatabase); bit = SRAM flag bit, char = the
 # picker's character it unlocks (features/hud.py PORTRAITS order), kind = the list's category icon.
 CATALOG = [
-    dict(id="TinyBomber", bit=0, icon="TinyBomber.png", name="TinyBomber", kind="character", char=2,
-         hint='UNLOCKED BY A CHEAT "KODE"', reward="TinyBomber",
-         toast=("New Character", "TinyBomber Unlocked")),
+    dict(id="TinyBomber", bit=0, icon="TinyBomber.png", name="Tiny Bomber", kind="character", char=2,
+         list_icon=("hud", "portraits", "TinyBomber", "1.png"),
+         hint='UNLOCKED BY A CHEAT "KODE"', reward="Tiny Bomber",
+         toast=("New Character", "Tiny Bomber Unlocked")),
 ]
 
 SRAM = 0x307F00
@@ -305,15 +306,16 @@ def ease_table(frames, start, end, smooth=False):
 # ---- the scene (mode $0B) -------------------------------------------------------
 # Unity's AchievementsMenu at 256x224 (its design units / 4), with an 8-pixel font: rows of 20 pixels, a taller
 # detail box (its texts are two to three times Unity's size).
-PROG_Y = 30                                    # "Unlocked: n of N" (Unity progressTextOffset)
+PROG_Y = 32                                    # "Unlocked: n of N": 1 px clear of the title's frame and the bar
 BAR = (58, 41, 198, 53)                        # x0, y0, x1, y1 (exclusive): the bar and its percent
-LIST = (18, 56, 238, 146)                      # Unity listSize 880 x 440 at (0, 18)
-ROW0_Y, ROW_H, ROWS = 60, 20, 4
+LIST = (18, 56, 238, 148)                      # Unity listSize 880 x 440 at (0, 18)
+ROW0_Y, ROW_H, ROWS = 58, 22, 4                # a row: two text lines (10 px with their outline) + 1 px each side
 ROW_X0, ROW_X1 = 21, 235
 CHECK_X, ICON_X, TEXT_X = 26, 44, 64
 DETAIL = (18, 150, 238, 202)                   # Unity detailSize 880 x 130 at (0, -275)
-D_ICON_X, D_TEXT_X = 24, 62
-CURSOR_LX, CURSOR_RX = 10, 230                 # Unity rowCursorLeftX / RightX: the frames' left edges
+D_ICON_X, D_TEXT_X = 22, 58
+CURSOR_LX, CURSOR_RX = 3, 238                  # the frames' left edges: the brackets just outside the list's frame
+CURSOR_TOP, CURSOR_BOT = ROW0_Y - 10, ROW0_Y + ROW_H - 6   # top / bottom 16x16 halves: corners 2 px outside the row
 CURSOR_SEQ, CURSOR_FRAMES = (0, 1, 2, 1), 6    # Unity itemSelectCursorFrameSequence, 0.1 s
 SWAP_FRAMES = 120                              # Unity backgroundSwapInterval 2 s
 TEXT = (245, 232, 184)                         # Unity's text color (0.96, 0.91, 0.72)
@@ -331,7 +333,7 @@ DETAIL_BG = ((51, 46, 28), 0.92)
 BAR_BG = ((15, 14, 4), 0.82)
 BAR_FILL = ((255, 199, 20), 0.95)
 GREY_ICON, GREY_DETAIL = 0.52, 0.55
-CATEGORY_ICONS = {"character": ("hud", "portraits", "Bomberman", "1.png")}
+# the list's icon of an entry: its own 16x16 picture (list_icon: a character's HUD head), the detail's its 32x32 icon
 # VRAM (words) and CGRAM of the scene
 # All below $4000: the title (mode 2, back from the scene) reloads its BG1 / BG2 but not its BG3 (map $4000-$47FF,
 # tiles $5000-$5FFF: the menu text, PUSH START).
@@ -340,8 +342,13 @@ SC_BG1_MAP = 0x3400                            # 32x32: one map per state, sent 
 SC_BG2_MAPS = (0x3800, 0x3C00)                 # the two background pictures (BG2SC swaps them)
 SC_KEEP = (0x4000, 0x6000)                     # the title's BG3: never written by the scene
 SC_BG2_PALS = 3                                # BG palettes 0-2 = the background, 3-7 = BG1
-SC_CURSOR_TILE = 0x000                         # OBJ $6000: the cursor's 3 frames (2 blocks each)
-SC_OAM = 0
+SC_CURSOR_TILE = 0x0C0                         # OBJ $6C00: the cursor's 3 frames (2 blocks each). Not tiles $00-$17 nor
+SC_CURSOR_PAL = 1                              # OBJ palette 0: SB5's title cursor object still runs in the scene and
+SC_OAM = 0                                     # loads its own tiles / colors there (the cursor turned to black gears)
+# The panels' fills are see-through (Unity: alpha over the background, which swaps every 2 s): BG1 holds only what
+# is opaque (outlines, text, icons, the bar's fill); BG2 is darkened under the panels by color math (fixed color,
+# per line by HDMA channel 6 on CGADSUB / COLDATA, inside color window 1, its left / right per line by channel 7).
+SC_HDMA_MATH, SC_HDMA_WIN = 6, 7
 
 
 def bg_frames():
@@ -354,9 +361,9 @@ def bg_frames():
     return out
 
 
-def category_icon(kind):
-    """16x16 RGBA: the list's icon of an entry's kind (a character: Bomberman's HUD head)."""
-    path = os.path.join(ROOT, "assets", *CATEGORY_ICONS[kind])
+def list_icon(entry):
+    """16x16 RGBA: the list's icon of an entry (a character: its HUD head, standing on the bottom line)."""
+    path = os.path.join(ROOT, "assets", *entry["list_icon"])
     img = _rgba(path)
     a = np.asarray(img)
     ys, xs = np.nonzero(a[..., 3] >= 128)
@@ -437,9 +444,8 @@ class Canvas:
         self.fill(x1 - 1, y0, x1, y1, rgb)
 
     def panel(self, box, color, outline):
-        x0, y0, x1, y1 = box
-        self.blend(x0, y0, x1, y1, *color)
-        self.frame(x0, y0, x1, y1, outline)
+        """The outline (BG1); the fill is color math on BG2 (math_bands)."""
+        self.frame(*box, outline)
 
     def text(self, xy, t, rgb, outline=BLACK):
         return put_text(self.img, xy, t, rgb, outline, mask=self.mask)
@@ -469,7 +475,7 @@ def scene_picture(entries, flags, base, sel=0):
     ratio = len(got) / max(1, len(entries))
     fw = round((x1 - x0 - 4) * ratio)
     if fw:
-        c.blend(x0 + 2, y0 + 2, x0 + 2 + fw, y1 - 2, *BAR_FILL)
+        c.fill(x0 + 2, y0 + 2, x0 + 2 + fw, y1 - 2, BAR_FILL[0])
     pct = f"{round(ratio * 100)}%"
     c.text((128 - text_width(pct) // 2, y0 + 2), pct, PCT_RGB)
     c.panel(LIST, LIST_BG, GOLD)
@@ -477,15 +483,14 @@ def scene_picture(entries, flags, base, sel=0):
         e = entries[k]
         ry = ROW0_Y + ROW_H * k
         unlocked = flags >> e["bit"] & 1
-        c.blend(ROW_X0, ry, ROW_X1, ry + ROW_H, *(ROW_SEL if k == sel else ROW_BG[k % 2]))
-        c.paste(checkbox(unlocked), (CHECK_X, ry + 2))
-        icon = category_icon(e["kind"])
-        c.paste(icon if unlocked else grey(icon, GREY_ICON), (ICON_X, ry + 2))
+        c.paste(checkbox(unlocked), (CHECK_X, ry + (ROW_H - 16) // 2))
+        icon = list_icon(e)
+        c.paste(icon if unlocked else grey(icon, GREY_ICON), (ICON_X, ry + (ROW_H - 16) // 2))
         lines = wrap(e["hint"], ROW_X1 - 3 - TEXT_X)
         if len(lines) > 2:
             raise BuildError(f"achievements: the hint of {e['id']} does not fit its row")
         for n, t in enumerate(lines):
-            c.text((TEXT_X, ry + (6 if len(lines) == 1 else 1 + 10 * n)), t, SEL_TEXT if k == sel else TEXT)
+            c.text((TEXT_X, ry + (8 if len(lines) == 1 else 3 + 10 * n)), t, SEL_TEXT if k == sel else TEXT)
     e = entries[sel]
     unlocked = flags >> e["bit"] & 1
     c.panel(DETAIL, DETAIL_BG, DETAIL_GOLD)
@@ -494,7 +499,7 @@ def scene_picture(entries, flags, base, sel=0):
     if icon.size != (32, 32):
         icon = icon.resize((32, 32), Image.NEAREST)
     c.paste(icon if unlocked else grey(icon, GREY_DETAIL), (D_ICON_X, (dy0 + dy1) // 2 - 16))
-    room = dx1 - 4 - D_TEXT_X
+    room = dx1 - 3 - D_TEXT_X
     title = f"{e['name']} - {'OBTAINED' if unlocked else 'LOCKED'}"
     hint = wrap(e["hint"], room)
     reward = f"{'Unlocked' if unlocked else 'Unlocks'}: {e['reward']}"
@@ -505,6 +510,103 @@ def scene_picture(entries, flags, base, sel=0):
         c.text((D_TEXT_X, dy0 + 16 + 9 * n), t, TEXT)
     c.text((D_TEXT_X, dy0 + 16 + 9 * len(hint) + 3), reward, TEXT)
     return c.layer()
+
+
+def math_bands(n_entries, sel=0):
+    """The see-through fills: [(y0, y1, x0, x1, (rgb, alpha))] in picture rows / columns (exclusive ends); a
+    line has one fill (one fixed color): a row's covers the list inside its outline."""
+    out = [(BAR[1] + 1, BAR[3] - 1, BAR[0] + 1, BAR[2] - 1, BAR_BG)]
+    lx0, ly0, lx1, ly1 = LIST
+    y = ly0 + 1
+    for k in range(min(ROWS, n_entries)):
+        ry = ROW0_Y + ROW_H * k
+        out.append((y, ry, lx0 + 1, lx1 - 1, LIST_BG))
+        out.append((ry, ry + ROW_H, lx0 + 1, lx1 - 1, ROW_SEL if k == sel else ROW_BG[k % 2]))
+        y = ry + ROW_H
+    out.append((y, ly1 - 1, lx0 + 1, lx1 - 1, LIST_BG))
+    dx0, dy0, dx1, dy1 = DETAIL
+    out.append((dy0 + 1, dy1 - 1, dx0 + 1, dx1 - 1, DETAIL_BG))
+    return [b for b in out if b[1] > b[0]]
+
+
+def snes_math(c5, mode, f5):
+    """The S-PPU's color math of one channel (5-bit main color, fixed color f5): mode = (subtract, half)."""
+    sub, half = mode
+    v = np.maximum(c5 - f5, 0) if sub else c5 + f5
+    return v >> 1 if half else np.minimum(v, 31)
+
+
+def fit_math(bg5, rgb, alpha):
+    """Best (subtract, half) mode and fixed color for these BG2 pixels (N x 3, 5-bit) to look like Unity's
+    alpha blend; two COLDATA writes: one value for two channels, one for the third.
+    -> (mode, (r, g, b), group: the channel that has its own value)."""
+    p8 = bg5 * 255 / 31
+    target = p8 * (1 - alpha) + np.array(rgb) * alpha
+    best = None
+    for mode in ((True, True), (True, False), (False, True), (False, False)):
+        err = np.array([[(((snes_math(bg5[:, ch], mode, f) * 255 / 31) - target[:, ch]) ** 2).sum()
+                         for f in range(32)] for ch in range(3)])            # [channel][f]
+        for alone in range(3):
+            pair = [ch for ch in range(3) if ch != alone]
+            fp = int(np.argmin(err[pair[0]] + err[pair[1]]))
+            fa = int(np.argmin(err[alone]))
+            e = err[pair[0]][fp] + err[pair[1]][fp] + err[alone][fa]
+            if best is None or e < best[0]:
+                f = [fp] * 3
+                f[alone] = fa
+                best = (e, mode, tuple(f), alone)
+    return best[1:]
+
+
+def math_setup(frames, n_entries, sel=0):
+    """[(y0, y1, x0, x1, mode, fixed, alone)] fitted on both background pictures."""
+    out = []
+    for y0, y1, x0, x1, (rgb, alpha) in math_bands(n_entries, sel):
+        px = np.concatenate([np.asarray(f.convert("RGB"), dtype=np.int64)[y0:y1, x0:x1].reshape(-1, 3) for f in frames])
+        mode, fixed, alone = fit_math(px >> 3, rgb, alpha)
+        out.append((y0, y1, x0, x1, mode, fixed, alone))
+    return out
+
+
+def apply_math(img, setup):
+    """A background picture (RGBA, as the S-PPU shows it: 5-bit colors) with the fills' math."""
+    a = np.asarray(img, dtype=np.int64).copy()
+    for y0, y1, x0, x1, mode, fixed, _ in setup:
+        part = a[y0:y1, x0:x1, :3] >> 3
+        for ch in range(3):
+            part[..., ch] = snes_math(part[..., ch], mode, fixed[ch])
+        a[y0:y1, x0:x1, :3] = part << 3 | part >> 2
+    return Image.fromarray(a.astype(np.uint8), "RGBA")
+
+
+def hdma_tables(setup, vshift=1):
+    """HDMA tables (window: WH0 / WH1; math: CGADSUB x 2, COLDATA x 2) for screen lines 0-224; picture row r shows
+    on line r + vshift (the scene's V scroll is -1)."""
+    win, math = [], []
+    for line in range(225):
+        row = line - vshift
+        band = next((b for b in setup if b[0] <= row < b[1]), None)
+        if band is None:
+            win.append(bytes([0xFF, 0x00]))
+            math.append(bytes([0, 0, 0xE0, 0xE0]))
+            continue
+        y0, y1, x0, x1, (sub, half), fixed, alone = band
+        cg = 0x02 | (0x80 if sub else 0) | (0x40 if half else 0)       # BG2 only
+        pair = [ch for ch in range(3) if ch != alone][0]
+        win.append(bytes([x0, x1 - 1]))
+        math.append(bytes([cg, cg, 0xE0 | fixed[pair], (0x20 << alone) | fixed[alone]]))
+
+    def rle(vals):
+        out, k = bytearray(), 0
+        while k < len(vals):
+            n = 1
+            while k + n < len(vals) and vals[k + n] == vals[k] and n < 127:
+                n += 1
+            out += bytes([n]) + vals[k]
+            k += n
+        return bytes(out + b"\x00")
+
+    return rle(win), rle(math)
 
 
 def cursor_frames():
@@ -642,6 +744,8 @@ def scene_data():
     full = sum(1 << e["bit"] for e in CATALOG)
     states = [scene_picture(CATALOG, f, frames[0]) for f in (0, full)]
     bt, bmaps, bcols, bmerged = encode_layers(frames, SC_BG2_PALS, 0, "the background")
+    setup = math_setup(frames, len(CATALOG))
+    hwin, hmath = hdma_tables(setup)
     ft, fmaps, fcols, fmerged = encode_layers(states, 8 - SC_BG2_PALS, SC_BG2_PALS, "the panels", priority=True)
     pals = b"".join(palette_of(c) for c in bcols) + bytes(32 * (SC_BG2_PALS - len(bcols)))
     pals += b"".join(palette_of(c) for c in fcols) + bytes(32 * (8 - SC_BG2_PALS - len(fcols)))
@@ -664,15 +768,16 @@ def scene_data():
     previews = []
     for s in range(2):
         for fr in range(2):
-            p = render(bt, bmaps[fr], bcols, 0)
+            p = apply_math(render(bt, bmaps[fr], bcols, 0), setup)
             p.alpha_composite(render(ft, fmaps[s], fcols, SC_BG2_PALS))
             for side, x in ((0, CURSOR_LX), (1, CURSOR_RX)):
                 f = cur[0] if not side else cur[0].transpose(Image.FLIP_LEFT_RIGHT)
-                p.alpha_composite(f, (x, ROW0_Y + ROW_H // 2 - 16))
+                p.alpha_composite(f.crop((0, 0, 16, 16)), (x, CURSOR_TOP))
+                p.alpha_composite(f.crop((0, 16, 16, 32)), (x, CURSOR_BOT))
             previews.append(p)
     return dict(bg_tiles=b"".join(bt), bg_maps=bmaps, fg_tiles=b"".join(ft), fg_maps=fmaps, pals=pals,
                 cursor_pal=palette_of(cpal), cursor_tiles=ctiles, obj=obj, previews=previews,
-                counts=(len(bt), len(ft)), merged=(bmerged, fmerged), states=states)
+                counts=(len(bt), len(ft)), merged=(bmerged, fmerged), states=states, hdma=(hwin, hmath), math=setup)
 
 
 # ---- RESET SAVE (BG3 over the dimmed title) --------------------------------------------
@@ -877,6 +982,8 @@ def apply(rb, music, out_dir):
     put("scene_dma", b"".join(s.to_bytes(3, "little") + v.to_bytes(2, "little") + n.to_bytes(2, "little")
                               for s, v, n in scene) + bytes(7))
     put("scene_pals", sc["pals"] + sc["cursor_pal"])
+    put("scene_hwin", sc["hdma"][0])
+    put("scene_hmath", sc["hdma"][1])
     put("scene_fgmap", b"".join((a & 0xFFFF).to_bytes(2, "little") for a in fg_maps))
     # cursor: per sequence step, tiles of the top / bottom block
     put("cursor_seq", b"".join(bytes(sc["cursor_tiles"][f]) for f in CURSOR_SEQ))
@@ -898,8 +1005,9 @@ def apply(rb, music, out_dir):
                    BG1SC=f"${SC_BG1_MAP >> 8:02X}", BG2SCA=f"${SC_BG2_MAPS[0] >> 8:02X}",
                    BG2SCB=f"${SC_BG2_MAPS[1] >> 8:02X}", NBA=f"${SC_BG2_CHR >> 12 << 4 | SC_BG1_CHR >> 12:02X}",
                    SWAP=str(SWAP_FRAMES), CURF=str(CURSOR_FRAMES), CURN=str(len(CURSOR_SEQ)),
-                   CURLX=str(CURSOR_LX), CURRX=str(CURSOR_RX), CURY=str(ROW0_Y + ROW_H // 2 - 16),
-                   SC_OAM=str(SC_OAM), DONE_FRAMES=str(RESET_DONE_FRAMES),
+                   CURLX=str(CURSOR_LX), CURRX=str(CURSOR_RX), CURY=str(CURSOR_TOP), CURYB=str(CURSOR_BOT),
+                   SC_OAM=str(SC_OAM), CURPAL=str(SC_CURSOR_PAL), HMATH=str(SC_HDMA_MATH), HWIN=str(SC_HDMA_WIN),
+                   DONE_FRAMES=str(RESET_DONE_FRAMES),
                    **{f"T_{k.upper()}": f"${taddr + v:06X}" for k, v in lab.items()})
     runs, syms = asar.assemble_into(rb.d, ASM, defines)
     lo, hi = off(code_addr), off(syms["end"])
@@ -915,6 +1023,11 @@ def apply(rb, music, out_dir):
     t = syms["ach_pads"]
     rb.patch(0xC00B54, bytes([0x22]) + pads_next, bytes([0x22, t & 0xFF, t >> 8 & 0xFF, t >> 16]),
              "achievements: konami code on the title (ach_pads, after the pad reader)")
+    jsl = lambda t: bytes([0x22, t & 0xFF, t >> 8 & 0xFF, t >> 16])
+    rb.patch(0xC16DB6, bytes.fromhex("ADA21BC902"), jsl(syms["cells_spawn"]) + bytes([0xEA]),
+             "achievements: SB5's random animated cells not spawned in the scene (cells_spawn)")
+    rb.patch(0xC16E11, bytes.fromhex("FEAF0CBDAF0C"), jsl(syms["cells_step"]) + bytes([0xEA, 0xEA]),
+             "achievements: SB5's animated cells wait in the scene (cells_step)")
     record = scene_record(rb)
     # previews
     os.makedirs(out_dir, exist_ok=True)

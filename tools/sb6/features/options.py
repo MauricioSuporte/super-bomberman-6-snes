@@ -37,6 +37,10 @@ QR_TILES = (20, 20)               # arrangement size in tiles (even width, quiet
 QR_POS = (6, 4)                   # tile column / row on BG3 (x 48-207, y 32-191)
 QR_LIGHT, QR_DARK = 2, 1          # BG3 palette 0: CGRAM 2 near white, 1 near black (SB5's text colors)
 ATTR = 0x2000                     # priority, palette 0
+# RESET SAVE in red (the owner's call): its letters are copies drawn with color 3 instead of 2, in BG3 palette 7
+# (CGRAM 29 / 31: near black / red of the title's own colors, checked by red_ok against the title's CGRAM).
+RED_PAL, RED_WORD = 7, "RESET SAVE"
+SB5_TEXT = (3, 0x96, 0x5000)      # SB5's menu letters: set 3 archive $96 (raw, VRAM $5810), BG3 tiles from $5000
 
 # SB5's menu letters (set 4 arrangement 5: NORMAL GAME / BATTLE GAME / OPTIONS, tiles $1xx of BG3 archive $96):
 # top / bottom word.
@@ -105,7 +109,14 @@ def _qr_modules(asset_dir):
     return [[px[x, y] < 128 for x in range(w)] for y in range(h)]
 
 
-def glyphs(asset_dir, first_tile):
+def red_ok(cgram):
+    """True when BG3 palette RED_PAL of the title's CGRAM words has a dark outline (1) and a red (3)."""
+    rgb = lambda c: (c & 31, c >> 5 & 31, c >> 10 & 31)
+    (r1, g1, b1), (r3, g3, b3) = rgb(cgram[4 * RED_PAL + 1]), rgb(cgram[4 * RED_PAL + 3])
+    return max(r1, g1, b1) <= 8 and r3 >= 20 and g3 <= 10 and b3 <= 10
+
+
+def glyphs(asset_dir, first_tile, rom=None):
     """-> (2bpp tiles from `first_tile`, {menu: arrangement words (SUB_W x 4 or 6)}, QR arrangement words).
 
     D, C, H and V are drawn (title_text.ART, SB5's letter style); the others are SB5's own menu tiles (set 4
@@ -124,6 +135,35 @@ def glyphs(asset_dir, first_tile):
                      for k in (0, 1)]
         menus[name] = [w for row in rows for w in row]
 
+    if rom is not None:                                  # RESET SAVE: red copies of its letters' tiles
+        gset, arc, chr0 = SB5_TEXT
+        a = rom.archive(gset, arc)
+        sb5, _ = rom.archive_data(gset, arc)
+        n_art = len(art) // 16
+
+        def tile_data(word):
+            t = word & 0x3FF
+            if first_tile <= t < first_tile + n_art:
+                return art[16 * (t - first_tile):16 * (t - first_tile) + 16]
+            o = 2 * (chr0 + 8 * t - a["vram"])
+            if not 0 <= o <= len(sb5) - 16:
+                raise BuildError(f"options: BG3 tile {t:03X} is not in SB5's menu letters")
+            return sb5[o:o + 16]
+
+        def red(data):                                   # color 2 -> 3 (bit plane 0 set where plane 1 is)
+            return bytes(b | data[i + 1] if i % 2 == 0 else b for i, b in enumerate(data))
+
+        reds, rows = {}, menus["options"]
+        k = MENUS["options"].index(RED_WORD)
+        for i in range(2 * SUB_W * k, 2 * SUB_W * (k + 1)):
+            w = rows[i]
+            if w == blank:
+                continue
+            data = red(tile_data(w))
+            if data not in reds:
+                reds[data] = first_tile + n_art + len(reds)
+            rows[i] = ATTR | RED_PAL << 10 | reds[data]
+        art = art + b"".join(reds)
     qr_first = first_tile + len(art) // 16
     tiles = bytearray(art)
     for combo in range(16):                              # bit 0 top left, 1 top right, 2 bottom left, 3 bottom right

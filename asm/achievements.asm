@@ -44,6 +44,7 @@ hirom
 !curt   = !WRAM+$23     ; frames to the cursor's next step
 !curi   = !WRAM+$24     ; its step in the sequence
 !scst   = !WRAM+$25     ; the scene's state (0 locked, 1 all obtained)
+!sfade  = !WRAM+$26     ; 1 = the scene is fading out (every sprite hidden until the screen is black)
 
 !TSIG   = $7FFD00       ; asm/title_anim.asm: $5AA5, state (4 idle), logo landed
 !TSTATE = $7FFD02
@@ -332,8 +333,17 @@ ach_tick:
     lda.l $7E1031
     cmp #!SCENE
     beq .scene
-    lda #$00
+    lda.l !scn                      ; the scene is over: its HDMA and color math off
+    beq +
+    jsr scene_off
+    lda #$01
+    sta.l !sfade
++   lda #$00
     sta.l !scn
+    lda.l !sfade                    ; its fade-out: SB5's title cursor object hops on B
+    beq .toast                      ; (its gears in OAM 0): no sprite until the screen is black
+    jsr hide_all
+.toast:
 -   jsr toast
     lda.l !dn
     dec a
@@ -356,6 +366,66 @@ ach_tick:
     pla
     plp
     rtl
+
+; Every sprite of SB5's OAM shadow off while the scene fades out; done once the screen is black.
+hide_all:
+    lda.l $7E0300
+    bpl +
+    lda #$00
+    sta.l !sfade
+    rts
++   rep #$10
+    ldx #$0000
+    lda #$E0
+-   sta.w !OAM+1,x
+    inx
+    inx
+    inx
+    inx
+    cpx #$0200
+    bne -
+    sep #$10
+    rts
+
+; SB5's random animated cells ($C1:6DB6 spawns up to 2 tasks $C1:6E11, each redrawing a cell's metatile
+; through $C0:420A for 9 steps): still running from the title, they wrote into the scene's second picture
+; (VRAM $3000-$33FF). Mode !SCENE: none spawned, the ones running wait (they go on back on the title).
+cells_spawn:                        ; replaces LDA $1BA2 / CMP #$02 (carry set: none spawned)
+    lda.l $7E1031
+    cmp #!SCENE
+    beq +
+    lda $1BA2
+    cmp #$02
+    rtl
++   sec
+    rtl
+cells_step:                         ; replaces INC $0CAF,X / LDA $0CAF,X (A != 8: this step does nothing)
+    lda.l $7E1031
+    cmp #!SCENE
+    beq +
+    inc $0CAF,x
+    lda $0CAF,x
+    rtl
++   lda #$00
+    rtl
+
+; The scene's HDMA channels off, its color window / math too (unless the title has set its own).
+scene_off:
+    lda.l $7E033E
+    and #$FF^((1<<!HWIN)|(1<<!HMATH))
+    sta.l $7E033E
+    lda.l $7E0AEA
+    and #$FF^((1<<!HWIN)|(1<<!HMATH))
+    sta.l $7E0AEA
+    lda.l $7E0313
+    cmp #$10
+    bne +
+    lda #$00
+    sta.l $7E0313
+    lda.l $7E0308
+    and #$CF
+    sta.l $7E0308
++   rts
 
 toast:
     lda.l !tst
@@ -634,13 +704,13 @@ scene_tick:
     lda #!CURY
     sta.w !OAM+4*!SC_OAM+1
     sta.w !OAM+4*!SC_OAM+9
-    lda #!CURY+16
+    lda #!CURYB
     sta.w !OAM+4*!SC_OAM+5
     sta.w !OAM+4*!SC_OAM+13
-    lda #$30                        ; priority 3, OBJ palette 0
+    lda #$30|(!CURPAL<<1)           ; priority 3, its OBJ palette (not 0: SB5's title cursor object loads its colors there)
     sta.w !OAM+4*!SC_OAM+3
     sta.w !OAM+4*!SC_OAM+7
-    lda #$70                        ; the right one mirrored
+    lda #$70|(!CURPAL<<1)           ; the right one mirrored
     sta.w !OAM+4*!SC_OAM+11
     sta.w !OAM+4*!SC_OAM+15
     lda #$00                        ; small (16x16), X < 256
@@ -924,7 +994,7 @@ scene_setup:
     sta.l $004361
     lda #$40
     sta.l $00420B
-    lda #$80
+    lda #$80+16*!CURPAL
     sta.l $002121
     rep #$20
     lda.w #!T_SCENE_PALS+$100
@@ -944,12 +1014,41 @@ scene_setup:
     bcc -
     ldx #$0000
 -   lda.l !T_SCENE_PALS+$100,x
-    sta.l $7E0000+!CGSH+$100,x
+    sta.l $7E0000+!CGSH+$100+32*!CURPAL,x
     inx
     inx
     cpx.w #$0020
     bcc -
     sep #$30
+    lda #$20                        ; the panels' see-through fills: color window = window 1 (left / right per line:
+    sta.l $7E0308                   ; HDMA !HWIN), color math inside it on BG2 with the fixed color (CGADSUB and
+    lda #$10                        ; COLDATA per line: HDMA !HMATH)
+    sta.l $7E0313
+    lda #$00
+    sta.l $7E0314
+    lda #$01                        ; WH0 / WH1
+    sta.l $004300+16*!HWIN
+    lda #$26
+    sta.l $004301+16*!HWIN
+    lda #$03                        ; CGADSUB x 2, COLDATA x 2
+    sta.l $004300+16*!HMATH
+    lda #$31
+    sta.l $004301+16*!HMATH
+    rep #$20
+    lda.w #!T_SCENE_HWIN
+    sta.l $004302+16*!HWIN
+    lda.w #!T_SCENE_HMATH
+    sta.l $004302+16*!HMATH
+    sep #$20
+    lda.b #!T_SCENE_HWIN>>16
+    sta.l $004304+16*!HWIN
+    sta.l $004304+16*!HMATH
+    lda.l $7E033E                   ; on (SB5 reloads $0AEA from $033E)
+    ora #(1<<!HWIN)|(1<<!HMATH)
+    sta.l $7E033E
+    lda.l $7E0AEA
+    ora #(1<<!HWIN)|(1<<!HMATH)
+    sta.l $7E0AEA
     lda #!SWAP
     sta.l !swp
     lda #!CURF
@@ -1160,4 +1259,6 @@ print "SYM ach_pads ", hex(ach_pads)
 print "SYM ach_tick ", hex(ach_tick)
 print "SYM ach_nmi ", hex(ach_nmi)
 print "SYM ach_op ", hex(ach_op)
+print "SYM cells_spawn ", hex(cells_spawn)
+print "SYM cells_step ", hex(cells_step)
 print "SYM end ", hex(end)

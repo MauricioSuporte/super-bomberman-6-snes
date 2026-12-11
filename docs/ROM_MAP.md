@@ -131,7 +131,8 @@ script accumulator (`61` = add).
 * Title menus as Unity's (`features/options.py`): menu 0 = GAME MODES / ACHIEVEMENTS / OPTIONS (set 5
   arrangement 8, where SB5 drew set 4 arrangement 5), menu 5 = GAME MODES (arrangement 9: NORMAL GAME / BATTLE
   GAME; SB5's item checks `$C7:18A8` / `$C7:1941` test menu 5), menu 3 = OPTIONS (arrangement 6: DISCORD / RESET
-  SAVE), menu 4 = QR or RESET SAVE box. `$C7:18D5` calls `s_confirm`, then ends the task at `$C7:1AA3` when it
+  SAVE in red: copies of its letters' tiles with color 2 -> 3, BG3 palette 7 = the title's CGRAM 28-31, whose 1 / 3 are
+  near black / red, checked at build time by `options.red_ok`), menu 4 = QR or RESET SAVE box. `$C7:18D5` calls `s_confirm`, then ends the task at `$C7:1AA3` when it
   left `$1036` = 4 with a mode switch (ACHIEVEMENTS: `06 06 0F 0B`, as SB5's OPTIONS); B: `$C7:19A6` falls through
   to `$C7:19AD`, a call to `s_back` (players menu -> GAME MODES -> menu 0, OPTIONS -> menu 0 on item 2). The title's
   task 8 clears the item at `$C7:1863` after the fade-in: a call there puts the cursor on ACHIEVEMENTS when
@@ -149,8 +150,21 @@ script accumulator (`61` = add).
   ended by a 24-bit 0): handler 2 `FF 1A FE 10` (`scene_setup`: mode 1, OBSEL `$63`, BG1 = panels with priority,
   BG2 = Unity's two yellow pictures swapped every 2 s through BG2SC, written by `ach_nmi`; VRAM below `$4000`: the
   title reloads its BG1 / BG2 when it comes back but not its BG3, map `$4000`, tiles `$5000-$5FFF`), task 8
-  `FF 1A FE 11` (cursor sprites OAM 0-3, B) then mode 2 with `$0199` = 2. Music: a Hudson song (`achm`,
-  `tools/compose_ach.py` -> `assets/sound/compose/achievements.mid` -> `midi_song.py` -> `sb1_music.STAGES` entry for
+  `FF 1A FE 11` (cursor sprites OAM 0-3, B) then mode 2 with `$0199` = 2. SB5's title cursor object (and another
+  type-9 object) keeps running in the scene and loads its tiles into OBJ `$6000` / colors into OBJ palette 0 ~2 s in
+  (the scene's cursor turned into black gears): the scene's cursor uses OBJ tiles `$C0+` and palette 1. Its fade-out
+  hides every sprite (`hide_all`, until `$0300` is forced blank): on B that object hops into OAM 0 (gears over the
+  fading scene). SB5's random animated cells (`$C1:6DB6` spawns up to 2 tasks `$C1:6E11`: a cell's metatile redrawn
+  through `$C0:420A` for 9 steps) also keep running from the title: they wrote into the second picture (VRAM
+  `$3000-$33FF`: black / white pixels); in mode `$0B` none is spawned and running ones wait (`cells_spawn` /
+  `cells_step`). The panels'
+  fills are see-through as Unity's (the background swaps under them): BG1 holds only outlines, text, icons and the
+  bar's fill; under the panels BG2 goes through color math with the fixed color (`$0313` = `$10`: inside color
+  window 1, `$0308` = `$20`), CGADSUB / COLDATA per line from HDMA channel 6 (mode 3 on `$2131`), WH0 / WH1 from
+  channel 7 (`$033E` / `$0AEA` bits 6-7; `scene_off` clears them, and `$0313` / `$0308` if still the scene's, the
+  first frame back on the title); mode and fixed color of each band fitted to Unity's alpha on both pictures
+  (`math_setup`, previews through `apply_math`). Music: a Hudson song (`achm`, version b "music box" (the owner's pick), one of the calm pieces of
+  `tools/compose_ach.py` -> `assets/sound/compose/achievements_<v>.mid` -> `midi_song.py` (`ACH_VERSION`) -> `sb1_music.STAGES` entry for
   mode `$0B`): handler 1 `FF A0 06` (loaded black, as a stage), task 8 `42 06 00`; the title's `42 02 00` brings its
   stream back. SB5 objects still running there ask for SFX `$73` (no data with that song: the driver ran into its
   samples ~4 s in): `sound_hook` drops group 2 ids `$20+` in mode `$0B` while Hudson's driver runs. RESET SAVE (`FF 1A FE 20-24`): a BG3

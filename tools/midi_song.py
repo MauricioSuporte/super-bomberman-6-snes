@@ -444,17 +444,34 @@ TABLE["w27m"] = dict(
                          (7, 16, _ORGAN27, .013, .013), (5, 12, _MAR, .030, .050), (6, 12, _MAR, .050, .030),
                          (7, 12, _MAR, .040, .040)]))
 
-# The achievements scene (mode $0B, achm): an original piece (tools/compose_ach.py -> assets/sound/compose/achievements.mid)
-# in the mood of SB6 Unity's "Achievements Menu Music.wav" (83 bpm, F minor: its beat 722.5 ms, the row written 1.3 %
-# shorter as 2-6's), on the SB2 samples the stages already upload: marimba melody $0A, electric piano $21, bass $09,
-# kick $0B, snare / hats $02. Track 1 melody, 2 piano, 3 bass, 4 drums.
-TABLE["achm"] = dict(
-    midi="sound/compose/achievements.mid", row=178.3, level=0x148, beats=(0, 0, 64),
-    inst={0x0A: (0xFF, 0xF6), 0x21: (0xFF, 0xF2, 0x0E), 0x09: (0xFF, 0xE0), 0x0B: (0xFF, 0xE0), 0x02: (0xFF, 0xE0)},
-    release=0xBA,
-    tracks=[(1, 0x0A, 48.4, 0, .075, .085), (3, 0x09, 191.2, 0, .14, .14),
-            ((4, 36), 0x0B, None, .36, .10, .10), ((4, 38), 0x02, None, 1.018, .075, .07),
-            (2, 0x21, 48, 0, .040, .032), ((4, 42), 0x02, None, 2.42, .030, .045)])
+# The achievements scene (mode $0B, achm): original pieces (tools/compose_ach.py -> assets/sound/compose/
+# achievements_<v>.mid), calm loops of 32 bars in the mood of SB6 Unity's "Achievements Menu Music.wav", on the SB2
+# samples the stages already upload (each row written 1.3 % shorter, as 2-6's). The first piece's electric piano
+# (sample $0E: a loop with a strong 2nd harmonic, "a guitar") tired the owner: soft timbres only, slow attacks.
+#   marimba $0A; sine $16 (pad, attack ~380 ms: entry $22); sine + 3rd $14 (flute, ~64 ms: $23); odd harmonics $13
+#   (clarinet, $24); $05 (saw-like, ~380 ms, quiet: strings, $25); bass = $14 again (~10 ms: $26); kick $0B, rim $02
+#   (higher), shaker $07. Not SB2's bass $09: each of its notes opens bright and closes in ~0.25 s (spectral centroid
+#   2.3 kHz -> 200 Hz), the "quau" the owner heard in every version.
+_ACH_INST = {0x0A: (0xFF, 0xF6), 0x22: (0xF5, 0xE0, 0x16), 0x23: (0xF9, 0xE0, 0x14), 0x24: (0xF9, 0xE0, 0x13),
+             0x25: (0xF5, 0xE0, 0x05), 0x26: (0xFD, 0xE0, 0x14), 0x0B: (0xFF, 0xE0), 0x02: (0xFF, 0xE0), 0x07: (0xFF, 0xE0)}
+_ach_row = lambda bpm: 60000 / bpm / 4 * 0.987
+TABLE["ach_a"] = dict(          # lo-fi: 72 bpm, F minor; track 1 marimba, 2 pad, 3 bass, 4 kick / rim
+    midi="sound/compose/achievements_a.mid", row=_ach_row(72), level=0x148, beats=(0, 0, 128), inst=_ACH_INST,
+    release=0xB6,
+    tracks=[(1, 0x0A, 48.4, 0, .34, .30), (3, 0x26, 48, 0, .028, .028), ((4, 36), 0x0B, None, .36, .09, .09),
+            (2, 0x22, 48, 0, .011, .010), ((4, 37), 0x02, None, 1.36, .040, .034)])
+TABLE["ach_b"] = dict(          # music box: 66 bpm, Ab major; track 1 marimba arpeggios, 2 flute, 3 pad, 4 bass
+    midi="sound/compose/achievements_b.mid", row=_ach_row(66), level=0x148, beats=(0, 0, 128), inst=_ACH_INST,
+    release=0xB6,
+    tracks=[(2, 0x23, 48, 0, .019, .023), (4, 0x26, 48, 0, .021, .021), (1, 0x0A, 48.4, 0, .17, .134),
+            (3, 0x22, 48, 0, .013, .013)])
+TABLE["ach_c"] = dict(          # night: 76 bpm, F minor; track 1 clarinet, 2 strings, 3 bass, 4 kick / rim / shaker
+    midi="sound/compose/achievements_c.mid", row=_ach_row(76), level=0x148, beats=(0, 0, 128), inst=_ACH_INST,
+    release=0xB6,
+    tracks=[(1, 0x24, 48, 0, .025, .022), (3, 0x26, 48, 0, .027, .027), ((4, 36), 0x0B, None, .36, .09, .09),
+            (2, 0x25, 48, 0, .013, .013), ((4, 37), 0x02, None, 1.36, .065, .054), ((4, 70), 0x07, None, 1.0, .028, .039)])
+ACH_VERSION = "b"               # the one in the ROM (the owner picks by ear)
+TABLE["achm"] = TABLE["ach_" + ACH_VERSION]
 
 
 def midi_levels(path):

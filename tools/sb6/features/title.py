@@ -21,7 +21,7 @@ frame by frame (intro and idle animation of the Unity title).
 import os
 
 from .. import lz
-from ..romlib import off
+from ..romlib import off, Rom
 from .. import asar
 from ..rombuild import BuildError
 from . import title_anim
@@ -231,7 +231,9 @@ def apply(rb, asset_dir, out_dir, starts, version_text, boot=None, cache_dir=Non
     ver_tiles += dig_tiles
     # OPTIONS submenu: DISCORD and the QR code's 16 tiles (features/options.py), after them.
     opt_tiles, discord, qr = options.glyphs(os.path.join(asset_dir, "..", "options"),
-                                            VERSION_TILE + len(ver_tiles) // 16)
+                                            VERSION_TILE + len(ver_tiles) // 16, Rom(rb.d))
+    if not options.red_ok(colors):
+        raise BuildError(f"title: BG3 palette {options.RED_PAL} of the title's colors has no dark / red for RESET SAVE")
     ver_tiles += opt_tiles
     if VERSION_TILE + len(ver_tiles) // 16 > 0x180:
         raise BuildError("title: BG3 glyphs pass tile $17F (VRAM $5C00)")

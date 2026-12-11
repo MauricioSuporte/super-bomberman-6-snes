@@ -103,7 +103,10 @@ Super Bomberman 6: SNES ROM hack of *Super Bomberman 5 (USA)*. See README.md
   only, with Unity's LifeUp.wav as the stream driver's aux sample (`title_music.lifeup`, command 30, ARAM
   `$DD00-$FCFF`); ACHIEVEMENTS = its own scene, mode `$0B` (Unity's yellow pictures, list rows with a category icon,
   the detail box with the achievement's icon; VRAM below `$4000`: the title does not reload its BG3; music = an original
-  Hudson song, `tools/compose_ach.py` -> `midi_song.py achm`, loaded as a stage's through `sb1_music.STAGES` mode `$0B`); a character
+  calm Hudson song, `tools/compose_ach.py` (versions a / b / c, `midi_song.ACH_VERSION`; no SB2 bass `$09`: its "quau") -> `midi_song.py achm`, loaded as a
+  stage's through `sb1_music.STAGES` mode `$0B`; see-through panels = color math on BG2 by HDMA 6 / 7; its cursor in OBJ
+  tiles `$C0+` / palette 1: SB5's title cursor object still runs there, hidden in the fade-out; SB5's random animated
+  cells `$C1:6DB6` held there); a character
   whose achievement is not obtained is locked in the picker (`char_locks`: dimmed, A refused). RESET SAVE erases
   SB5's files (its own init) and the achievements. OBSEL on the title is `$63`: small sprites are 16x16. Boss Rush /
   difficulty / Battle achievements wait for those modes. `qa_check.py ach`.
@@ -198,6 +201,8 @@ fire (see-through on BG1 over a BG2 field; an arena drawing flames on its
 field layer may show its most common floor), scroll with the field and sit
 on flame cells. A new stage draws its flames on BG1 over the field (`$0F61`
 = 1, SB5's see-through set) unless its field is BG1.
+
+New songs (menus, scenes, stages) in the Hudson driver: follow `.claude/skills/sb6-compose-music/SKILL.md`.
 
 New/edited characters: follow `.claude/skills/sb6-character/SKILL.md`
 (walk test: `tools/mesen/walk_capture.lua` + `tools/walk_check.py`).
