@@ -695,6 +695,8 @@ lbot:
 ; --- does the stage show STAGE w-s at its start? ($C5:0CC9, A = $102F, M 8-bit; carry set = no): SB5's stages
 ; $0D-$66, and 2-7 (a boss stage: SB5 shows no number there; Unity does)
 intro_which:
+    cmp #!HALL                  ; (the World 3 Hall, world3.HALL: no STAGE w-s, asm/w3hall.asm)
+    beq .no
     cmp #$0D
     bcc .no
     cmp #$67

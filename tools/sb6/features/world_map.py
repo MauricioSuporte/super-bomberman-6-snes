@@ -55,6 +55,7 @@ from .. import asar
 from ..rombuild import BuildError
 from ..romlib import off
 from ..snesgfx import encode_4bpp
+from . import world3
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 ASM = os.path.join(ROOT, "asm", "world_map.asm")
@@ -97,7 +98,9 @@ LOADER_AT = 0x0200        # under SB1's / SB2's drivers
 # foreign drivers (index 1, 2): sound RAM image, extra IPL blocks, entry, ready ports 2/3, song, echo
 # xor of port 0, SFX for SB5's menu move / accept (SB1: port 1 commands 0 / 1; SB2: port 0 $51 / $52)
 # $1036 = zone - 1: (animation start, driver, CGADSUB); the other zones (0, 0, $C2)
-ZONE_TABLE = {0: (1, 1, 0x00), 1: (3, 2, 0x00)}
+ZONE_TABLE = {0: (1, 1, 0x00), 1: (3, 2, 0x00), 2: (5, 0, 0x00)}    # (ZONE3: Unity's World 3 map, Hudson's driver: its
+#                                                                  song = sb1_music "w3mapm" through sb1m_song)
+ZONE3_AT, ZONE3_LEN = 0xC714FD, 0x3D    # SB5's ZONE3 lines up to its marker blink (2C 09 01 at $C7:153A)
 # the SPC's boot ROM ($FFC0-$FFFF): SB2's driver leaves it switched off ($F1 = $33), so its "back to the
 # IPL" command 6 would jump into RAM; a copy goes there with the driver
 IPL_ROM = bytes.fromhex("CD EF BD E8 00 C6 1D D0 FC 8F AA F4 8F BB F5 78 CC F4 D0 FB 2F 19 EB F4 D0 FC 7E F4 D0 0B"
@@ -133,6 +136,10 @@ OLD_ZONE_DATA = [
     ("free_d3", 0xD3C670, 7838, 0x121EA85B, "freed SB5 ZONE1/ZONE2 island tiles (set 3 archives $0F/$10)"),
     ("free_e2", 0xE21371, 1952, 0x025298F6, "freed SB5 ZONE1/ZONE2 island arrangements (set 4 $0F/$10)"),
     ("free_81", 0xC1985E, 328, 0x734615E7, "freed SB5 ZONE1/ZONE2 palettes (set 3 $10/$11), bank $81"),
+    # ZONE3, now the World 3 Hall: its only loader was SB5's ZONE3 script ($C7:14FD `27 11 2A 12 FF 8D 11 04`)
+    ("free_d3_z3", 0xD3E50E, 3017, 0x3414F6ED, "freed SB5 ZONE3 planet tiles (set 3 archive $11)"),
+    ("free_e2_z3", 0xE21B11, 868, 0x71970964, "freed SB5 ZONE3 arrangement (set 4 $11)"),
+    ("free_81_z3", 0xC199A6, 196, 0x67AD8B2A, "freed SB5 ZONE3 palette (set 3 $12), bank $81"),
 ]
 
 
@@ -601,13 +608,170 @@ def build_zone2(asset_dir):
                 preview=preview)
 
 
+# ZONE3 = SB6 Unity's WorldMap World 3 (tools/unity_w3map.py): the stars on BG2 (both screens of its 64 x 32 map, scrolled
+# left to right by asm/world_map.asm), the planets as OBJ (16x16 sprites, tiles from Z3_TILE, OBJ palettes Z3_PALS on),
+# animated (their frames sent by the NMI, one planet a frame) and floating as Unity's WorldMapFloatingSprite, and a
+# passing star now and then (WorldMapPassingStars)
+Z3_TILE = 0x100           # OBJ tiles $100-$17F (OBSEL 3: VRAM word $6000 + 16 x tile); the map's own are under $20
+Z3_PALS = 2               # OBJ palettes 2-7 (the map uses 0 and 1)
+Z3_SLOT = 40              # OAM slots 40-67 the planets, 68 the passing star (the map's objects use 0-12)
+Z3_BLOCKS = {1: (0, 0), 3: (4, 0), 4: (8, 0), 5: (12, 0), 2: (0, 4), 6: (6, 4)}     # planet -> its tile block (col, row)
+Z3_STAR = (12, 4)         # the passing star's 4 pictures: tiles $14C-$14F
+Z3_PRIO = 0x20            # OBJ priority 2 (as the markers)
+
+
+def _merge15(count):
+    """{BGR15: pixels} -> 15 colors at most: the least used merged into the closest."""
+    cols = dict(count)
+    while len(cols) > 15:
+        c = min(cols, key=cols.get)
+        d = min((d for d in cols if d != c), key=lambda d: _dist(c, d))
+        cols[d] += cols.pop(c)
+    return sorted(cols)
+
+
+def build_zone3(asset_dir):
+    info = json.load(open(os.path.join(asset_dir, "zone3_map.json")))
+    stars = np.array(Image.open(os.path.join(asset_dir, "zone3_stars.png")).convert("RGBA"))
+    pic = np.zeros((ROWS * 8, 256, 4), np.uint8)       # screen line y = map line y + 1
+    pic[1:225] = stars[:224]
+    pic[225:, :, :] = stars[:ROWS * 8 - 225]
+    pic[0] = stars[223]
+    pk = Packer("ZONE3")
+    pk.add_layer(2, _keys(pic), ROWS)
+    pk.fit()
+    bg2 = pk.layer_map(2, ROWS)
+    pk.check()
+    # the planets: one OBJ palette each (the passing star's colors in the one with room)
+    planets = sorted(info["planets"], key=lambda p: p["stage"])
+    starpic = np.array(Image.open(os.path.join(asset_dir, "zone3_star.png")).convert("RGBA"))
+    star_cols = {_bgr(p) for p in starpic.reshape(-1, 4) if p[3]}
+    obj = bytearray(32 * 128)                          # tiles $100-$17F (the frames shown first)
+    pals, frames, recs, sprites, floats = [], [], [], [], []
+    star_pal = None
+    for k, p in enumerate(planets):
+        strip = np.array(Image.open(os.path.join(asset_dir, f"zone3_planet{p['stage']}.png")).convert("RGBA"))
+        count = {}
+        for px in strip.reshape(-1, 4):
+            if px[3]:
+                count[_bgr(px)] = count.get(_bgr(px), 0) + 1
+        cols = _merge15(count)
+        if star_pal is None and len(cols) + len(star_cols - set(cols)) <= 15:
+            cols = sorted(set(cols) | star_cols)
+            star_pal = k
+        pals.append(cols)
+        lut = {}
+
+        def index(px, cols=cols, lut=lut):
+            if not px[3]:
+                return 0
+            c = _bgr(px)
+            if c not in lut:
+                lut[c] = 1 + cols.index(min(cols, key=lambda d: _dist(c, d)))
+            return lut[c]
+        w, h = p["w"], p["h"]
+        tw = w // 8
+        bc, br = Z3_BLOCKS[p["stage"]]
+        nfr = strip.shape[1] // w
+        fdata = []
+        for f in range(nfr):
+            blk = b""
+            for r in range(4):                         # 4 tile rows (32 px; the picture bottom-aligned in it)
+                for c in range(tw):
+                    y0 = 8 * r - (32 - h)
+                    tile = [[index(strip[y0 + y, w * f + 8 * c + x]) if 0 <= y0 + y < h else 0 for x in range(8)]
+                            for y in range(8)]
+                    blk += encode_4bpp(tile)
+            fdata.append(blk)
+        for r in range(4):                             # frame 0 in the archive
+            for c in range(tw):
+                t = (br + r) * 16 + bc + c
+                obj[32 * t:32 * t + 32] = fdata[p["seq"][0]][32 * (r * tw + c):32 * (r * tw + c) + 32]
+        frames.append(fdata)
+        cx, cy = p["center"]
+        x0, y0 = cx - w // 2, cy - 16
+        attr = Z3_PRIO | (Z3_PALS + k) << 1 | 1
+        for r in range(2):
+            for c in range(tw // 2):
+                sprites.append((x0 + 16 * c, y0 + 16 * r, (br + 2 * r) * 16 + bc + 2 * c, attr, k))
+        period = round(60 * p["cycle"])
+        phase = round(p["offset"] * period) % period
+        floats.append(([int(round(p["amp"] * np.sin(2 * np.pi * f / period))) for f in range(period)], phase))
+        recs.append(dict(vram=0x6000 + 16 * (Z3_TILE + br * 16 + bc), row=32 * tw, time=round(60 * p["time"]),
+                         seq=p["seq"]))
+    if star_pal is None:
+        raise BuildError("world map ZONE3: no planet palette has room for the passing star's colors")
+    for n in range(4):                                 # the passing star's 4 pictures (7 x 7 in 8 x 8 tiles)
+        cols = pals[star_pal]
+        tile = [[1 + cols.index(_bgr(starpic[y, 8 * n + x])) if starpic[y, 8 * n + x, 3] else 0 for x in range(8)]
+                for y in range(8)]
+        t = Z3_STAR[1] * 16 + Z3_STAR[0] + n
+        obj[32 * t:32 * t + 32] = encode_4bpp(tile)
+    colors = b"".join(struct.pack("<H", c) for cols in pals for c in [0] + cols + [0] * (15 - len(cols)))
+    preview = pic[1:225, :, :3].copy()
+    return dict(pk=pk, arrs=[(32, ROWS, bg2, 0, 0), (32, ROWS, bg2, 32, 0)], obj=bytes(obj), frames=frames,
+                recs=recs, sprites=sprites, floats=floats, colors=colors, star_attr=Z3_PRIO | (Z3_PALS + star_pal) << 1 | 1,
+                info=info, preview=preview)
+
+
+def _z3_data(rb, z3, regions):
+    """ZONE3's tables and frames for asm/world_map.asm (one bank): records (VRAM word, bytes a tile row, sequence,
+    its length, frames a step), floats (table, period, phase), sprites (x, y, tile, attr, planet), OBJ colors,
+    sequences (frame addresses), float tables, frames."""
+    np_ = len(z3["recs"])
+    head = 8 * np_ + 4 * np_ + 5 * len(z3["sprites"]) + len(z3["colors"])
+    seqs = b""
+    ftabs = b""
+    fdata = b""
+    seq_at, ft_at, frame_at = [], [], []
+    for k, r in enumerate(z3["recs"]):
+        frame_at.append([])
+        for f in z3["frames"][k]:
+            frame_at[k].append(len(fdata))
+            fdata += f
+    for k, r in enumerate(z3["recs"]):
+        seq_at.append(len(seqs))
+        seqs += b"".join(struct.pack("<H", 0) for _ in r["seq"])        # (filled below: frame addresses)
+    for t, ph in z3["floats"]:
+        ft_at.append(len(ftabs))
+        ftabs += bytes(v & 0xFF for v in t)
+    total = head + len(seqs) + len(ftabs) + len(fdata)
+    at = rb.alloc(regions, bytes(total), "world map ZONE3: the planets' records, sprites, colors, sequences, floats, frames "
+                                         "(asm/world_map.asm)")
+    if (at & 0xFFFF) + total > 0x10000:
+        raise BuildError("world map ZONE3: its data crosses a bank")
+    base = at & 0xFFFF
+    s_base, f_base, d_base = base + head, base + head + len(seqs), base + head + len(seqs) + len(ftabs)
+    blob = b""
+    for k, r in enumerate(z3["recs"]):
+        blob += struct.pack("<HHHBB", r["vram"], r["row"], s_base + seq_at[k], len(r["seq"]), r["time"])
+    for k, (t, ph) in enumerate(z3["floats"]):
+        blob += struct.pack("<HBB", f_base + ft_at[k], len(t), ph)
+    for x, y, t, a, k in z3["sprites"]:
+        blob += bytes([x, y, t, a, k])
+    blob += z3["colors"]
+    for k, r in enumerate(z3["recs"]):
+        blob += b"".join(struct.pack("<H", d_base + frame_at[k][f]) for f in r["seq"])
+    blob += ftabs + fdata
+    assert len(blob) == total
+    o = off(at)
+    rb.d[o:o + total] = blob
+    defs = {"Z3BANK": f"${at >> 16:02X}", "Z3REC": f"${base:04X}", "Z3FLT": f"${base + 8 * np_:04X}",
+            "Z3SPR": f"${base + 12 * np_:04X}", "Z3COL": f"${base + 12 * np_ + 5 * len(z3['sprites']):04X}",
+            "Z3NP": str(np_), "Z3NSPR": str(len(z3["sprites"])), "Z3SLOT": str(Z3_SLOT),
+            "Z3STARTILE": f"${(Z3_STAR[1] * 16 + Z3_STAR[0]) & 0xFF:02X}", "Z3STARATTR": f"${z3['star_attr']:02X}",
+            "Z3PAL": str(128 + 16 * Z3_PALS)}
+    return at, defs
+
+
 def apply(rb, asset_dir, out_dir, regions, map_music):
     from .title import arrangement, call, skip
     os.makedirs(out_dir, exist_ok=True)
-    z1, z2 = build_zone1(asset_dir), build_zone2(asset_dir)
-    Image.fromarray(np.concatenate([z1["preview"], z2["preview"]], 1)).save(
+    from . import world3
+    z1, z2, z3 = build_zone1(asset_dir), build_zone2(asset_dir), build_zone3(asset_dir)
+    Image.fromarray(np.concatenate([z1["preview"], z2["preview"], z3["preview"]], 1)).save(
         os.path.join(out_dir, "world_map_preview.png"))
-    zones = [z1, z2]
+    zones = [z1, z2, z3]
 
     arcs, pals, arrs, zarcs = [], [], [], []
     for n, z in enumerate(zones, 1):
@@ -622,25 +786,27 @@ def apply(rb, asset_dir, out_dir, regions, map_music):
                                                    f"(raw 4bpp)")
             arcs.append(struct.pack("<HH", 16 * first, 32 * len(part)) + at.to_bytes(3, "little") + bytes([0x82]))
             ids.append(len(arcs))
+        if n == 3:                                    # ZONE3's planets: OBJ tiles $100-$17F (frame 0 of each)
+            at = rb.alloc(regions, z["obj"], "world map ZONE3: OBJ tiles $100-$17F (the planets, the passing star; raw 4bpp)")
+            arcs.append(struct.pack("<HH", 0x6000 + 16 * Z3_TILE, len(z["obj"])) + at.to_bytes(3, "little") + bytes([0x82]))
+            ids.append(len(arcs))
         zarcs.append(ids)
         pals.append(struct.pack("<HH", 16 * FIRST_PAL, 16 * len(pk.order))
                     + b"".join(struct.pack("<H", c) for c in pk.colors))
-        arrs += [arrangement(w, h, 0, 0, words) for w, h, words in z["arrs"]]
+        z["first_arr"] = len(arrs) + 1
+        arrs += [arrangement(a[0], a[1], *(a[3:5] if len(a) > 3 else (0, 0)), a[2]) for a in z["arrs"]]
     arc_table = rb.alloc("e3_tables", b"".join(arcs), "set 1 archive table: world map tiles "
                          + ", ".join(f"ZONE{n + 1} {ids}" for n, ids in enumerate(zarcs)))
 
-    pblob = bytearray(2 * len(pals)) + b"".join(pals)
-    pal_table = rb.alloc("bank81", bytes(pblob), "set 1 palette table: 1 / 2 = world map ZONE1 / ZONE2 BG palettes")
-    pos = pal_table + 2 * len(pals)
-    for i, p in enumerate(pals):
-        pblob[2 * i:2 * i + 2] = struct.pack("<H", pos & 0xFFFF)
-        pos += len(p)
-    o = off(pal_table)
-    rb.d[o:o + len(pblob)] = pblob
+    # the table in bank $81, each zone's colors wherever bank $81 has room (SB5's freed palettes included)
+    b81 = ["bank81", "free_81_z3"]
+    at = [rb.alloc(b81, p, f"set 1 palette {i + 1}: world map ZONE{i + 1} BG colors") for i, p in enumerate(pals)]
+    pal_table = rb.alloc("bank81", b"".join(struct.pack("<H", a & 0xFFFF) for a in at),
+                         "set 1 palette table: 1 / 2 / 3 = world map ZONE1 / ZONE2 / ZONE3 (World 3 Hall) BG palettes")
 
     blob = bytearray(2 * len(arrs)) + b"".join(arrs)
     arr_table = rb.alloc(regions, bytes(blob), "set 1 arrangement table: 1 sea (BG2), 2 island (BG1), "
-                                               "3 stars (BG2), 4 ships (BG1)")
+                                               "3 stars (BG2), 4 ships (BG1), 5 World 3 Hall (BG2), 6+ its portals (BG1)")
     pos = arr_table + 2 * len(arrs)
     for i, a in enumerate(arrs):
         blob[2 * i:2 * i + 2] = struct.pack("<H", pos & 0xFFFF)
@@ -674,6 +840,23 @@ def apply(rb, asset_dir, out_dir, regions, map_music):
         rb.patch(at, orig, call(s_addr) + skip(5) + bytes(5), f"world map: ZONE{n} loads its SB{n} map")
         rb.patch(cycles, CYCLES_ORIG, skip(4) + bytes(4), f"world map: ZONE{n} without the lava palette cycles")
 
+    # ZONE3 = SB6 Unity's World 3 map: SB5's zone 3 lines from its island to the lava cycles ($C7:14FD-$C7:1539: island,
+    # L arrow, label, its planets' objects, cycles) -> a call of ours; the marker blink ($C7:153A) and the rest stay
+    hall = (bytes([0x26, SET] + [b for i in zarcs[2] for b in (0x27, i)] + [0x2A, 3,
+                   0xFF, 0x8D, z3["first_arr"], SET, 0x02, 0x00, 0x00,
+                   0xFF, 0x8D, z3["first_arr"] + 1, SET, 0x02, 0x00, 0x00,
+                   0xFF, 0x91, 0x00, 0x00, 0x20, 0x20, 0x01])
+            + bytes.fromhex("FF 8D 49 04 03 00 00 FF 8D 48 04 03 00 00") + world3.NO_R + bytes([0x26, 0x03, 0x00]))
+    h_addr = rb.alloc("bulk", hall, "world map: ZONE3 = SB6 Unity's World 3 map (set 1 archives "
+                                    f"{zarcs[2]}, palette 3, arrangements {z3['first_arr']} / {z3['first_arr'] + 1} BG2 (both "
+                                    "screens), BG1 cleared; no R arrow)")
+    old3 = bytes(rb.d[off(ZONE3_AT):off(ZONE3_AT) + ZONE3_LEN])
+    if old3[:4] != bytes.fromhex("27 11 2A 12") or rb.d[off(ZONE3_AT) + ZONE3_LEN] != 0x2C:
+        raise BuildError("world map: SB5's ZONE3 script is not where expected")
+    rb.patch(ZONE3_AT, old3, call(h_addr) + skip(ZONE3_LEN - 6) + bytes(ZONE3_LEN - 6),
+             "world map: ZONE3 = SB6 Unity's World 3 map (features/world_map.py build_zone3)")
+    z3data, z3defs = _z3_data(rb, z3, regions)
+
     zt = bytearray()
     for zone in range(8):
         zt += bytes(ZONE_TABLE.get(zone, (0, 0, 0xC2)))
@@ -681,7 +864,8 @@ def apply(rb, asset_dir, out_dir, regions, map_music):
     defines = {"ORG": f"${region.cursor:06X}", "FRAMES": f"${frames_at:06X}", "NFRAMES": str(len(z1["frames"])),
                "FTIME": str(FRAME_TIME), "WVRAM": f"${(TILE_BASE + WATER_TILE) * 16:04X}",
                "LIGHTS": f"${lights_at:06X}", "NLW": str(z2["nwrites"]), "LPERIOD": str(z2["period"]),
-               "MAP_MUSIC": f"${map_music:06X}", "ZT": ",".join(f"${b:02X}" for b in zt)}
+               "MAP_MUSIC": f"${map_music:06X}", "ZT": ",".join(f"${b:02X}" for b in zt), **z3defs,
+               "W3SOAM": f"${world3.SYMS['w3s_oam']:06X}"}     # (3-1's crash pieces: asm/w3stage.asm, built before)
     runs, syms = asar.assemble_into(rb.d, ASM, defines)
     start, end = region.cursor, syms["end"]
     out = bytearray(rb.d)
@@ -690,6 +874,10 @@ def apply(rb, asset_dir, out_dir, regions, map_music):
             raise BuildError(f"world_map.asm wrote outside its section at file offset {o:06X}")
         out[o:o + len(d)] = d
     rb.alloc("bulk", bytes(out[off(start):off(end)]), "world map: animations and FF 1A F5 (asm/world_map.asm)")
+    from . import sb1_enemies
+    o = sb1_enemies.SYMS["clown_ext"]
+    rb.patch(o, bytes.fromhex("22 59 14 C0"), bytes([0x22]) + syms["wmap_oam"].to_bytes(3, "little"),
+             "main loop OAM hook (clown_oam, on the world map and 3-1 only): ZONE3's planets, 3-1's crash (wmap_oam)")
     return dict(wmap_nmi=syms["wmap_nmi"], wmap_op=syms["wmap_op"],
                 zones=[(len(z["pk"].tiles), len(z["pk"].order)) for z in zones], frames=len(z1["frames"]),
                 lights=z2["nwrites"])

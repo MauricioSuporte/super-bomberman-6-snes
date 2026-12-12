@@ -48,6 +48,9 @@ Suites (tools/qa/suites.py has the scenarios and the ids they look for):
   wmap     every stage with a pause: RETURN TO WORLD MAP -> YES, the map's 7 stage markers drawn from the
            marker sheet (SB5 loaded it with the stage's last sprite width: 1-3 showed stage tiles); the map
            music: ZONE1 on SB1's driver (its song's samples, the move SFX), ZONE2 (R) on SB2's
+  w3       the World 3 Hall (ZONE3 of the map): R stops there, closed until 2-7 is cleared (no portal / marker,
+           START plays nothing), open: 3-1's portal and marker, START opens the Hall (a stage: the seats walk into the
+           chosen portal on A, B goes back to the map), again once cleared; 3-1's cores end it (portal suite: w31)
   portal   World 1's exit portal (1-1 to 1-5): none while the middle cell holds a soft block, then SB1's portal
            there once every enemy is dead: appears (off / blank 3 frames x5, off 30), blinks on 3 / off 3, SB5's
            portal sound once, the cell becomes a portal, a player on it leads to the next stage; 1-1's clock still
@@ -151,13 +154,16 @@ def _jobs():
     out["wmap"] = [(S.stage_fx(st), S.wmap_scenarios(st), S.wmap_eval(st), f"s{st:02X}_4p_wmap")
                    for st in S.PAUSE_STAGES]
     out["wmap"].append((S.stage_fx(0x0D), S.wmap_music_scenarios(), S.wmap_music_eval, "s0D_wmap_music"))
+    # (a Mesen run per scenario: ~3000 frames each with every read, two of them pass its ~100 s wall-clock cap)
+    out["w3"] = [(S.stage_fx(0x0D), [sc], S.w3_eval, f"s0D_w3_{sc.name}") for sc in S.w3_scenarios()]
     out["portal"] = [(S.portal_fx(st), S.portal_scenarios(st), {S.GATE_STAGE: S.gate_eval, S.HATCH_STAGE: S.hatch_eval, S.GATE3_STAGE: S.gate3_eval, S.GATE4_STAGE: S.gate4_eval, S.GATE5_STAGE: S.gate5_eval, S.GATE6_STAGE: S.gate6_eval}.get(st) or S.portal_eval(st), f"s{st:02X}_portal")
                      for st in S.PORTAL_NEXT]
     out["portal"].append((S.portal_fx(0x0D), S.clock_carry_scenarios(), S.clock_carry_eval, "s0D_clock_carry"))
+    out["portal"].append((S.stage_fx(0x2B), S.w31_scenarios(), S.w31_eval, "s2B_w31"))
     out["spawn"].append((S.SHIELD_FX, S.shield_scenarios(), S.shield_eval, "s0D_shield"))
     out["spawn"].append((S.out_fx(0x0D), S.shield_rejoin_scenarios(), S.shield_rejoin_eval, "s0D_shield_rejoin"))
     out["items"] = [(S.stage_fx(st), S.items_scenarios(), S.items_eval(st), f"s{st:02X}_4p_items")
-                    for st in S.PORTAL_NEXT if st not in S.WORLD2]     # (World 2 keeps SB5's lists for now)
+                    for st in S.PORTAL_NEXT if st not in S.WORLD2 + S.WORLD3]     # (Worlds 2 and 3 keep SB5's lists for now)
     out["w2"] = [(S.portal_fx(0x1C), S.w2_scenarios(), S.w2_eval, "s1C_w2"),
                  (S.voice_fx(0x26), S.start26_scenarios(), S.start26_eval, "s26_start"),
                  (S.voice_fx(0x26), S.end26_scenarios(), S.end26_eval, "s26_end"),
@@ -191,7 +197,7 @@ def _jobs():
     for st in voice_sfx.STAGES:
         plan = S.voice_plan(st)
         ring = (plan["ring"], plan["ring"] + 9 * plan["nr"] - 1)
-        out["voice"].append((S.voice_fx(st), S.voice_start_scenarios(ring), S.voice_eval("start", st, f"s{st:02X}_voice_start"),
+        out["voice"].append((S.voice_fx(st), S.voice_start_scenarios(ring, st), S.voice_eval("start", st, f"s{st:02X}_voice_start"),
                              f"s{st:02X}_voice_start"))
         if st == 0x67:                   # 1-6: no clear jingle (the next duel / the boss victory music); the intro
             # holds the seats until the rival is in
@@ -199,8 +205,9 @@ def _jobs():
             out["voice"].append((fx, S.corner_scenarios(b_lo), S.corner_eval(st, f"s{st:02X}_voice_corner"),
                                  f"s{st:02X}_voice_corner"))
             continue
-        out["voice"].append((S.portal_fx(st), S.voice_clear_scenarios(st, ring),
-                             S.voice_eval("clear", st, f"s{st:02X}_voice_clear"), f"s{st:02X}_voice_clear"))
+        if st != S.W3_FIRST:             # (3-1: its cores end it, no clear jingle; its clip 5 = the Bubble Chip's
+            out["voice"].append((S.portal_fx(st), S.voice_clear_scenarios(st, ring),     # crash: portal's w31)
+                                 S.voice_eval("clear", st, f"s{st:02X}_voice_clear"), f"s{st:02X}_voice_clear"))
         if not plan.get("good_only"):    # (1-2: its song takes B's ARAM, the cornered sound plays part A only)
             out["voice"].append((S.portal_fx(st), S.corner_scenarios(b_lo), S.corner_eval(st, f"s{st:02X}_voice_corner"),
                                  f"s{st:02X}_voice_corner"))

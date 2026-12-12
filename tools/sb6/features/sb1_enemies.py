@@ -151,6 +151,12 @@ KINDS = {
                       use=(W25B_ARC, W25B_PAL),
                       anims=[[(c, 15), (c + 1, 15), (c, 15), (c + 2, 15)] for c in (9, 0, 3, 6)]
                       + [[(c, 6), (c + 1, 6)] for c in (18, 12, 14, 16)]),
+    # 3-1: SB6 Unity's Fly (tools/unity_enemy_sheet.py sb6_fly: its Movimentation's 2 pictures over its shadow, 0.1 s each) for
+    # SB5's fly, type $11 (only in SB5's zone 3 stages): type 01's walker record as the other kinds (SB5's fly is object
+    # type 9, whose animations are not ours), its archive $13 / palette $11 rewritten (colors8: SB5's palette is 8 colors, 7 of Unity's (k-means) in place:
+    # bank $81 has no room for a new one)
+    "fly": dict(type=0x11, sheet="sb6_fly", cell=(32, 32, 8, 16), fit=True, page=1, colors8=True,
+                anims=[[(0, 6), (1, 6)]] * 4),
     # 2-7's boss, SB6 Unity's Sun Mask: 1-7's clown's engine (asm/sb1_enemies.asm sun_*, its faces on BG2:
     # features/sunmask.py); its OBJ effects as the clown's (tools/sun_assets.py: stars, explosions, heart, eyes)
     "sunbody": dict(type=0x45, sheet="sb6_sun_fx", routine="clown", fx=True, anims=[[(0, 60)]] * 4, page=6,
@@ -749,7 +755,8 @@ def sun_defs(sun):
     a unit = 16 px, 60 frames a second)."""
     from . import sunmask, world2
     a = sun["at"]
-    d = dict(SSTAGE=world2.STAGE7, SNEXT=world2.NEXT_WORLD, SDATA=a & 0xFFFF, SBANK=a >> 16, SLONG=a,
+    from . import world3
+    d = dict(SSTAGE=world2.STAGE7, SNEXT=world2.NEXT_WORLD, W3ENTER=world3.SYMS["w3_enter"], W3STAGE=f"${world3.FIRST:02X}", SDATA=a & 0xFFFF, SBANK=a >> 16, SLONG=a,
              SHP=10,                 # Unity's life
              SDOWNT=120, SYTOP=0xD0, SX0=0x78, SY0=0x58,     # 2 s coming down (its intro flow, half Unity's speed: the owner's)
              SDOWN=((0x58 + 0x30) << 8) // 120,
@@ -768,7 +775,7 @@ def sun_defs(sun):
              SOX=sunmask.CENTER[0], SOY=sunmask.CENTER[1],
              SJINGLE=world2.START6_MUSIC, SJMAX=400,   # its descent: when the start jingle is over (SB5's music request)
              MAGT=sun["mag"], MAGC=sun["mag"] + 2048, MAGS=sun["mag"] + 2048 + 30, MAGW=sun["magwait"])
-    return {k: (f"${v:X}" if k in ("SDATA", "SBANK", "SLONG", "SSTAGE", "SNEXT", "SDOWN", "MAGT", "MAGC", "MAGS") else str(v))
+    return {k: (f"${v:X}" if k in ("SDATA", "SBANK", "SLONG", "SSTAGE", "SNEXT", "W3ENTER", "SDOWN", "MAGT", "MAGC", "MAGS") else str(v))
             for k, v in d.items()}
 
 
@@ -893,10 +900,13 @@ def apply(rb, po, mounts):
         # palette (set 8, bank $81): [dest, 16, colors]
         pt = pal_tab + 2 * (pal_id - 1)
         stock = 0x810000 + _w(rb, pal_tab + 2 * (0x0F - 1) if pal_id in NEW_PALS else pt)   # (new: palette $0F's dest)
-        cols = [_w(rb, stock + 4)] + built["colors"] + [0] * (15 - len(built["colors"]))
-        data = struct.pack("<HH", _w(rb, stock), 16) + b"".join(struct.pack("<H", c) for c in cols)
-        if _w(rb, stock + 2) != 16:
-            raise BuildError(f"SB1 enemy {name}: set 8 palette {pal_id} is not a 16-color entry")
+        size = 8 if k.get("colors8") else 16
+        if len(built["colors"]) > size - 1:
+            raise BuildError(f"SB1 enemy {name}: {len(built['colors'])} colors ({size - 1} at most)")
+        cols = [_w(rb, stock + 4)] + built["colors"] + [0] * (size - 1 - len(built["colors"]))
+        data = struct.pack("<HH", _w(rb, stock), size) + b"".join(struct.pack("<H", c) for c in cols)
+        if _w(rb, stock + 2) != size:
+            raise BuildError(f"SB1 enemy {name}: set 8 palette {pal_id} is not a {size}-color entry")
         if pal_id in NEW_PALS:                        # (the table grows later: grow_pals)
             NEW_PAL_DATA[pal_id] = data
         elif own_pal and pal_id == W24_PAL:              # (its old data is freed by world2: new data)
@@ -939,6 +949,8 @@ def apply(rb, po, mounts):
     print(f"SB1 clown: routine ${syms['clown']:06X}, start ${syms['clown_start']:06X}, contact kill "
           f"${syms['clown_killseats']:06X}, OAM ${syms['clown_oam']:06X}")
     o = syms["clown_oam"]
+    SYMS["clown_oam"] = o
+    SYMS["clown_ext"] = syms["clown_ext"]                 # (world_map points its JSL at wmap_oam: the map and 3-1 only)
     rb.patch(0xC00B5D, bytes.fromhex("22 59 14 C0"), bytes([0x22, o & 0xFF, o >> 8 & 0xFF, o >> 16]),
              "main loop, OAM builder: then 1-7's clown's shots and explosions (asm/sb1_enemies.asm clown_oam)")
     n = syms["sun_nmi"]

@@ -29,6 +29,8 @@
 ;   n = 9  (2-4, type 04) its enemies hidden in soft blocks (asm/w24.asm hide_start)
 ;   n = 10 (2-5, type 04) its light switch (asm/world2.asm w25_light_start)
 ;   n = 11 (2-7, type 04) its Sun Mask (asm/sb1_enemies.asm sun_start: 1-7's clown's engine)
+;   n = 12 (the world map's START test) asm/world3.asm w3_play
+;   n = 13 (a World 3 stage's exit script) asm/world3.asm w3_exit: back to the World 3 Hall
 ;   n = 2  (type 0C) players on the door: like op $12 ($C2:0C67), the sum
 ;          of seat + 1 of the live bombers on the cell -> $0373, JSL $C174D1;
 ;          the seat SB5 saw stepping on the portal ($1CC8 = seat | $80,
@@ -58,10 +60,12 @@ w1_op:
     inc $0A
     sep #$20
     pla
-    beq .pick
-    dec a
-    beq .queue
-    dec a
+    bne +
+    jmp .pick
++   dec a
+    bne +
+    jmp .queue
++   dec a
     beq .touch
     dec a
     dec a
@@ -112,22 +116,33 @@ endif
     jsl !SUNSTART               ;     and its Sun Mask (asm/sb1_enemies.asm sun_start)
     plp
     rtl
-+   lda #$00                    ; 3: forget, start the picking task
-    sta.l !DX
-    rep #$10                    ; and clear the SB1 enemies' state (asm/sb1_enemies.asm $7F:F700-$7F:F77F,
-    ldx #$0400                  ; asm/chameleon.asm $7F:F800-$7F:FAFF)
--   dex
-    sta.l $7FF700,x
-    bne -
-    sep #$10
-    jsl $C020A1
-    dl door_task
-    db $60                      ; skipped: $C020A1 returns one byte past the dl (SB5's own callers have an RTS there)
++   cmp #12-10
+    beq .w3play
+    cmp #13-10
+    beq .w3exit
+    cmp #14-10
+    beq .w3start
+    cmp #15-10
+    beq .w3hall
+    brl .forget
+.w3hall:
+    jsl !W3HALLSTART            ; 15: the World 3 Hall (asm/w3hall.asm)
     plp
     rtl
-
+.w3start:
+    jsl !W3START                ; 14: a World 3 stage's cores and Bubble Chip (asm/w3stage.asm)
+    plp
+    rtl
 .touch:
     jsr touch
+    plp
+    rtl
+.w3play:
+    jsl !W3PLAY                 ; 12: the world map's START test (asm/world3.asm w3_play)
+    plp
+    rtl
+.w3exit:
+    jsl !W3EXIT                 ; 13: a World 3 stage's exit: back to the World 3 Hall (asm/world3.asm w3_exit)
     plp
     rtl
 .pick:
@@ -162,6 +177,10 @@ if !PORTALKIND
     cmp #!GATESTAGE2
     bne +
     jsl !GATESTART2             ; 2-2: its hatch
++   lda.l $7E1031
+    jsr w3st
+    bcs +
+    jsl !W3OPEN                 ; World 3: its room opens (asm/w3stage.asm), portal_task waits for the door cell
 +   jsl $C020A1                 ; SB1's portal (features/portal.py): portal_task, every frame until made
     dl portal_task
     db $60                      ; (skipped: $C020A1 returns one byte past the dl)
@@ -185,10 +204,31 @@ endif
     rtl
 
 ; World 1's portal: the middle of the field (x 7, y 6), the first free floor from there if it is a wall
+.forget:
+    lda #$00                    ; 3: forget, start the picking task
+    sta.l !DX
+    rep #$10                    ; and clear the SB1 enemies' state (asm/sb1_enemies.asm $7F:F700-$7F:F77F,
+    ldx #$0400                  ; asm/chameleon.asm $7F:F800-$7F:FAFF)
+-   dex
+    sta.l $7FF700,x
+    bne -
+    sep #$10
+    jsl $C020A1
+    dl door_task
+    db $60                      ; skipped: $C020A1 returns one byte past the dl (SB5's own callers have an RTS there)
+    plp
+    rtl
+
 center:
     lda #$07
     sta.l !DX
-    lda.l $7E1031               ; 2-1, 2-2: their gate's opening (a wall until it opens)
+    lda.l $7E1031
+    jsr w3st
+    bcs +
+    lda #!W3DOORY               ; World 3: the pedestal's middle (world3.DOOR)
+    sta.l !DY
+    rts
++   lda.l $7E1031               ; 2-1, 2-2: their gate's opening (a wall until it opens)
     cmp #!GATESTAGE4
     bne +
     lda #!GATEROW4              ; 2-4: its own cell
@@ -294,6 +334,9 @@ portal_task:
     lda $1D2B
     sta $05C0,x
     lda.l $7E1031
+    jsr w3st
+    bcc +                       ; (World 3: asm/w3stage.asm played its sounds)
+    lda.l $7E1031
     cmp #!GATESTAGE
     beq +
     cmp #!GATESTAGE3
@@ -350,6 +393,9 @@ w1_kind:
     lda.b #(!PORTALKIND>>8)&$FF
     sta $CA
     lda.l $7E1031
+    jsr w3st
+    bcc +++                     ; World 3: never drawn either (Unity's invisible EndStagePortal)
+    lda.l $7E1031
     cmp #!GATESTAGE             ; 2-1, 2-3, 2-4: the same, never drawn (its gate is the picture)
     beq +++
     cmp #!GATESTAGE4
@@ -373,6 +419,13 @@ w1_kind:
     sta $CA
 ++  rtl
 endif
+
+; A = stage: C clear = a World 3 stage ($2B-$32, world3.STAGES)
+w3st:
+    sec
+    sbc #!W3FIRST
+    cmp #$08
+    rts
 
 door_task:
     php
@@ -522,6 +575,18 @@ touch:
 ; 1-7's clown (enemy type !CLOWN_TYPE) is tested on the 3 x 3 cells around it
 ; instead (asm/sb1_enemies.asm clown_hit).
 knight_hit:
+    lda.l $7E1CC8               ; a World 3 stage's exit reached (a seat on it, asm/w3stage.asm exitw: step 4): every
+    bpl .live                   ; enemy still alive dies as by a flame (Unity's World3EndStagePortalEnemyCleanup)
+    lda.l $7FFDB1
+    cmp #$04
+    bcc .live
+    ldy $52
+    lda #$00
+    sta $085F,y                 ; (no grace)
+    lda #$01
+    sta $1662,x                 ; (its last hit)
+    jml $C349F3
+.live:
     lda $16C2,x                 ; 1-7's clown, 2-7's Sun Mask: their own flame tests
     cmp #!CLOWN_TYPE
     beq ++
@@ -1299,6 +1364,10 @@ boss_stop:
 intro_pads:
     php
     sep #$30
+    jsl !W3HALLPADS             ; the World 3 Hall: P1 chooses, nobody moves but to its portal (asm/w3hall.asm)
+    bcc +
+    jsr hold_up                 ; (carry: held, the seats face up as Unity's Hall)
++
     jsl !INTRO6                 ; 2-6's start: music, then everyone held 1 s (asm/world2.asm w26_intro); its end
     bcc +
     jsr hold_up                 ; (carry: held at its start, the seats face up as in 1-6, the boss on its idle)
@@ -1715,10 +1784,20 @@ stage_last:
     bcc .played
     cmp #$74
     bcs .played
+    jsl !W3HALLFIX              ; (the World 3 Hall: its chosen stage, asm/w3hall.asm)
     sta $1046
     rtl
 .played:
-    lda $102F
+    lda.l $7FFDB0               ; 2-7's end (asm/world3.asm w3_enter): the map opens on the World 3 Hall, 3-1
+    cmp #$A5
+    bne +
+    lda #$00
+    sta.l $7FFDB0
+    lda #!W3FIRST
+    sta $1046
+    rtl
++   lda $102F
+    jsl !W3HALLFIX
     sta $1046
     rtl
 

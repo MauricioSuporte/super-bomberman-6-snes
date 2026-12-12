@@ -167,12 +167,18 @@ def fire_palette(rb):
 # it) got a flame on BG1 over its burning picture on BG2 (World 1). Now that cell never gets one, as in SB5.
 SKIP_AT = 0xC51F28
 SKIP_OLD = bytes.fromhex("AD 61 0F CD 7C 1B D0 07 BD 52 11 89 80 D0 45")
-SKIP_CODE = bytes.fromhex("BD 52 10 89 20 D0 11 AD 61 0F CD 7C 1B D0 07 BD 52 11 89 80 D0 02 18 60 38 60")
+# (first a JSL a stage's own check can take, carry set = no flame there: world3's w3s_dense, 3-1's thick roof; an RTL
+# until then)
+SKIP_HOOK = bytes.fromhex("18 22 A3 42 C0 B0 18")
+SKIP_JSL = None                 # its JSL's address (apply)
+SKIP_CODE = SKIP_HOOK + bytes.fromhex("BD 52 10 89 20 D0 11 AD 61 0F CD 7C 1B D0 07 BD 52 11 89 80 D0 02 18 60 38 60")
 
 
 def apply(rb):
     """Flame tiles (archive; after free_old) and no flame over a burning soft block."""
+    global SKIP_JSL
     at = rb.alloc("c5", SKIP_CODE, "explosions: no flame on a cell whose soft block burns (bank $C5)")
+    SKIP_JSL = at + 1
     jsr = bytes([0x20, at & 0xFF, at >> 8 & 0xFF])
     # JSR check / BCS $1F7C (skip the cell) / BRA $1F37 (draw it) / NOPs
     rb.patch(SKIP_AT, SKIP_OLD, jsr + bytes.fromhex("B0 4F 80 08") + bytes([0xEA] * 8),

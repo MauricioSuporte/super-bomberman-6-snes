@@ -293,8 +293,15 @@ sb1m_song:
     phy
     phx
     cmp #!SB1M_SB5SONG
-    bne .orig
+    beq +
+    cmp #$03                ; SB5's map song (music id 4 = set $2A song 3): the world map's own (mode 3 in the table:
+    bne .orig               ; ZONE3; tools/sb6/features/sb1_music.py "w3mapm")
     pha
+    lda.l !MODE
+    cmp #$03
+    bne .sb5
+    pla
++   pha
     ldx #$00
 -   lda.l !SB1M_TABLE,x
     cmp #$FF
@@ -307,6 +314,9 @@ sb1m_song:
     inx
     bra -
 .none:
+    lda $01,s
+    cmp #!SB1M_SB5SONG
+    bne .sb5                ; (SB5's map song: as it is)
     lda.l !SB1M_FLAG
     cmp #$A5
     bne .sb5

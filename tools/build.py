@@ -15,7 +15,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from sb6.rombuild import RomBuild, BuildError  # noqa: E402
-from sb6.features import achievements, bomberman_sprites, bombers, bombs, boot_logo, coop, eggs, explosions, game_sfx, hud, items, louie_abilities, louies, menu_bg, options, start_shield, pause, picker, portal, magnet, poyo, sb1_enemies, sb1_music, sb1_stages, stage_items, title, title_music, voice_sfx, world1, world2, world_map  # noqa: E402
+from sb6.features import achievements, bomberman_sprites, bombers, bombs, boot_logo, coop, eggs, explosions, game_sfx, hud, items, louie_abilities, louies, menu_bg, options, start_shield, pause, picker, portal, magnet, poyo, sb1_enemies, sb1_music, sb1_stages, stage_items, title, title_music, voice_sfx, world1, world2, world3, world_map  # noqa: E402
 from sb6 import bomber as sprite_bomber  # noqa: E402
 from sb6.objsheets import ObjSheets  # noqa: E402
 
@@ -152,6 +152,7 @@ def main():
     # Normal menu / character selection background in blue (palettes returned by the bombers' palette hook)
     mbg = menu_bg.apply(rb)
     print(f"menu background: blue checker ${mbg['checker'][0]:04X} / ${mbg['checker'][1]:04X}")
+    world3.code(rb)                  # the World 3 Hall's rules (2-7's end calls w3_enter: before sb1_enemies)
     po = poyo.code(rb, mounts, louie, gsfx["syms"]["gs_poyo"])            # the mounts' code: the Poyo enemies call it
     en_defs, en_info = sb1_enemies.apply(rb, po, mounts)     # World 1's SB1 enemies (their tables go through the bombers' hooks)
     en_defs.update(egg_defs)                     # the egg's frames: the same hooks
@@ -196,7 +197,12 @@ def main():
     world2.THEME5_TABLES[:] = stages["sb6_2-5"]["ext"]["theme"]   # 2-5's theme past SB5's (asm/world2.asm w2_theme)
     world2.STAGE5_INFO.update(stages["sb6_2-5"])                   # its gate / switch / fragile floor metatiles
     world2.THEME6_TABLES[:] = stages["sb6_2-6"]["ext"]["theme"]   # 2-6's theme (w2_theme)
+    world3.THEME_TABLES[:] = stages["sb6_3-1"]["ext"]["theme"]   # 3-1's theme (w2_theme)
+    world3.HALL_TABLES[:] = stages["sb6_hall3"]["ext"]["theme"]  # the World 3 Hall's theme (w2_theme)
     world2.STAGE6_INFO.update(stages["sb6_2-6"])                   # its gate's metatiles
+    world3.STAGE_INFO.update(stages["sb6_3-1"])                    # its cores / opening metatiles
+    world3.stage_code(rb)                                          # 3-1's cores and Bubble Chip (asm/w3stage.asm; world1's ops call it)
+    world3.hall_code(rb, stages["sb6_hall3"], anim_start)          # the Hall's choice, walk, beams (asm/w3hall.asm)
     w2 = world2.apply(rb)
     print(f"world 2: 2-1's magnets at {world2.MAGNETS}, SB5's bomb enemy in the statues' palette (mean error "
           f"{w2['err']:.1f}, 5-bit squared); 2-2's fires: {w2['fires'][1]} colors merged to 15 (mean error {w2['fires'][0]:.1f})")
@@ -223,6 +229,7 @@ def main():
 
     w1 = world1.code(rb, stages["sb1_5-1"], anim_start, clown, portal_w1)
     print("world 1: stages " + ", ".join(world1.chain(rb)))
+    world3.hall_record(rb, world1._roots, world1.MODE_TABLE, world1.NUMBERS)   # (after the chain: 3-1's roots)
     print("world 1: map markers " + ", ".join(world1.markers(rb)))
     for n, i in stages.items():
         print(f"world 1: {n} = {i['metatiles']} metatiles, {i['tiles']} tiles, {i['palettes']} palettes "
@@ -290,6 +297,8 @@ def main():
     with open(os.path.join(args.out, "sb6.map"), "w", encoding="utf-8") as fh:
         fh.write(rb.map_text())
     print(f"wrote {out_rom} ({len(rb.d)} bytes)")
+    if os.environ.get("SB6_FREE"):
+        print("FREE END", sum(r.free() for r in rb.regions.values()), sorted(((r.free(), n) for n, r in rb.regions.items()), reverse=True)[:30])
 
 
 if __name__ == "__main__":

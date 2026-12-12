@@ -25,7 +25,7 @@ from PIL import Image
 from .. import lz
 from ..rombuild import BuildError
 from ..romlib import off
-from . import pause, poyo, sb1_enemies, world2
+from . import pause, poyo, sb1_enemies, world2, world3
 
 ARC_TABLE = 0xE3BE60          # archive entries (8 bytes), set 3 window starts at $E3:C158
 SET3 = 0xE3C158
@@ -253,7 +253,7 @@ STAGE_OPS = {0x6B: [(4, "stands blink"), (7, "rival walks in"), (6, "crowd anima
              0x67: [(7, "rival walks in"), (6, "crowd animated")], 0x69: [(7, "rival walks in"), (6, "crowd animated")], 0x68: [(5, "electric fence")], 0x10: [(6, "bumpers animated")],
              0x17: [(6, "hard block lights blink")],
              world2.MAGNET_STAGE: [(8, "magnets")], world2.GATE4_STAGE: [(9, "enemies hidden in soft blocks")],
-             world2.STAGE5: [(10, "light switch")], world2.STAGE7: [(11, "Sun Mask")]}
+             world2.STAGE5: [(10, "light switch")], world2.STAGE7: [(11, "Sun Mask")], **world3.STAGE_OPS}
 BOSSES = [                         # (boss stage, its first portal root, next stage)
     (0x67, 0xC71BE3, 0x69),        # 1-6, first duel (white)
     (0x69, 0xC71F6D, 0x6B),        # 1-6, second duel (black)
@@ -273,7 +273,7 @@ MARKER_ZONES = 0xC21070
 # flag is centred on the digit, screen line = picture line + 1 (features/world_map.py) -> x = cx - 4, y = cy + 6
 MARKERS = [(64, 166), (113, 160), (167, 150), (175, 80), (119, 124), (63, 83), (119, 94)]
 # SB5's boss marker on ZONE3 whose stage is World 1's now (1-6's $6B): taken out (ZONE2's markers are all replaced)
-MARKERS_DROP = {2: (0x6B, world2.STAGE7)}
+MARKERS_DROP = {}                  # (ZONE3's SB5 markers are all replaced by the World 3 Hall's: features/world3.py)
 
 
 def markers(rb):
@@ -305,6 +305,14 @@ def markers(rb):
     size = 4 * len(old) + 4
     rb.patch(at, bytes(rb.d[off(at):off(at) + size]), (new + bytes(4)).ljust(size, b"\x00"),
              "World 2 map: markers 2-1..2-7 (x, y, stage, label n)")
+    at, old = table(world3.ZONE)       # the World 3 Hall: its portals (Unity's cursor point, the beam's base) and chip
+    w3 = world3.markers()
+    size = 4 * len(old) + 4
+    if 4 * len(w3) + 4 > size:
+        raise BuildError(f"World 3 Hall: {len(w3)} markers, ZONE3's table holds {len(old)}")
+    new = b"".join(bytes([x, y, st, n]) for x, y, st, n in w3)
+    rb.patch(at, bytes(rb.d[off(at):off(at) + size]), (new + bytes(4)).ljust(size, b"\x00"),
+             "World 3 Hall (ZONE3): markers 3-1..3-8 (x, y, stage, label n)")
     for zone, drop in MARKERS_DROP.items():
         at, old = table(zone)
         keep = [e for e in old if e[2] not in drop]
@@ -383,6 +391,11 @@ def code(rb, arena, anim_start=0, clown=None, portal_defs=None):
             "GATESTAGE5": f"${world2.STAGE5:02X}", "GATESTAGE6": f"${world2.STAGE6:02X}", "GATEROW6": f"${world2.GATE6[1]:02X}",
             "CLOWNHIT": f"${clown['hit']:06X}", "CLOWNHOLD": f"${clown['hold']:06X}", "CLOWN_TYPE": f"${sb1_enemies.KINDS['clownbody']['type']:02X}"}
     defs.update(portal_defs or {"PORTALKIND": "0"})
+    defs.update(W3PLAY=f"${world3.SYMS['w3_play']:06X}", W3EXIT=f"${world3.SYMS['w3_exit']:06X}",
+                W3FIRST=f"${world3.FIRST:02X}", W3START=f"${world3.SYMS['w3s_start']:06X}",
+                W3OPEN=f"${world3.SYMS['w3s_open']:06X}", W3DOORY=f"${world3.DOOR[1]:02X}",
+                W3HALLSTART=f"${world3.SYMS['hall_start']:06X}", W3HALLPADS=f"${world3.SYMS['hall_pads']:06X}",
+                W3HALLFIX=f"${world3.SYMS['hall_fix']:06X}")
     pool = ITEM_POOL
     if os.environ.get("SB6_ITEMTEST"):             # research: SB5 item ids 1-$10 at random, two a second
         pool = list(range(1, 0x11))
@@ -506,7 +519,8 @@ DROP_OPS = {0x10: {0x06: [bytes.fromhex("FF 8D DA"), bytes.fromhex("FF 8D DB"), 
                             0x04: [bytes.fromhex("FF F1")],
                             0x06: [bytes.fromhex("FF F3")]},    # (its springs, list 4: the field's outer ring)
             # 1-6's duels: the same 16 random soft blocks, drawn as the floor (SB1's tournament arena has none)
-            0x67: {0x01: [bytes([0x10])]}, 0x69: {0x01: [bytes([0x10])]}, 0x6B: {0x01: [bytes([0x10])]}}
+            0x67: {0x01: [bytes([0x10])]}, 0x69: {0x01: [bytes([0x10])]}, 0x6B: {0x01: [bytes([0x10])]},
+            **world3.DROP_OPS}
 
 
 def _drop_ops(rb, a, prefixes):
@@ -540,8 +554,9 @@ def chain(rb):
     queue = rb.alloc("bulk", bytes.fromhex("FF 1A F6 01 00"), "World 1 door: queue the portal (clear)")
     touch = rb.alloc("bulk", bytes.fromhex("FF 1A F6 02 00"), "World 1 door: players on it")
     report = []
-    for world, stage, num, nxt in [(1,) + c for c in CHAIN] + [(2,) + c for c in world2.CHAIN]:
-        placed = sb1_enemies.stage_enemies(stage) if world == 1 else world2.stage_enemies(stage)
+    for world, stage, num, nxt in [(1,) + c for c in CHAIN] + [(2,) + c for c in world2.CHAIN] + [(3,) + c for c in world3.CHAIN]:
+        placed = (sb1_enemies.stage_enemies(stage) if world == 1 else world2.stage_enemies(stage) if world == 2
+                  else world3.stage_enemies(stage))
         rec, roots = _roots(rb, stage)
         kept = []
         for r, entries in roots:
@@ -570,7 +585,8 @@ def chain(rb):
         for k, scr in enumerate(placed or []):
             sa = rb.alloc("bulk", scr, f"World {world}: stage ${stage:02X} enemy {k}")
             kept.append(rb.alloc("bulk", bytes([0x04]) + p(sa) + bytes(1), f"World {world}: stage ${stage:02X} enemy root {k}"))
-        exit_ = rb.alloc("bulk", bytes([0x0F, nxt, 0x00]), f"World 1 door: stage ${stage:02X} -> ${nxt:02X}")
+        exit_ = rb.alloc("bulk", world3.EXIT if world == 3 else bytes([0x0F, nxt, 0x00]),
+                         f"World {world} door: stage ${stage:02X} -> " + ("the World 3 Hall" if world == 3 else f"${nxt:02X}"))
         door = rb.alloc("bulk", bytes([0x04]) + p(pick) + bytes([0x0D]) + p(queue) + bytes([0x0B]) + p(exit_)
                         + bytes([0x0C]) + p(touch) + b"\x00", f"World 1 door root, stage ${stage:02X}")
         new = rb.alloc("bulk", b"".join(p(r) for r in kept + [door]) + b"\x00\x00\x00",

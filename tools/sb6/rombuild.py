@@ -71,7 +71,11 @@ class RomBuild(Rom):
                 r.cursor = addr + len(data)
                 self.allocs.append((addr, len(data), name, label))
                 return addr
-        raise BuildError(f"no room for {label} ({len(data)} bytes) in {names}")
+        import os
+        if os.environ.get("SB6_FREE"):
+            print("FREE", sorted(((r.free(), n) for n, r in self.regions.items()), reverse=True)[:25])
+        raise BuildError(f"no room for {label} ({len(data)} bytes) in {names} "
+                         f"(free: {', '.join(f'{n} {self.regions[n].free()}' for n in names)})")
 
     # ---- patches ------------------------------------------------------------
     def patch(self, addr, expect, new, label):

@@ -46,9 +46,11 @@ def sprite_rects(png):
             v = (n.group(1).strip(), tuple(int(round(float(x))) for x in r.groups()))
             out[int(i.group(1))] = v
             out[v[0]] = v
-    if not out:                                         # a single sprite texture
+    if not out or ("spriteMode: 1" in t and 21300000 not in out):     # a single sprite texture (fileID 21300000)
         im = Image.open(png)
-        out[21300000] = (os.path.splitext(os.path.basename(png))[0], (0, 0, im.width, im.height))
+        nm = os.path.splitext(os.path.basename(png))[0]
+        out[21300000] = (nm, (0, 0, im.width, im.height))
+        out.setdefault(nm, out[21300000])
     return out
 
 
@@ -63,11 +65,26 @@ def sprite(png, name):
     return im.crop((x, im.height - y - h, x + w, im.height - y))
 
 
+@functools.lru_cache(None)
+def animated(guid, unity=UNITY):
+    """An AnimatedTile asset's sprites [(fileID, texture guid)...] (None for another tile asset)."""
+    path = guid_paths(unity).get(guid)
+    if not path or not path.endswith(".asset"):
+        return None
+    t = open(path, encoding="utf-8").read()
+    if "m_AnimatedSprites:" not in t:
+        return None
+    a = t.split("m_AnimatedSprites:")[1].split("m_MinSpeed")[0]
+    return [(int(m.group(1)), m.group(2)) for m in re.finditer(r"fileID: (-?\d+), guid: ([0-9a-f]+)", a)] or None
+
+
 def _docs(text):
     return re.split(r"\n--- !u!(\d+) &(-?\d+)[^\n]*\n", text)
 
 
-def tilemaps(scene, unity=UNITY):
+def tilemaps(scene, unity=UNITY, frame=0):
+    """{tilemap name: {(x, y): (png, sprite name, hflip, vflip, matrix)}}; an AnimatedTile's cells show its sprite
+    `frame` (modulo its count)."""
     text = open(os.path.join(unity, "Scenes", scene + ".unity"), encoding="utf-8").read().replace("\r", "")
     parts = _docs(text)
     docs = {parts[k + 1]: (parts[k], parts[k + 2]) for k in range(1, len(parts) - 2, 3)}
@@ -92,14 +109,22 @@ def tilemaps(scene, unity=UNITY):
         ma = body.split("m_TileMatrixArray:")[1].split("m_TileColorArray:")[0]
         for m in re.finditer(r"e00: (\S+)\s+e01: (\S+)\s+e02: \S+\s+e03: \S+\s+e10: (\S+)\s+e11: (\S+)", ma):
             mats.append(tuple(float(v) for v in m.groups()))
+        assets = []
+        ta = body.split("m_TileAssetArray:")[1].split("m_TileSpriteArray:")[0]
+        for m in re.finditer(r"m_Data: \{fileID: (-?\d+)(?:, guid: ([0-9a-f]+))?", ta):
+            assets.append(m.group(2))
         cells = {}
         tl = body.split("m_Tiles:")[1].split("m_AnimatedTiles:")[0]
         for m in re.finditer(r"first: \{x: (-?\d+), y: (-?\d+), z: (-?\d+)\}\s+second:\s+serializedVersion: 2\s+"
                              r"m_TileIndex: (\d+)\s+m_TileSpriteIndex: (\d+)\s+m_TileMatrixIndex: (\d+)", tl):
             x, y, z, ti, si, mi = (int(v) for v in m.groups())
-            if si >= len(sprites) or sprites[si][1] is None:
+            frames = animated(assets[ti], unity) if ti < len(assets) and assets[ti] else None
+            if frames:
+                sid, guid = frames[frame % len(frames)]     # an AnimatedTile: its sprite `frame`
+            elif si >= len(sprites) or sprites[si][1] is None:
                 continue
-            sid, guid = sprites[si]
+            else:
+                sid, guid = sprites[si]
             png = paths.get(guid)
             if not png or not png.lower().endswith(".png"):
                 continue

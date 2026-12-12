@@ -29,7 +29,11 @@ NOTE0 = 48                  # Hudson note that plays SB1_PITCH (tuning MULT)
 SFX_PITCH24, BASE_MULT = 1011.0, 0x040C   # SFX note 24 with tuning "04 0C 00 CE" (game_sfx.hudson_pitch)
 MULT = round(BASE_MULT * SB1_PITCH / (SFX_PITCH24 * 2 ** ((NOTE0 - 24) / 12)))
 HATCH_STAGES = (0x1C, 0x23, 0x24, 0x27, 0x25, 0x26) # 2-1, 2-3, 2-4, 2-5, 2-6 (their gates open), 2-2: one sequence and tone in the ROM for their songs
-STAGES = (0x0D, 0x11, 0x18, 0x10, 0x17) + HATCH_STAGES
+# the World 3 Hall's chip reveal (asm/w3hall.asm): SB6 Unity's Sounds/World3HallChipReveal.wav = two chimes 0.4 s apart
+# (each a B5 strike ringing on at B6, the second at 40 %): the hatch's sine (no song sample) with SB1's bell envelope
+CHIME_STAGES = (0x33,)
+CHIME = [(83, 2, 0x7E), (95, 23, None), (83, 2, 0x32), (95, 23, None)]    # (MIDI note, ticks, S-DSP volume; None: tied)
+STAGES = (0x0D, 0x11, 0x18, 0x10, 0x17) + HATCH_STAGES + CHIME_STAGES
 # 2-5's fragile floor (SB5's FF FB, features/world2.py FRAGILE5) asks for group 2 $60 = Hudson SFX $68, which is the
 # crack only in zone 3's SFX set (3-11's ice: pointer $567B there); zone 2's set, loaded with 2-5, has another sound
 # there (pointer $5648, asked for by nothing else in 2-5, nothing else points into its first bytes). With these entries
@@ -145,6 +149,24 @@ def hatch_sequence(addr):
     return bytes([CHANNEL, (addr + 3) & 0xFF, (addr + 3) >> 8]) + bytes(t)
 
 
+def chime_sequence(addr):
+    """CHIME on the hatch's tone and tuning: explicit lengths, a tied note changes the pitch without a key-on."""
+    t = bytearray([0xD1, 0x00, 0xDD, INST, 0xD8, PAN])
+    octave = None
+    for note, ticks, vol in CHIME:
+        if vol is None:
+            t.append(0xD5)
+        else:
+            t += bytes([0xD6, hudson_vol(vol)])
+        o, n = _note(note - HATCH[0] + HATCH_NOTE0)
+        if o != octave:
+            t += bytes([0xD2, o])
+            octave = o
+        t += bytes([n << 4, ticks])
+    t.append(0xD0)
+    return bytes([CHANNEL, (addr + 3) & 0xFF, (addr + 3) >> 8]) + bytes(t)
+
+
 def hatch_mult():
     """Tuning with which the key-on's note (octave 2 note 12 = 36) plays HATCH[0] (HATCH_NOTE0)."""
     return round(BASE_MULT * hatch_pitch(HATCH[0]) / (SFX_PITCH24 * 2))
@@ -165,7 +187,8 @@ def entries(seq_addr, bell_dir, stage=0):
     return [(0x4410 + 2 * (CMD - 0x21), struct.pack("<H", seq_addr)),
             (0x44D0 + 4 * INST, bytes([SRC]) + bytes((0xFF, 0xE0, 0x9E) if stage in HATCH_STAGES else ADSR)),
             (0xFD00 + 4 * SRC, bytes(bell_dir)),
-            (0xFE00 + 4 * SRC, struct.pack(">H", hatch_mult() if stage in HATCH_STAGES else MULT) + bytes([0x00, 0xCE]))]
+            (0xFE00 + 4 * SRC, struct.pack(">H", hatch_mult() if stage in HATCH_STAGES + CHIME_STAGES else MULT)
+             + bytes([0x00, 0xCE]))]
 
 
 def prio():

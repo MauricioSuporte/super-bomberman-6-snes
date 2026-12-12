@@ -419,6 +419,11 @@ local use_bit, use_map, use_armed = 0, {}, nil
 function OPS.aramuse(st)
   if st[4] then use_armed, use_bit = st, 0 else use_armed, use_bit = nil, st[3] end
 end
+-- aramsave name: the whole ARAM now into OUTP_<scenario>_<name>.bin (research)
+function OPS.aramsave(st)
+  local t = {} for i = 0, 65535 do t[#t + 1] = string.char(emu.read(i, emu.memType.spcRam)) end
+  local h = io.open(OUTP .. "_" .. sc.name .. "_" .. st[3] .. ".bin", "wb") h:write(table.concat(t)) h:close()
+end
 function OPS.aramdump(st)
   local t = {} for i = 0, 65535 do t[#t + 1] = string.char(use_map[i] or 0) end
   local h = io.open(OUTP .. "_" .. sc.name .. "_use.bin", "wb") h:write(table.concat(t)) h:close()
@@ -601,13 +606,59 @@ function OPS.watchw(st)
     W(string.format("WW %d %d %02X%04X %04X %02X", k, s["ppu.scanline"], s["cpu.k"], s["cpu.pc"], a & 0xFFFF, v))
   end, emu.callbackType.write, st[3], st[4])
 end
+-- watchr a0 a1 from until: "WR k scanline pc addr value" for every CPU read of WRAM a0-a1 (bank-00 addresses)
+-- from frame `from` to `until` (research)
+function OPS.watchr(st)
+  local from, stop = st[5], st[6]
+  emu.addMemoryCallback(function(a, v)
+    if k < from or k > stop then return end
+    local s = emu.getState()
+    W(string.format("WR %d %d %02X%04X %04X %02X", k, s["ppu.scanline"], s["cpu.k"], s["cpu.pc"], a & 0xFFFF, v))
+  end, emu.callbackType.read, st[3], st[4])
+end
+-- scrlog from until: "SC k task addr" for each script op fetched ($C2:038F, pointer $0A-$0C) from frame `from` to
+-- `until`, each (task, address) once (research)
+-- {frame, "pcs", n}: n lines "PC k bank:pc" (the CPU's PC at the end of frames frame .. frame + n - 1: where a hang sits)
+function OPS.pcs(st)
+  local left = st[3]
+  emu.addEventCallback(function()
+    if left <= 0 then return end
+    left = left - 1
+    local s = emu.getState()
+    W(string.format("PC %d %02X:%04X", k, s["cpu.k"], s["cpu.pc"]))
+  end, emu.eventType.endFrame)
+end
+
+function OPS.scrlog(st)
+  local from, stop, seen = st[3], st[4], {}
+  emu.addMemoryCallback(function()
+    if k < from or k > stop then return end
+    local a = rm(0x7E000A) | (rm(0x7E000B) << 8) | (rm(0x7E000C) << 16)
+    local t = rm(0x7E0073)
+    local key = t * 16777216 + a
+    if seen[key] then return end
+    seen[key] = true
+    W(string.format("SC %d %02X %06X", k, t, a))
+  end, emu.callbackType.exec, 0xC2038F, 0xC2038F)
+end
 -- execp a until: "EP k pc p x y db" at each execution of a (24-bit) until frame `until` (research)
 function OPS.execp(st)
   local stop = st[4]
   emu.addMemoryCallback(function()
     if k > stop then return end
     local s = emu.getState()
-    W(string.format("EP %d %06X %02X %04X %04X %02X", k, st[3], s["cpu.ps"], s["cpu.x"], s["cpu.y"], s["cpu.dbr"]))
+    W(string.format("EP %d %06X %02X %04X %04X %02X %04X", k, st[3], s["cpu.ps"], s["cpu.x"], s["cpu.y"], s["cpu.dbr"], s["cpu.a"]))
+  end, emu.callbackType.exec, st[3], st[3])
+end
+-- execm a until m n: "EM k pc bytes" at each execution of a (24-bit) until frame `until`: n bytes of memory at m
+-- (snesDebug addresses: a script pointer in the direct page, research)
+function OPS.execm(st)
+  local stop = st[4]
+  emu.addMemoryCallback(function()
+    if k > stop then return end
+    local b = {}
+    for i = 0, st[6] - 1 do b[#b + 1] = string.format("%02X", emu.read(st[5] + i, emu.memType.snesDebug)) end
+    W(string.format("EM %d %06X %s", k, st[3], table.concat(b)))
   end, emu.callbackType.exec, st[3], st[3])
 end
 -- caller a until: "CA k pc ret" at each execution of a (24-bit) until frame `until`: the JSL return address
@@ -915,7 +966,11 @@ emu.addEventCallback(function()
     end
     if not stage0 and mode >= 0x0D and mode < 0x74 and (not FX.stage or mode == FX.stage) then stage0 = frame end
     if stage0 and frame - stage0 == (FX.ready or 300) then want = "save" phase = "run" end
-    if frame > 16000 then W("X " .. frame .. " boot timeout mode " .. string.format("%02X", mode)) fin(1) end
+    if frame > 16000 then
+      W("X " .. frame .. " boot timeout mode " .. string.format("%02X", mode) .. " $1028-$104F " .. hexs(0x1028, 0x28) .. " FDB0 " .. string.format("%02X %02X", rm(0x7FFDB0), rm(0x7FFDE8)))
+      local h = io.open(OUTP .. "_boot.png", "wb") h:write(emu.takeScreenshot()) h:close()   -- (where it stopped)
+      fin(1)
+    end
     return
   end
   -- run

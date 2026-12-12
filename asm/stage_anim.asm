@@ -5,10 +5,10 @@
 ; blocks' red light (off, lit, lit: 16 frames each); 1-6 (SB1 World 5) the
 ; crowd, 3 animations of 2 pictures (16, 24, 19 frames). The build gives a stage's
 ; animated tiles one block of BG slots and writes every picture of that
-; block one after the other in ROM (all stages in bank !BANK), with a row of
+; block one after the other in ROM (a stage's in one bank, up to 4 banks: mvnb), with a row of
 ; !TABLE: [stage, frames each picture stays, pictures, VRAM word (word),
 ; block bytes (word), first picture (long), flames' VRAM word (word), their
-; bytes (word, 0 = none), their source (word, bank !BANK)] ... $FF. The
+; bytes (word, 0 = none), their source (word, the row's bank)] ... $FF. The
 ; flames (tiles $010-$07F: SB5's see-through set for BG1, drawn over the
 ; floor cell in the arenas) are sent once when the task starts, one entry a frame.
 ; anim_start (JSL, from world1's op FF 1A F6 5 / 6 in the stage's type 04
@@ -17,11 +17,13 @@
 ; $7E:8000 + write offset $0357: mode word $0084, size, VRAM address, data;
 ; the NMI sends them while there is vblank left, $C0:04E0), in entries of at
 ; most 256 bytes. It ends when the stage is over ($1031).
+; A row whose frames held is 0 sends a picture only when asked: !PIC of its animation = picture | $80 (3-1's
+; room opened, asm/world3.asm).
 ; A stage can have several rows in a row (1-6's crowd: blocks of their own
 ; pace), run one after the other every frame, each with its own counter.
 ; State: $7F:FBC0-$7F:FBC7 frame counter and $7F:FBC8-$7F:FBCF picture of
 ; each animation, $7F:FBDA-$7F:FBE1 scratch, $7F:FBE2 the stage's first row
-; offset, $7F:FBE3 flame bytes sent (word), $7F:FBE5-$7F:FBE6 row / animation
+; offset (0: the rows copied to !RT), $7F:FBE3 flame bytes sent (word), $7F:FBE5-$7F:FBE6 row / animation
 ; being run, $7F:FBE7 frames before the flames are sent.
 
 asar 1.90
@@ -34,7 +36,8 @@ org !ORG
 !K     = $7FFBE6              ; its animation number
 !FWAIT = $7FFBE7              ; frames before the flames are sent
 !FDELAY = 60
-!SRC   = $7FFBDA              ; word: source offset (bank !BANK)
+!SRC   = $7FFBDA              ; word: source offset (bank !SRCB)
+!SRCB  = $7FFDE3              ; its bank (the row's)
 !VR    = $7FFBDC              ; word: VRAM word address
 !LEFT  = $7FFBDE              ; word: bytes left
 !N     = $7FFBE0              ; word: bytes in this entry
@@ -42,23 +45,55 @@ org !ORG
 !FOFF  = $7FFBE3              ; word: flame bytes sent
 !ROWSZ = 16
 !PART  = $0100
+!RT    = $7FEF00              ; the stage's rows (copied by anim_start: !TABLE is past 256 bytes), then $FF
+!RTROWS = 4
 
 anim_start:
     php
-    sep #$30
-    ldx #$00
+    sep #$20                    ; (the table is past 256 bytes: a 16-bit index here, the stage's rows copied to !RT)
+    rep #$10
+    ldx #$0000
 -   lda.l !TABLE,x
     cmp #$FF
-    beq .none
-    cmp.l $7E1031
+    bne +
+    brl .none
++   cmp.l $7E1031
     beq .found
+    rep #$20
     txa
     clc
-    adc #!ROWSZ
+    adc.w #!ROWSZ
     tax
+    sep #$20
     bra -
 .found:
-    txa
+    phb
+    lda #$7F
+    pha
+    plb
+    ldy #$0000
+.row:
+    lda.l !TABLE,x
+    cmp.l $7E1031
+    bne .end
+    lda #!ROWSZ
+    sta.l !N
+-   lda.l !TABLE,x
+    sta.w !RT&$FFFF,y
+    inx
+    iny
+    lda.l !N
+    dec a
+    sta.l !N
+    bne -
+    cpy.w #!ROWSZ*!RTROWS
+    bcc .row
+.end:
+    lda #$FF
+    sta.w !RT&$FFFF,y
+    plb
+    sep #$30
+    lda #$00
     sta.l !ROW
     lda #$00
     ldx #$0F                    ; every animation's counter and picture
@@ -69,7 +104,12 @@ anim_start:
     sta.l !FOFF+1
     lda #!FDELAY                ; (see flames)
     sta.l !FWAIT
-    jsl $C020A1
+    lda.l $7E1031               ; the World 3 Hall: its portals' beams (these tiles) at once; SB5 writes $010-$01F
+    cmp #!FASTST                ; there before its map is in, and the task waits for the map
+    bne +
+    lda #!FDELAYF
+    sta.l !FWAIT
++   jsl $C020A1
     dl anim_task
     db $60                      ; skipped ($C020A1 returns past the dl)
 .none:
@@ -82,7 +122,7 @@ anim_task:
     lda.l !ROW
     tax
     lda.l $7E1031
-    cmp.l !TABLE,x
+    cmp.l !RT,x
     beq +
     jsl $C021CE                 ; stage over: end the task
     plp
@@ -100,34 +140,52 @@ anim_task:
 .row:                           ; the stage's rows, one animation each
     lda.l !CUR
     tax
-    lda.l !TABLE,x
+    lda.l !RT,x
     cmp.l $7E1031
-    bne .out
-    lda.l !K
+    beq +
+    jmp .out
++   lda.l !K
     tay
+    lda.l !RT+1,x
+    bne .timed
+    lda.w !PIC&$FFFF,y          ; frames held 0: a picture sent only when asked (picture | $80 in !PIC, by
+    bpl .skip                   ; asm/world3.asm: 3-1's room opened)
+    and #$7F
+    sta.w !PIC&$FFFF,y
+    tay
+    bra .send
+.skip:
+    lda #$00
+    bra .keep
+.timed:
     lda.w !CNT&$FFFF,y          ; (data bank $7F)
     inc a
-    cmp.l !TABLE+1,x
+    cmp.l !RT+1,x
     bcc .keep
     lda.w !PIC&$FFFF,y          ; next picture
     inc a
-    cmp.l !TABLE+2,x
+    cmp.l !RT+2,x
     bcc +
     lda #$00
 +   sta.w !PIC&$FFFF,y
     tay
+.send:
     rep #$20
-    lda.l !TABLE+7,x            ; first picture + picture * size
+    lda.l !RT+7,x            ; first picture + picture * size
 -   cpy #$00
     beq +
     clc
-    adc.l !TABLE+5,x
+    adc.l !RT+5,x
     dey
     bra -
 +   sta.l !SRC
-    lda.l !TABLE+3,x
+    sep #$20
+    lda.l !RT+9,x               ; (its bank: mvnb)
+    sta.l !SRCB
+    rep #$20
+    lda.l !RT+3,x
     sta.l !VR
-    lda.l !TABLE+5,x
+    lda.l !RT+5,x
     sta.l !LEFT
     rep #$10
 -   jsr part
@@ -165,17 +223,21 @@ flames:
     rts
 +   rep #$20
     lda.l !FOFF
-    cmp.l !TABLE+12,x
+    cmp.l !RT+12,x
     bcs .done
     clc
-    adc.l !TABLE+14,x
+    adc.l !RT+14,x
     sta.l !SRC
+    sep #$20
+    lda.l !RT+9,x               ; (the flames follow the stage's pictures, same bank)
+    sta.l !SRCB
+    rep #$20
     lda.l !FOFF
     lsr a
     clc
-    adc.l !TABLE+10,x
+    adc.l !RT+10,x
     sta.l !VR
-    lda.l !TABLE+12,x
+    lda.l !RT+12,x
     sec
     sbc.l !FOFF
     cmp.w #!PART
@@ -190,7 +252,50 @@ flames:
 .done:
     rts
 
-; one queue entry: min(left, !PART) bytes from !SRC (bank !BANK) to VRAM word !VR; M/X 16-bit
+; MVN $7E <- bank !SRCB (one of the build's !NB banks); M/X 16-bit, A = bytes - 1, X source, Y destination
+mvnb:
+    pha
+    sep #$20
+    lda.l !SRCB
+if !NB > 1
+    cmp #!BANK1
+    beq .b1
+endif
+if !NB > 2
+    cmp #!BANK2
+    beq .b2
+endif
+if !NB > 3
+    cmp #!BANK3
+    beq .b3
+endif
+    rep #$20
+    pla
+    db $54, $7E, !BANK0
+    rts
+if !NB > 1
+.b1:
+    rep #$20
+    pla
+    db $54, $7E, !BANK1
+    rts
+endif
+if !NB > 2
+.b2:
+    rep #$20
+    pla
+    db $54, $7E, !BANK2
+    rts
+endif
+if !NB > 3
+.b3:
+    rep #$20
+    pla
+    db $54, $7E, !BANK3
+    rts
+endif
+
+; one queue entry: min(left, !PART) bytes from !SRC (bank !SRCB) to VRAM word !VR; M/X 16-bit
 part:
     lda.l !LEFT
     cmp.w #!PART
@@ -214,7 +319,7 @@ part:
     lda.l !N
     dec a
     phb
-    db $54, $7E, !BANK          ; MVN $7E <- !BANK
+    jsr mvnb
     plb
     lda.l $7E0357
     clc

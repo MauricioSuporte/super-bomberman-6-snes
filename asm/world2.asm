@@ -442,9 +442,7 @@ w2_theme:
     lda $1B7D
     and.w #$00FF
     cmp.w #!THEMEX
-    beq .own
-    cmp.w #!THEMEX6
-    beq .own6
+    bcs .own
     dec
     asl
     tax
@@ -452,19 +450,19 @@ w2_theme:
     sta $99
     lda $D08000,x
     sta $9C
+.done:
     rtl
-.own:
-    lda.w #!THEMEMT
+.own:                           ; themes past SB5's: !THEMETAB = metatile words, then collision words, from !THEMEX
+    asl                         ; (2-5, 2-6: features/world2.py; 3-1: world3.THEME)
+    tax
+    lda.l !THEMETAB-2*!THEMEX,x
     sta $99
-    lda.w #!THEMECT
+    lda.l !THEMETAB+2*!THEMEN-2*!THEMEX,x
     sta $9C
-    rtl
-.own6:                          ; 2-6's (features/sb1_stages.py "sb6_2-6")
-    lda.w #!THEMEMT6
-    sta $99
-    lda.w #!THEMECT6
-    sta $9C
-    sep #$20                    ; every load of it (a round again too, maybe without a song upload): its start
+    txa
+    cmp.w #2*!THEMEX6
+    bne .done
+    sep #$20                    ; 2-6's, every load of it (a round again too, maybe without a song upload): its start
     lda #$00                    ; and end from the beginning (w26_intro)
     sta.l $7FFB04                ; (!W26, !ESC: defined further down)
     sta.l $7FFB05
@@ -1109,6 +1107,8 @@ w26_dead:
 w26_shield:
     lda.l $7E1031
     cmp #!STAGE7                ; 2-7 (Unity's boss stages): no start shield either; a rejoin's stays ($C4:28CF)
+    beq .none
+    cmp #!HALL3                 ; the World 3 Hall (nobody can be hit there, Unity's has none)
     beq .none
     cmp #!STAGE6
     beq +

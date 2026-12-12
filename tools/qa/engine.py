@@ -186,6 +186,8 @@ def run(fixture, scenarios, tag=None, timeout=900):
     plan = os.path.join(OUT, f"{tag}.plan.lua")
     outp = os.path.join(OUT, f"{tag}.log")
     state = state_path(fixture)
+    if not os.path.exists(state):
+        fresh_sram()                # (a fixture boots from the title: no battery save left by another run)
     with open(plan, "w") as h:
         h.write("return " + lua({"fixture": fixture.lua(), "scenarios": [s.lua() for s in scenarios]}) + "\n")
     if os.path.exists(outp):

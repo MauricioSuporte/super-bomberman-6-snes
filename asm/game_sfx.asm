@@ -201,11 +201,23 @@ gs_sound:
     sep #$20
     xba
     cmp #$00
-    bne +
+    bne .notgroup0
     xba
+    cmp #$20                ; the World 3 Hall (features/world3.py HALL): no start jingle (Unity's has none)
+    bne .ask
+    lda.l $7E1031
+    cmp #!W3HALL
+    bne .start
+    plp                     ; (swallowed: gs_sound's .yes)
+    sec
+    rtl
+.start:
+    lda #$20
+.ask:
     jsr vs_ask              ; the stage start / clear jingles: SB6's voices (the jingle plays too)
-    bra .no
-+   cmp #$03
+    brl .no
+.notgroup0:
+    cmp #$03
     beq .stream
     cmp #$02
     bne .no
@@ -228,6 +240,8 @@ gs_sound:
     cmp #!GATE_STAGE5
     beq .gate
     cmp #!GATE_STAGE6
+    beq .gate
+    cmp #!GATE_STAGE7
     beq .gate
     cmp #$1C
     pla

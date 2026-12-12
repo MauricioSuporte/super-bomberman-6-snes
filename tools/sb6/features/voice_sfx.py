@@ -35,7 +35,7 @@ from . import title_music as tm
 # only, from its piano's ARAM: sb1_music.GOOD_RING), 1-6 (its first duel: the start jingle plays once, the next duels follow on without it and no clear
 # jingle ends one)
 # 2-1 ($1C): its song leaves 3.6 KB below part B, so its ring holds every clip whole, "start" at full rate
-STAGES = (0x0D, 0x11, 0x18, 0x10, 0x17, 0x67, 0x1C, 0x23, 0x24, 0x27, 0x25, 0x26)
+STAGES = (0x0D, 0x11, 0x18, 0x10, 0x17, 0x67, 0x1C, 0x23, 0x24, 0x27, 0x25, 0x26, 0x2B)
 # the boss stages' end (1-6 after its Golden duel, 1-7): their boss's death asks for SB5's boss victory music (id $0F =
 # set $35 + song END_SONG), which takes the SB1 song's ARAM; a "good" plays with the boss clear jingle (0/$22) from
 # a ring in what that song leaves of the sequence area (END_LO: after its sequences, up to the SFX tables at
@@ -47,7 +47,10 @@ NO_START = (0x26,)
 CLIPS = [("start", 0.5), ("good1", 0.5), ("good2", 0.5), ("good3", 1.0)]   # Unity's volumes
 # 2-1 to 2-5 gates (features/world2.py): the fan game's Sounds/Exit Open.mp3 as clip GATE_CLIP, played like a good one when
 # the gate opens (group 2 $33 with $7F:FB14 = 2 in those stages; 3 = loads it into the ring before: asm/game_sfx.asm vs_gate)
-GATE, GATE_STAGES, GATE_CLIP = ("exit_open", 1.0), (0x1C, 0x23, 0x24, 0x27, 0x25, 0x26), 5      # (4 = part B)
+GATE, GATE_STAGES, GATE_CLIP = ("exit_open", 1.0), (0x1C, 0x23, 0x24, 0x27, 0x25, 0x26, 0x2B), 5      # (4 = part B)
+# World 3's stages: their clip 5 is Unity's bubble crash (World3GateOpenedSequenceController's bubbleCrashSfx, volume 3:
+# as loud as the voices allow), played by asm/w3stage.asm when the thrown pieces fly
+GATE_SOUND = {0x2B: ("w3_bubble_crash", 3.0)}
 K_OFF = 41                  # K in a VOICE_TAB record (after 6 clips)
 CMD, CMD_GOOD = 0x63, 0x64  # Hudson SFX (pointer table entries $42-$43: SB5 points $63-$66 at a dummy)
 # "start" keys on START_DELAY main-loop passes after the start jingle's request: in 1-1 (measured in Mesen) the
@@ -156,9 +159,9 @@ def clips(sound_dir, steps=0):
     return out
 
 
-def gate(sound_dir):
-    """The gate's sound (GATE), at RATE with the voices' gain."""
-    name, vol = GATE
+def gate(sound_dir, stage=None):
+    """The gate's sound (GATE, or the stage's GATE_SOUND), at RATE with the voices' gain."""
+    name, vol = GATE_SOUND.get(stage, GATE)
     gain = PEAK * 32767 / max(np.abs(_raw(sound_dir, n, v, RATE)).max() for n, v in CLIPS)
     y = _raw(sound_dir, name, vol, RATE, file=f"{name}.wav")
     y *= min(1.0, PEAK * 32767 / (gain * np.abs(y).max()))
@@ -290,13 +293,15 @@ def late(rb, sound_dir, part_b):
         else:
             imgs.append((0, 0))
         if rb.d[rec & 0x3FFFFF] in GATE_STAGES:
-            g = gate(sound_dir)
+            gst = rb.d[rec & 0x3FFFFF]
+            g = gate(sound_dir, gst)
             if len(g) > max(len(d) for d, _ in cl[1:]):     # (its SFX = a good one's: a note as long; streamed as one)
                 raise BuildError("voice SFX: the gate's sound is longer than a good one")
-            if "gate" not in images:
-                images["gate"] = rb.alloc(REGIONS, ring_image(g, 1 << 20), "voice SFX: World 2's gates (BRR)")
+            gk = ("gate",) + GATE_SOUND.get(gst, GATE)
+            if gk not in images:
+                images[gk] = rb.alloc(REGIONS, ring_image(g, 1 << 20), f"voice SFX: {gk[1]} (BRR)")
                 total += len(g)
-            imgs.append((images["gate"], len(g) // 9))
+            imgs.append((images[gk], len(g) // 9))
         else:
             imgs.append((0, 0))
         if head_blocks is not None:

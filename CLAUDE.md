@@ -200,7 +200,8 @@ every flame tile on screen must keep SB6's fire pixels and colors
 fire (see-through on BG1 over a BG2 field; an arena drawing flames on its
 field layer may show its most common floor), scroll with the field and sit
 on flame cells. A new stage draws its flames on BG1 over the field (`$0F61`
-= 1, SB5's see-through set) unless its field is BG1.
+= 1, SB5's see-through set) unless its field is BG1. (3-1 is the exception the owner
+asked for: its roof is BG1, so its flames go on the BG2 field under the leaves, `sb1_stages` `flames_field`.)
 
 New songs (menus, scenes, stages) in the Hudson driver: follow `.claude/skills/sb6-compose-music/SKILL.md`.
 

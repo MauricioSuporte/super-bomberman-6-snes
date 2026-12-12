@@ -35,6 +35,7 @@ def blk(i, m=False):
 
 PIK = "Sprites/Enemies/Pikarin.png"            # 24 x 24 frames Pikarin_0..21 (rects read from its .meta)
 KUR = "Sprites/Enemies/Kuragarin.png"          # 16 x 24 frames Kuragarin_0..17
+FLY = "Sprites/Enemies/Fly.png"                # 16 x 16 frames Fly_0..2 (x 1, 21, 41; y 8), shadows below
 
 
 def meta(png, i, m=False, unity=UNITY):
@@ -66,23 +67,61 @@ SHEETS = {
     "sb6_w25b": [meta(KUR, i) for i in range(9)] + [meta(KUR, i, True) for i in (3, 4, 5)]           # 0-8, 9-11 right
                 + [meta(KUR, i) for i in (9, 10, 12, 13, 15, 16)] + [meta(KUR, i, True) for i in (12, 13)],  # charged 12-17, 18-19 right
     # (charged: 2 of Unity's 3 pictures a way, so that the sheet fits in 64 tiles)
+    # 3-1 (features/world3.py): Unity's Fly, its child "Movimentation" (Fly_0 / Fly_1, 0.1 s each, 0.27 unit = 4 px up),
+    # over its shadow (Fly.png y 0-7, as the prefab's shadow under it) for SB5's fly (type $11, sb1_enemies.KINDS "fly")
+    "sb6_fly": [("fly", i) for i in range(2)],
 }
+
+
+MOST = {"sb6_fly": 7}             # (3-1's fly: SB5's fly palette, 8 colors, rewritten in place: bank $81 is full)
+
+
+def fit15(im, most=15):
+    """At most `most` opaque colors (one OBJ palette): over that, k-means on the opaque pixels (weighted by use,
+    farthest-point start: small details such as the eyes keep a color of their own)."""
+    import numpy as np
+    a = np.array(im.convert("RGBA"))
+    opaque = a[:, :, 3] > 0
+    cols, cnt = np.unique(a[opaque][:, :3].astype(float), axis=0, return_counts=True)
+    if len(cols) <= most:
+        return im
+    c = [cols[cnt.argmax()]]
+    for _ in range(most - 1):
+        c.append(cols[np.min([((cols - x) ** 2).sum(1) for x in c], 0).argmax()])
+    c = np.array(c)
+    for _ in range(50):
+        lab = np.argmin(((cols[:, None] - c[None]) ** 2).sum(2), 1)
+        for k in range(most):
+            if (lab == k).any():
+                c[k] = np.average(cols[lab == k], 0, weights=cnt[lab == k])
+    lab = np.argmin(((a[:, :, :3][..., None, :].astype(float) - c) ** 2).sum(-1), -1)
+    a[:, :, :3] = np.where(opaque[..., None], c[lab].round(), 0)
+    a[:, :, 3] = np.where(opaque, 255, 0)
+    return Image.fromarray(a.astype(np.uint8))
 
 
 def build(name, unity=UNITY):
     cells = SHEETS[name]
     out = Image.new("RGBA", (32 * len(cells), 32), (0, 0, 0, 0))
-    for k, (png, (x, y, w, h), m) in enumerate(cells):
+    for k, cell in enumerate(cells):
+        if cell[0] == "fly":                       # Fly_i 4 px over its shadow (both in Fly.png)
+            im = Image.open(os.path.join(unity, FLY)).convert("RGBA")
+            x = 1 + 20 * cell[1]
+            out.alpha_composite(im.crop((x, im.height - 8, x + 16, im.height)), (32 * k + 8, 24))
+            out.alpha_composite(im.crop((x, im.height - 24, x + 16, im.height - 8)), (32 * k + 8, 4))
+            continue
+        png, (x, y, w, h), m = cell
         im = Image.open(os.path.join(unity, png)).convert("RGBA")
         f = im.crop((x, im.height - y - h, x + w, im.height - y))
         if m:
             f = f.transpose(Image.FLIP_LEFT_RIGHT)
         out.alpha_composite(f, (32 * k + 16 - w // 2, 32 - h))
+    out = fit15(out, MOST.get(name, 15))
     path = os.path.join(ROOT, "assets", "enemies", name + ".png")
     out.save(path)
     print(f"{path}: {len(cells)} cells")
 
 
 if __name__ == "__main__":
-    for n in SHEETS:
+    for n in (sys.argv[2:] or SHEETS):
         build(n, sys.argv[1] if len(sys.argv) > 1 else UNITY)

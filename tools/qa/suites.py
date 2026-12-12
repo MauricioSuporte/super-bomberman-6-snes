@@ -52,8 +52,10 @@ FX_D = Fixture("w1_0D_D", picks=((8, 0), (7, 1), (8, 6), (0, 2)))
 CHAR_FX = (FX_A, FX_B, FX_C, FX_D)
 QUAD = ((3, 3), (11, 3), (3, 9), (11, 9))          # each seat's own 5 x 5 arena in 1-1 (no shared flames)
 STAGES = {0x0D: "1-1", 0x11: "1-2", 0x18: "1-3", 0x10: "1-4", 0x17: "1-5", 0x67: "1-6", 0x68: "1-7",
-          0x1C: "2-1", 0x23: "2-2", 0x24: "2-3", 0x27: "2-4", 0x25: "2-5", 0x26: "2-6", 0x6A: "2-7"}
+          0x1C: "2-1", 0x23: "2-2", 0x24: "2-3", 0x27: "2-4", 0x25: "2-5", 0x26: "2-6", 0x6A: "2-7",
+          0x2B: "3-1"}
 WORLD2 = tuple(s for s, n in STAGES.items() if n.startswith("2-"))   # (features/world2.py CHAIN)
+WORLD3 = tuple(s for s, n in STAGES.items() if n.startswith("3-"))   # (features/world3.py CHAIN: back to the World 3 Hall)
 
 
 # boss fights: their seats start at 1-6's spots, not in the corners (spawn checks)
@@ -1176,7 +1178,8 @@ def b27_eval(fx):
         res.ok("2-7: victory: all seats $20", all(VICTORY in l.anim_ids(s) for s in range(4)),
                " ".join(f"P{s + 1} {_ids(l.anim_ids(s, dead or 0))}" for s in range(4)))
         res.ok("2-7: boss victory music (request 0/$0F)", any((g, i) == (0, 0x0F) for _, g, i in l.reqs), "")
-        res.ok("2-7: next mode $2B (World 3)", any(m == 0x2B for _, m in l.modes), f"modes {l.modes}")
+        res.ok("2-7: next mode 3, the world map on the World 3 Hall (features/world3.py w3_enter)",
+               any(m == 0x03 for _, m in l.modes), f"modes {l.modes}")
         res.ok("2-7: no seat died", not l.deaths or all(k > (dead or 0) for k, _ in l.deaths), f"{l.deaths}")
         res.ok("2-7: >= 50 fps", all(r >= 50 for k, r in l.fps if 120 < k < (dead or 3000)),
                f"worst {min([r for k, r in l.fps if 120 < k < (dead or 3000)] or [0])}")
@@ -2121,7 +2124,10 @@ def top_fx(stage, mounted):
 
 
 def hud_top_scenarios(stage):
-    st = [[1, "invincible", 1], [2, "item", 0, 0x08, 1], [4, "pad", 0, "right", 16]]    # the clock: enemies frozen
+    # the clock: enemies frozen (its timer $0E20 set too: on a Louie stage P1 is still held by the start when it walks
+    # to the clock, which then stayed on the field, and a 2-3 enemy's thrown bomb took P1's Louie at the top row)
+    st = [[1, "invincible", 1], [2, "item", 0, 0x08, 1], [4, "pad", 0, "right", 16],
+          [24, "poke", 0x0E20, 0xC0], [24, "poke", 0x0E21, 0x03]]
     for s, x in enumerate(TOP_X):
         st += [[24, "cell", cell(x, y), 0] for y in (1, 2)] + [[25, "place", s, x, 1]]
         st += [[k, "poke", 0x170A + s, 0] for k in (6, 150, 200)]      # no start shield blink in the shots
@@ -2195,12 +2201,174 @@ PORTAL_SFX_CMD = 0x62                    # features/portal_sfx.py CMD (SB1's bel
                                          # instead of SB5's $57 when the portal asks for group 2 $33)
 PORTAL_TYPE = 6
 PORTAL_NEXT = {0x0D: 0x11, 0x11: 0x18, 0x18: 0x10, 0x10: 0x17, 0x17: 0x67,
-               0x1C: 0x23, 0x23: 0x24, 0x24: 0x27, 0x27: 0x25, 0x25: 0x26, 0x26: 0x6A}
+               0x1C: 0x23, 0x23: 0x24, 0x24: 0x27, 0x27: 0x25, 0x25: 0x26, 0x26: 0x6A,
+               }                         # (3-1: w31_scenarios)
 PORTAL_FROM, PORTAL_TO = 120, 340        # the cell's soft block goes at PORTAL_FROM; per-frame reads until PORTAL_TO
 
 
 def portal_fx(stage):
     return Fixture(f"s{stage:02X}_4p_r300", stage=stage, ready=300)
+
+
+# 3-1 (features/world3.py, asm/w3stage.asm): no enemy count, its two CoreMechanisms burnt end it (SB3's / Unity's rule);
+# then the Bubble Chip's room opens (W31_OPEN frames: the ladder cells floor, the crash sound) and the door (7, 5),
+# never drawn, leads to the World 3 Hall (W3_HALL), the stage chosen there again
+W31_CORES = (0x93, 0x3B)                 # the cores' cells (world3.CORES)
+W31_CRASH = 0x7FFDB4                     # asm/w3stage.asm: crash on, its OBJ page, its frames (word)
+W31_SLOT = 112                           # its OAM slots (8)
+W31_DOOR = (7, 5)
+W31_DEATH = 0x7FFDBE                     # asm/w3stage.asm: each core's death puff frames (0 none)
+W31_DSLOT = 120                          #   its OAM slots (2 a core)
+W31_CELEB = 0x7FE000                     # asm/w3celeb.asm: on, mode, frames, centre y, page
+
+
+def w31_scenarios():
+    st = [[1, "invincible", 1], [260, "blast", 0, W31_CORES[0]], [262, "blast", 2, W31_CORES[1]],
+          [460, "blast", 0, W31_CORES[1]],                         # (again with P1, if P3 could not)
+          [250, "read", "gone0", 0x7FFDB2, 1], [250, "read", "en0", 0x1D50, 1]]
+    st += [[k, "read", "gone", 0x7FFDB2, 1] for k in range(255, 640, 5)]
+    st += [[k, "read", "en", 0x1D50, 1] for k in range(255, 640, 5)]
+    st += [[800, "read", "door", 0x1FB10, 2], [800, "read", "ladder0", 0x1052 + 16 * W31_DOOR[1] + W31_DOOR[0], 1],
+           [800, "read", "ladder1", 0x1052 + 16 * (W31_DOOR[1] + 1) + W31_DOOR[0], 1],
+           [810, "door", 0], [1600, "read", "focus", 0x7FFDE8, 1]]
+    st += [[k, "read", "m", 0x1031, 1] for k in range(800, 1600, 20)]
+    st += [[k, "read", "crash", W31_CRASH, 4] for k in range(400, 800, 2)]
+    st += [[k, "readoam", "oam"] for k in range(400, 800, 2)]
+    st += [[k, "read", "pages", 0x1D00, 16] for k in range(400, 800, 10)]
+    st += [[k, "read", "vs", VOICE_WRAM, 18] for k in range(400, 800, 2)]
+    st += [[k, "read", "death", W31_DEATH, 2] for k in range(255, 640, 2)]
+    st += [[k, "readoam", "oam"] for k in range(255, 640, 2)]
+    st += [[k, "read", "bob", 0x7FFDF0, 3] for k in range(0, 1000, 4)]
+    st += [[200, "read", "flay", 0x0F61, 1], [200, "read", "rt", 0x7FFDBB, 1]]
+    st += [[k, "read", "celeb", W31_CELEB, 5] for k in range(800, 1000, 4)]
+    st += [[k, "read", "cmath", 0x0313, 2] for k in range(800, 1000, 4)]
+    st += [[k, "read", "hdma", 0x033E, 1] for k in range(800, 1000, 4)]
+    st += [[k, "readoam", "coam"] for k in range(830, 1000, 20)]
+    st += [[k, "read", "etype", 0x16C2, 24] for k in range(700, 1000, 10)]
+    st += [[k, "read", "edead", 0x15A2, 24] for k in range(700, 1000, 10)]
+    return [Scenario("w31", 1610, steps=st)]
+
+
+def w31_eval(logs, boot, tag):
+    res = Result()
+    l = logs.get("w31")
+    if not l:
+        res.ok("3-1: scenario ran", False, "")
+        return res
+    g0, e0 = l.value("gone0"), l.value("en0")
+    res.ok("3-1: its cores stand at the start, enemies alive", g0 == b"\x00" and e0 and e0[0] > 0,
+           f"{g0.hex() if g0 else ''} {e0.hex() if e0 else ''}")
+    gone = [v[0] for _, v in l.values.get("gone", [])]
+    res.ok("3-1: both cores burnt (bits 0, 1)", 3 in gone, str(sorted(set(gone))))
+    en = [v[0] for _, v in l.values.get("en", [])]
+    res.ok("3-1: then the stage is clear ($1D50 = 0) though enemies are alive", 0 in en, str(sorted(set(en))))
+    d = l.value("door")
+    res.ok(f"3-1: the door is cell {W31_DOOR}", d == bytes(W31_DOOR), d.hex() if d else "")
+    lad = (l.value("ladder0") or b"?") + (l.value("ladder1") or b"?")
+    res.ok("3-1: the pedestal's ladder is floor (cells (7, 5), (7, 6))", lad == b"\x00\x00", lad.hex())
+    modes = [v[0] for _, v in l.values.get("m", [])]
+    res.ok(f"3-1: its door leads to the World 3 Hall (${W3_HALL:02X})", W3_HALL in modes, str(sorted(set(modes))))
+    f = l.value("focus")
+    res.ok("3-1: the Hall has 3-1 chosen", f == bytes([W3_FIRST]), f.hex() if f else "")
+    # a core's death = an enemy's (world3.puff_data): SB5's death puff from the static bomb sheet in OAM slots 120-123 (2 a
+    # core) while it plays, hidden after, and SB1's enemy death sound
+    from sb6.features import world3 as W3
+    de = l.values.get("death", [])
+    oam = {k: v for k, v in l.values.get("oam", [])}
+    tops = [max((v[c] for _, v in de), default=0) for c in (0, 1)]
+    on_k = [k for k, v in de if v[0] or v[1]]
+    res.ok("3-1 cores: each one's death puff plays to its end", min(tops) >= 38 and de and de[-1][1] == b"\0\0",
+           f"frames {tops}, last {de[-1][1].hex() if de else ''}")
+
+    def dshown(k):
+        o = oam.get(k)
+        return [o[4 * s + 2] | (o[4 * s + 3] & 1) << 8 for s in range(W31_DSLOT, W31_DSLOT + 4) if o[4 * s + 1] < 0xE0] \
+            if o else None
+    vis = [dshown(k) for k in oam if on_k and on_k[0] + 2 < k < on_k[-1] - 2]
+    gone = [dshown(k) for k in oam if on_k and k > on_k[-1] + 4]
+    tiles = {t for v in vis if v for t in v}
+    res.ok("3-1 cores: the puff's pieces (an enemy's: sheet $23 at tile $C0 there, so $0DB-$0EB) in OAM slots 120-123 while it plays, hidden after",
+           bool(vis) and all(vis) and tiles <= set(range(0xFB - 0x20, 0x10C - 0x20)) and bool(gone) and not any(gone),
+           f"tiles {sorted(hex(t) for t in tiles)}, after {gone[:1]} (on {on_k[:1]}-{on_k[-1:]})")
+    snd = [k for k, c in l.cmds if c == SFX["enemy"]] + [k for k, c in l.gsfx if c == SFX["enemy"]]
+    res.ok("3-1 cores: SB1's enemy death sound when a core goes", on_k and any(on_k[0] - 4 <= k <= on_k[-1] for k in snd),
+           f"sound at {snd[:4]}, puff {on_k[:1]}")
+    # the roof on BG1 once the screen lights up, the flames on the BG2 field under it ($0F61 = 2); the Bubble Chip bobs
+    # (w3s_bob: its picture changes, all columns sent), with its bubble until the room opens, without it after
+    res.ok("3-1: roof drawn, flames on the field's layer under it", l.value("rt") == b"\xff" and l.value("flay") == b"\x02",
+           f"{l.value('rt')} {l.value('flay')}")
+    bob = l.values.get("bob", [])
+    opened = [k for k, v in l.values.get("crash", []) if v[0]]
+    before = {v[0] for k, v in bob if 100 < k < (opened[0] if opened else 400)}
+    after_ = {v[0] for k, v in bob if opened and opened[0] + 20 < k < 810}
+    gone_ = [v for k, v in bob if k > 830]
+    res.ok("3-1: the Bubble Chip bobs (5 heights) with its bubble, then without it once the room opens",
+           before == {0, 1, 2, 3, 4} and after_ == {0x80, 0x81, 0x82, 0x83, 0x84},
+           f"before {sorted(before)}, after {sorted(after_)}")
+    res.ok("3-1: the Bubble Chip gone (blank columns, all sent) once a seat is on the exit",
+           bool(gone_) and all(v[0] == 0x40 and v[1] >= 5 for v in gone_), f"{gone_[:2]}")
+    # Unity's World3EndStagePortalEnemyCleanup (asm/world1.asm knight_hit): the enemies still alive die once a seat is on
+    # the exit (actors 5-$17 with a type: $15A2 bit 7 = dead)
+    ty, dd = dict(l.values.get("etype", [])), dict(l.values.get("edead", []))
+    def alive(k):
+        return [a for a in range(5, 24) if ty[k][a] and not dd[k][a] & 0x80] if k in ty and k in dd else None
+    res.ok("3-1 exit: the enemies still alive die once a seat is on the exit (Unity's EnemyCleanup)",
+           bool(alive(800)) and all(alive(k) == [] for k in ty if k >= 840), f"800: {alive(800)}, 840: {alive(840)}")
+    # the first clear's celebration (w3celeb): forward round the chip once a seat is on the exit, its 141 frames: color
+    # math on (window 1, HDMA 7) and the stars in slots 112-121 meanwhile, everything given back after
+    from sb6.features import w3celeb as WC
+    ce = l.values.get("celeb", [])
+    cm, hd = dict(l.values.get("cmath", [])), dict(l.values.get("hdma", []))
+    on = [k for k, v in ce if v[0] == 1]
+    top = max((v[2] for _, v in ce if v[0]), default=0)
+    res.ok(f"3-1 exit: the celebration plays forward round the chip ({WC.FRAMES} frames) once a seat is on the exit",
+           bool(on) and all(v[1] == 0 and v[3] == W3.CHIP_Y for _, v in ce if v[0]) and top >= WC.FRAMES - 6
+           and ce[-1][1][0] == 0, f"on {on[:1]}-{on[-1:]}, frames {top}")
+    mid = [k for k in on[2:-2]]
+    res.ok("3-1 exit: its triangles = color math in window 1 (HDMA 7) while it plays, off after",
+           bool(mid) and all(cm[k][1] == 0x33 and hd[k][0] & 0x80 for k in mid if k in cm)
+           and all(cm[k][1] == 0 and not hd[k][0] & 0x80 for k in cm if on and k > on[-1] + 8),
+           f"{sorted(set(cm[k].hex() for k in mid if k in cm))}")
+    coam = {k: v for k, v in l.values.get("coam", [])}
+    st_on = [sum(1 for s in range(WC.SLOT, WC.SLOT + 10) if v[4 * s + 1] < 0xE0) for k, v in coam.items()
+             if on and on[0] + 10 < k < on[-1] - 30]
+    st_off = [sum(1 for s in range(WC.SLOT, WC.SLOT + 10) if v[4 * s + 1] < 0xE0) for k, v in coam.items()
+              if on and k > on[-1] + 8]
+    res.ok("3-1 exit: its stars in OAM slots 112-121, hidden after", bool(st_on) and max(st_on) >= 7 and bool(st_off)
+           and max(st_off) == 0, f"{st_on} / {st_off}")
+    # the Bubble Chip's crash (world3.crash_data): a free OBJ page while it runs, given back; the ring of 6 pieces,
+    # then 8 thrown ones, in its slots; clip 5 (the crash sound) loaded and played
+    from sb6.features import world3 as W3
+    cr = l.values.get("crash", [])
+    on = [(k, v) for k, v in cr if v[0] == 1]
+    frames = max((v[2] | v[3] << 8 for _, v in on), default=0)
+    total = W3.CRASH_HOLD + W3.CRASH_BLINK + W3.CRASH_FLY + W3.CRASH_BOUNCE + W3.CRASH_BLINK
+    res.ok(f"3-1 crash: runs its {total} frames, then off", bool(on) and frames >= total - 2 and cr[-1][1][0] == 0,
+           f"on {on[0][0] if on else None}-{on[-1][0] if on else None}, frames {frames}")
+    page = on[0][1][1] if on else None
+    pg = {k: v for k, v in l.values.get("pages", [])}
+    held = [v[page] for k, v in pg.items() if page is not None and on and on[0][0] + 4 < k < on[-1][0] - 4]
+    back = [v[page] for k, v in pg.items() if page is not None and on and k > on[-1][0] + 4]
+    res.ok("3-1 crash: its OBJ page held ($7E) while it runs and free ($FF) after", bool(held) and set(held) == {0x7E}
+           and bool(back) and back[0] == 0xFF, f"page {page}: {sorted(set(held))} / {back[:1]}")
+    oam = {k: v for k, v in l.values.get("oam", [])}
+
+    def shown(k):
+        o = oam.get(k)
+        return sum(1 for s in range(W31_SLOT, W31_SLOT + 8) if o and o[4 * s + 1] < 0xE0) if o else -1
+    t0 = on[0][0] if on else 0
+    t1 = t0 + W3.CRASH_HOLD + W3.CRASH_BLINK
+    ring = [shown(k) for k in sorted(oam) if t0 + 4 <= k < t0 + W3.CRASH_HOLD - 4]
+    fly = [shown(k) for k in sorted(oam) if t1 + 4 <= k < t1 + 40]
+    res.ok(f"3-1 crash: {W3.CRASH_RING} pieces around the chip, then up to {W3.CRASH_N} thrown",
+           bool(ring) and set(ring) == {W3.CRASH_RING} and bool(fly) and max(fly) == W3.CRASH_N,
+           f"ring {sorted(set(ring))}, thrown {sorted(set(fly))}")
+    clip = [v[2] for k, v in l.values.get("vs", []) if on and k > t0]
+    playing = [k for k, v in l.values.get("vs", []) if on and k > t0 + W3.CRASH_HOLD and v[2] == 5 and v[7] == 1]
+    res.ok("3-1 crash: clip 5 (Unity's bubble crash) in the ring, played when the pieces fly",
+           5 in clip and bool(playing) and abs(playing[0] - (t0 + W3.CRASH_HOLD + W3.CRASH_BLINK)) <= 12,
+           f"clips {sorted(set(clip))}, plays from {playing[:1]}")
+    return res
 
 
 def portal_scenarios(stage):
@@ -2677,7 +2845,7 @@ def portal_eval(stage):
         snd = [k for k, g, i in l.reqs if (g, i) == (2, 0x33)]
         res.ok(f"{name}: portal sound once (group 2 $33), after the block", len(snd) == 1 and snd[0] >= PORTAL_FROM,
                f"at {snd}")
-        if stage in WORLD2:              # (no SB1 song, no bell: SB5's sound $33 goes through)
+        if stage in WORLD2 + WORLD3:     # (no SB1 song, no bell: SB5's sound $33 goes through)
             res.ok(f"{name}: entering it leads to ${PORTAL_NEXT[stage]:02X}",
                    any(m == PORTAL_NEXT[stage] for _, m in l.modes), f"modes {l.modes}")
             res.ok(f"{name}: SB5's portal sound plays, not SB1's bell", not any(c == PORTAL_SFX_CMD for _, c in l.cmds)
@@ -4567,17 +4735,19 @@ def _voice_steps(dsp_from, ring):
     return [[dsp_from, "dsplog"], [dsp_from, "spcwatch", ring[0], ring[1], 3]]
 
 
-def voice_start_scenarios(ring):
+def voice_start_scenarios(ring, stage=None):
     n = 640
-    st = _voice_steps(150, ring) + [[k, "read", "vs", VOICE_WRAM, 18] for k in range(0, n, 4)]
+    w = 100 if stage == W3_FIRST else 150    # (3-1 sends its whole "start" into its ring from frame ~130: the watch sees it)
+    st = _voice_steps(w, ring) + [[k, "read", "vs", VOICE_WRAM, 18] for k in range(0, n, 4)]
     st += [[k, "read", "bok", VOICE_BOK, 1] for k in range(0, n, 4)] + [[n - 5, "dsplog"]]
     return [Scenario("v_start", n, steps=st, exec=(VOICE_HOOK,))]
 
 
 def voice_clear_scenarios(stage, ring):
     n = 560 + (HATCH_TO - PORTAL_TO if stage in (HATCH_STAGE, GATE6_STAGE) else 0)
-    sc = portal_scenarios(stage)[0]
-    st = [s for s in sc.steps if s[1] != "dsplog" and not (s[1] == "read" and str(s[2])[:1] in "md")]
+    sc = w31_scenarios()[0] if stage == W3_FIRST else portal_scenarios(stage)[0]    # (3-1: its cores end it)
+    st = [s for s in sc.steps if s[1] != "dsplog" and not (s[1] == "read" and str(s[2])[:1] in "md")
+          and not (stage == W3_FIRST and (s[1] == "door" or s[0] >= n))]
     w = n - 260
     st += _voice_steps(w, ring) + [[n - 5, "dsplog"]]
     st += [[k, "read", "vs", VOICE_WRAM, 18] for k in range(w, n, 4)]
@@ -4849,7 +5019,13 @@ def wmap_scenarios(stage):
           [p + 80, "pad", 0, "down", 3], [p + 100, "pad", 0, "start", 3]]
     st += [[k, "read", "m", 0x1031, 1] for k in range(p, n, 10)]
     st += [[n - 2, "read7e", "omap", 0x2FAA, 256], [n - 2, "readoam", "oam"]]
+    if stage in WORLD3:              # World 3 open (2-7's clear flag, features/world3.py OPEN_BIT): the Hall shows 3-1's portal
+        st += [[p - 5, "poke", W3_OPEN[0], W3_OPEN[1]], [n - 2, "read", "zone", 0x1036, 1]]
     return [Scenario("wmap", n, steps=st)]
+
+
+W3_OPEN = (0x2900 + (0x6A + 3) // 8, 1 << ((0x6A + 3) % 8))     # ($7E:2900 bit 2-7 + 3; asm/world3.asm w3_locked)
+W3_MARKERS = 1                   # World 3 Hall markers once World 3 is open: the stages made (features/world3.py MADE)
 
 
 def wmap_eval(stage):
@@ -4876,7 +5052,12 @@ def wmap_eval(stage):
             col = 16 * (t >> 5) + (t & 15)
             if omap[col] == 0xFF:
                 bad.append(f"sprite {s} tile ${t:02X} (column {col} free)")
-        res.ok(f"{name}: the world map shows its 7 stage markers", marks >= 7, f"{marks} marker sprites")
+        want = W3_MARKERS if stage in WORLD3 else 7
+        res.ok(f"{name}: the world map shows its {want} stage markers", marks >= want, f"{marks} marker sprites")
+        if stage in WORLD3:
+            z = l.value("zone")
+            res.ok(f"{name}: the map opens on the World 3 Hall (ZONE3, $1036 = 2)", z is not None and z[0] == 2,
+                   z.hex() if z else "")
         res.ok(f"{name}: every marker drawn from the marker sheet's columns (not the stage's leftovers)", not bad,
                "; ".join(bad[:4]))
         return res
@@ -4904,7 +5085,8 @@ def wmap_music_scenarios():
           [p + 80, "pad", 0, "down", 3], [p + 100, "pad", 0, "start", 3], [m + WMUS_SFX1, "apu", 1, 0x80],
           [m + WMUS_SFX2, "apu", 0, 0xD1]]
     st += [[m + WMUS_R + 30 * i, "pad", 0, "r", 4] for i in range(3)]
-    st += [[m + WMUS_ACC, "pad", 0, "a", 4]]
+    st += [[m + WMUS_ACC - 20, "poke", 0x4DB2, 0x6A]]     # (reached up to 2-7: SB5's test in w3_play lets ZONE2's stage
+    st += [[m + WMUS_ACC, "pad", 0, "a", 4]]              # play; a fixture boots with no save now, engine.fresh_sram)
     st += [[k, "dspread", "dsp"] for k in range(m + 200, m + WMUS_END, 4)]
     st += [[k, "read", "z", 0x1036, 1] for k in range(m, m + WMUS_END, 20)]
     st += [[k, "read", "wmode", 0x1031, 1] for k in range(m, m + WMUS_END, 4)]
@@ -4936,4 +5118,149 @@ def wmap_music_eval(logs, boot, tag):
     gaps = [k for k, r in acc if k < load and not any(r[16 * v + 8] for v in range(1, 8))]
     res.ok("world map ZONE2: the map song goes on until the stage loads", load > m + WMUS_ACC + WMUS_ACC_FRAMES
            and len(gaps) < 4, f"driver left at +{load - m - WMUS_ACC}, silent {gaps[:6]}")
+    return res
+
+
+# ---------------------------------------------------------------- World 3 Hall (features/world3.py, asm/world3.asm)
+# From 1-1's pause, RETURN TO WORLD MAP, then R until the map stops: ZONE3 ($1036 = 2) is the World 3 Hall and the last
+# zone (Worlds 4 and 5 are out: R does nothing more). Closed (2-7 not cleared): no portal, no marker, the cursor on no
+# stage ($1038 = 0), START plays nothing. Open: 3-1's portal and marker, the cursor on 3-1 ($1038 = $2B), START plays it.
+# Opened again with 3-1 cleared too: 3-1 can be played again (Unity's portals stay open), 3-6 (not made) stays closed.
+# START opens the Hall as a stage of its own (W3_HALL, asm/w3hall.asm): the seats at Unity's spots, held; A: they all
+# walk into the chosen portal's beam (hidden there) and its stage plays; w3hallb: B in the Hall goes back to the map.
+W3_FIRST = 0x2B
+W3_HALL = 0x33
+W3_R = 4                         # R presses (two would reach ZONE3)
+W3_HALL_A = 700                  # frames from START to A in the Hall (its load, the beams drawn)
+W3_HALL_END = 1300
+W3_CHIP = 0x7FE020                 # asm/w3hall.asm: the chip's parts shown, cleared, revealed ($80 + part), its frames
+W3_PEND = 0x7FFDEF                 # world3.PEND: $80 = the stage played was not cleared when it started
+W3_MUSIC_LEAD = 150              # frames from the Hall's mode to its music request (its load ~140; Unity: the music at once;
+#                                  SB5's request came ~180 frames after the field was in)
+
+
+def w3_scenarios():
+    p = PAUSE_FROM
+    m = p + WMAP_MAP
+
+    def sc(name, flags, start, hall=None):
+        st = [[p - 5, "poke", a, v] for a, v in flags]
+        st += [[p, "pad", 0, "start", 3], [p + 40, "pad", 0, "down", 3], [p + 60, "pad", 0, "start", 3],
+               [p + 80, "pad", 0, "down", 3], [p + 100, "pad", 0, "start", 3]]
+        st += [[m + 300 + 200 * i, "pad", 0, "r", 4] for i in range(W3_R)]
+        h = m + 300 + 200 * W3_R
+        st += [[h, "read", "zone", 0x1036, 4], [h, "readoam", "oam"], [h, "shot", "hall"]]
+        if start:
+            st += [[h + 20, "pad", 0, "start", 3]]
+        end = h + (W3_HALL_END if hall else 500)
+        if hall:
+            a = h + 20 + W3_HALL_A
+            st += [[a - 10, "read", "cells0", 0x16AA, 4], [a - 10, "shot", "inhall"], [a - 10, "read", "hst", 0x7FFDE4, 1],
+                   [a, "pad", 0, hall, 3]]
+            st += [[k, "read", "cells", 0x16AA, 4] for k in range(a, a + 300, 10)]
+            st += [[k, "read", "hall", 0x7FFDE4, 4] for k in range(a, a + 300, 10)]
+            st += [[k, "read", "hin", 0x7FFDE7, 1] for k in range(a, a + 300, 5)]
+            st += [[k, "read", "hobj", 0x17FA, 4] for k in range(a, a + 300, 5)]
+            st += [[k, "read", "hblink", 0x085F, 48] for k in range(a, a + 300, 5)]
+            st += [[k, "readoam", "hoam"] for k in range(a, a + 300, 5)]
+            st += [[a - 10, "read", "hface", 0x1632, 4], [h + 20 + 150, "read", "hshield", 0x170A, 4],
+                   [h + 20 + 150, "read", "hstate", 0x15A2, 4]]
+            st += [[k, "read", "chip", W3_CHIP, 4] for k in range(h, a, 8)]
+            st += [[k, "read", "hceleb", 0x7FE000, 3] for k in range(h, a, 8)]
+        st += [[k, "read", "m", 0x1031, 1] for k in range(h, end, 10)]
+        return Scenario(name, end, steps=st)
+    bit = W3_OPEN
+    cleared = (0x2900 + (W3_FIRST + 3) // 8, 1 << ((W3_FIRST + 3) % 8))
+    again = [bit, cleared] if bit[0] != cleared[0] else [(bit[0], bit[1] | cleared[1])]
+    again = again + [(W3_PEND, 0x80)]           # (and 3-1 was just cleared for the first time: its part's reveal)
+    return [sc("w3closed", [], True), sc("w3open", [bit], True, "a"), sc("w3again", again, True, "a"),
+            sc("w3hallb", [bit], True, "b")]
+
+
+def w3_eval(logs, boot, tag):
+    res = Result()
+
+    def markers(o):
+        n = 0
+        for s in range(128):
+            y, attr = o[4 * s + 1], o[4 * s + 3]
+            big = (o[512 + s // 4] >> (2 * (s % 4) + 1)) & 1
+            if y < 0xE0 and (attr >> 1) & 7 == 1 and not big:
+                n += 1
+        return n
+    # (qa_check runs each scenario in its own Mesen process: an evaluator sees one log; a missing one is its failure)
+    l = logs.get("w3hallb")
+    if l is not None:
+        modes = [v[0] for _, v in l.values.get("m", [])]
+        after = modes[modes.index(W3_HALL):] if W3_HALL in modes else []
+        res.ok("w3hallb: B in the Hall goes back to the world map (mode 3), nothing played", 3 in after and W3_FIRST not in after,
+               f"modes {sorted(set(modes))}")
+    for name, open_, cnt in (("w3closed", False, 0), ("w3open", True, W3_MARKERS), ("w3again", True, W3_MARKERS)):
+        l = logs.get(name)
+        if l is None:
+            continue
+        z, o = l.value("zone"), l.value("oam")
+        res.ok(f"{name}: R stops at ZONE3, the World 3 Hall ($1036 = 2 after {W3_R} R)", z is not None and z[0] == 2,
+               z.hex() if z else "")
+        under = z[2] if z else None
+        res.ok(f"{name}: the cursor's stage ($1038) is " + ("3-1" if open_ else "none (closed)"),
+               under == (W3_FIRST if open_ else 0), f"${under:02X}" if under is not None else "")
+        n = markers(o) if o else -1
+        res.ok(f"{name}: {cnt} stage marker(s) in the Hall", n == cnt, f"{n} marker sprites")
+        modes = [v[0] for _, v in l.values.get("m", [])]
+        if open_:
+            res.ok(f"{name}: START opens the World 3 Hall (mode ${W3_HALL:02X})", W3_HALL in modes, f"modes {sorted(set(modes))}")
+            c0 = l.value("cells0")
+            res.ok(f"{name}: the Hall's seats at Unity's spots (row 10, columns 5 9 3 11)",
+                   c0 is not None and list(c0) == [0xA5, 0xA9, 0xA3, 0xAB], c0.hex() if c0 else "")
+            hs = l.value("hst")
+            res.ok(f"{name}: the Hall waits for P1's choice", hs is not None and hs[0] == 1, hs.hex() if hs else "")
+            walk = [v for _, v in l.values.get("cells", [])]
+            reached = any(all(c == 0x72 for c in v) for v in walk)
+            res.ok(f"{name}: A: every seat walks into 3-1's portal (cell $72)", reached,
+                   " ".join(v.hex() for v in walk[::6]))
+            after = modes[modes.index(W3_HALL):] if W3_HALL in modes else []
+            res.ok(f"{name}: then 3-1 plays (mode $2B)", W3_FIRST in after, f"modes {sorted(set(modes))}")
+            f = l.value("hface")
+            res.ok(f"{name}: the Hall's seats face up while P1 chooses ($1632 = 4)", f == b"\x04" * 4, f.hex() if f else "")
+            sh, sa = l.value("hshield"), l.value("hstate")
+            res.ok(f"{name}: no start shield in the Hall ($170A = 0, $15A2 bit 2 clear)",
+                   sh == bytes(4) and sa is not None and not any(b & 0x04 for b in sa), f"{sh.hex() if sh else ''} {sa.hex() if sa else ''}")
+            hm = [k for k, m in l.modes if m == W3_HALL]
+            mus = [k for k, g, i in l.reqs if (g, i) == (0, 6) and hm and k >= hm[0]]
+            # (SB5's intro still asks for the start jingle: asm/game_sfx.asm gs_sound swallows it in the Hall)
+            res.ok(f"{name}: the Hall's music asked for at its start (no wait: within {W3_MUSIC_LEAD} frames of its map)",
+                   bool(hm and mus) and mus[0] - hm[0] <= W3_MUSIC_LEAD, f"mode at {hm[:1]}, music at {mus[:2]}")
+            # a seat at the portal's cell is hidden: its object's (and its Louie's) blink count odd
+            ins = dict(l.values.get("hin", []))
+            objs, blinks = dict(l.values.get("hobj", [])), dict(l.values.get("hblink", []))
+            bad, seen = [], 0
+            hall_to = next((k for k, m in l.modes if hm and k > hm[0] and m != W3_HALL), 1 << 30)
+            for k, v in ins.items():
+                if k >= hall_to:        # (the next stage: its objects are someone else's)
+                    continue
+                o, b = objs.get(k), blinks.get(k)
+                for seat in range(4):
+                    if v[0] >> seat & 1 and o and b and o[seat] < 48:
+                        seen += 1
+                        if not b[o[seat]] & 1:
+                            bad.append((k, seat))
+            res.ok(f"{name}: a seat at the portal is not drawn (its object's $085F odd)", seen > 0 and not bad,
+                   f"{seen} seen, drawn: {bad[:6]}")
+            # the chip (world3.hall_chip): 3-1's part blinks under the cursor while not cleared, shown once cleared;
+            # a first clear: the reverse celebration, then the part (its reveal blocks the choice meanwhile)
+            ch = [v for _, v in l.values.get("chip", [])]
+            shown = {v[0] & 1 for v in ch[len(ch) // 2:]}
+            if name == "w3open":
+                res.ok(f"{name}: the Hall's chip: 3-1's part (not cleared) blinks under the cursor", shown == {0, 1},
+                       str(sorted(shown)))
+            else:
+                rev = [v for v in ch if v[2] == 0x80]
+                cel = [v for _, v in l.values.get("hceleb", []) if v[0] == 1]
+                res.ok(f"{name}: the Hall's chip: 3-1's first clear revealed (reverse celebration), then shown",
+                       bool(rev) and bool(cel) and all(v[1] == 1 for v in cel) and ch[-1][0] & 1 and ch[-1][2] == 0
+                       and ch[-1][1] & 1, f"reveal {len(rev)}, celebration {len(cel)}, last {ch[-1].hex() if ch else ''}")
+        else:
+            res.ok(f"{name}: START plays nothing while World 3 is closed", W3_FIRST not in modes and set(modes) <= {3},
+                   f"modes {sorted(set(modes))}")
     return res

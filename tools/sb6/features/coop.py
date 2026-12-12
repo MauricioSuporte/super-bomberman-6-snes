@@ -98,6 +98,8 @@ def _assemble(rb, louie_tick, pick):
     defines = {name.upper(): _h(rb.regions[reg].cursor, 6) for name, reg in SECTIONS.items()}
     defines["LOUIE_TICK"] = _h(louie_tick, 6)
     defines["ACH_TICK"] = _h(achievements.SYMS.get("ach_tick", 0), 6)
+    from . import world3
+    defines["W3HALL"] = f"${world3.HALL:02X}"
     for n, most in CHAMELEONS.items():
         defines[f"CHAM{n}"] = str(most)
     for name in ("pick_tick", "pick_apply", "pick_spawn"):

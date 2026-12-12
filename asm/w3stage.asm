@@ -1,0 +1,1035 @@
+; World 3's stages (tools/sb6/features/world3.py stage_code): SB6 Unity's end of a World 3 room. Its CoreMechanisms, not
+; its enemies, end the stage (CoreMechanismsDestructible.AllCoreMechanismsDestroyed): then
+; World3GateOpenedSequenceController (1 s, the bubble gone, the pedestal's middle a ladder, an invisible portal there).
+;
+; w3s_start (world1's op FF 1A F6 14, the stage's type 04 root): starts w3s_task.
+; w3s_task: once the map is in ($7E:1052, the corner a wall) $1D50 (enemies alive, SB5's clear task ends the stage at 0)
+;   gets !BIAS more: the enemies alone never clear it. Every frame: a core's cell ($30 = a soft block, from the theme's
+;   collision table) that is not $30 any more is burning: its map ids ($7E:2400 / $2500, the cell drawn again after the
+;   burning) and the cell above (its picture is 24 high) become the water's (!W1 / !W1T ...), the cell above drawn now.
+;   Both gone: the portal's sound, $1D50 = 0 (SB5's clear task runs the stage's clear script: world1's door queue,
+;   which calls w3s_open).
+; w3s_open (JSL from world1's .queue on a World 3 stage): starts w3s_seq: !WAIT frames, then the one-shot picture of the
+;   stage's animation !OPENK (asm/stage_anim.asm: no bubble, the ladder), the cells whose roof changed drawn with their
+;   own ids (sb1_stages roof_after), the ladder cells floor ($1052 = 0: world1's portal_task makes the invisible portal on
+;   the door cell then), and the Bubble Chip's crash starts (crash_start).
+; The crash (Unity's World3GateOpenedSequenceController; tables from tools/sb6/features/world3.py crash_data): its
+;   piece's 4 tiles go into a free OBJ page (SB5's page owners $1D00, marked $7E: static) through SB5's VRAM queue;
+;   w3s_oam (JSL from asm/world_map.asm wmap_oam, after SB5's OAM builder, every main loop pass) draws OAM slots
+;   !SLOT on: the ring of !CRRING pieces !CRHOLD frames, their blink, then the crash sound (voice ring clip 5:
+;   features/voice_sfx.py GATE_SOUND; loaded into the ring as the pieces show) and the !CRN thrown pieces along their
+;   paths, the last !CRBLINK frames blinking; then the page is free again.
+; State: $7F:FDB1 step, $7F:FDB2 cores gone (bits), $7F:FDB3 frames, $7F:FDB4 crash on, $7F:FDB5 its OBJ page,
+; $7F:FDB6 its frames (word), $7F:FDB8 scratch (word), $7F:FDF8 count (word) (docs/FREE_SPACE.md).
+
+asar 1.90
+hirom
+org !ORG
+
+!STEP = $7FFDB1
+!GONE = $7FFDB2
+!T    = $7FFDB3
+!BIAS = $40
+!WAIT = 60
+!PIC  = $7FFBC8               ; asm/stage_anim.asm: each animation's picture
+!CST  = $7FFDB4
+!CPG  = $7FFDB5
+!CF   = $7FFDB6
+!VRW  = $7FFDB8
+!CNT  = $7FFDF8               ; (word: qent)
+!RT   = $7FFDBB               ; 0, then $FF once the roof is drawn
+!RQ   = $7FFDBC               ; (w3s_flame: quadrants left, word)
+!PB   = $7FFDE1               ; (word) sheet $23's tile base - $E0 (pbase)
+!DT   = $7FFDBE               ; a core's death (SB5's enemy death puff): frames shown, core 0 / core 1 (0 = none)
+!PEND = !PENDA                ; world3.PEND
+!DSLOT = 120                  ; its OAM slots (2 a core)
+!PUFFL = !PUFF
+!BU   = $7FFDF0               ; the Bubble Chip's bob (bobtick): picture wanted (u + pad, $80 = no bubble, $40 = gone; $FF none yet)
+!BC   = $7FFDF1               ;   its next column to send (!FW: all sent)
+!BT   = $7FFDF2               ;   frame in its cycle
+!BN   = $7FFDF3               ;   (scratch)
+!BQ   = $7FFDF4               ;   (scratch word)
+!BV   = $7FFDF6               ;   (scratch word)
+!SLOT = 112                   ; OAM slots !SLOT .. !SLOT+7 (the clown's / Sun Mask's range: not on this stage)
+!CRL  = !CRBANK<<16
+
+w3s_start:
+    php
+    sep #$30
+    lda #$00
+    sta.l !STEP
+    sta.l !GONE
+    sta.l !CST
+    sta.l !RT
+    sta.l !DT
+    sta.l !DT+1
+    sta.l !PEND
+    lda #!STAGE+3               ; not cleared yet: its exit's celebration, the Hall's chip part reveal (world3.PEND)
+    jsl $C20372
+    bcs +
+    lda #$80
+    sta.l !PEND
++   lda #$FF
+    sta.l !BU
+    lda #$00
+    sta.l !BT
+    lda #!FW
+    sta.l !BC
+    jsl $C020A1
+    dl w3s_task
+    db $60                      ; (skipped: $C020A1 returns one byte past the dl)
+    plp
+    rtl
+
+; ---- the Bubble Chip's bob (bobtick; Unity's BubbleChipFloatBobber: round(2 sin(2 pi t / 1.6 s)) pixels up): its BG1 tiles
+; (sb1_stages roof_float: FW columns of FH tiles from VRAM word !FVRAM) rewritten from its picture (world3: per column
+; planes 0-1 then 2-3 of every pixel row, !FPAD rows over and under) when the offset or the bubble changes, 2 columns a
+; frame, once the roof is drawn; the bubble gone once the room opens (!STEP >= 2)
+bobtick:                        ; (M/X 8-bit; every frame from w3s_task, then from w3s_seq: SB5 ends the tasks at the clear)
+    lda.l !RT
+    bpl .out
+    lda.l !BT
+    inc a
+    cmp #96
+    bcc +
+    lda #$00
++   sta.l !BT
+    tax
+    lda.l bobt,x
+    sta.l !BN
+    lda.l !STEP                 ; (a seat on the exit: the chip gone, $40)
+    cmp #$04
+    bcc ++
+    lda #$40
+    bra +++
+++  cmp #$02
+    lda #$00
+    bcc +
+    lda #$80
++   ora.l !BN
++++ cmp.l !BU
+    beq +
+    sta.l !BU
+    lda #$00
+    sta.l !BC
++   lda.l !BC
+    cmp #!FW
+    bcs .out
+    jsr bcol
+    lda.l !BC
+    inc a
+    sta.l !BC
+    cmp #!FW
+    bcs .out
+    jsr bcol
+    lda.l !BC
+    inc a
+    sta.l !BC
+.out:
+    rts
+
+bcol:                           ; (M/X 8-bit) A = column: its FH tiles, picture !BU, into SB5's VRAM queue
+    rep #$30
+    and.w #$00FF
+    asl a
+    tax
+    lda.l vcols,x
+    sta.l !BV
+    lda.l scols,x
+    sta.l !BQ
+    lda.l !BU
+    bit.w #$0040
+    beq ++
+    lda.w #!FZERO
+    sta.l !BQ
+    bra +++
+++  bit.w #$0080
+    beq +
+    lda.l !BQ
+    clc
+    adc.w #!FSTATE
+    sta.l !BQ
++   lda.l !BU
+    and.w #$0007
+    asl a
+    clc
+    adc.l !BQ
+    sta.l !BQ
++++ lda.l $7E0357
+    tax
+    lda.w #$0084
+    sta.l $7E8000,x
+    lda.w #32*!FH
+    sta.l $7E8002,x
+    lda.l !BV
+    sta.l $7E8004,x
+    txa
+    clc
+    adc.w #$8006
+    tay
+    txa
+    clc
+    adc.w #6+32*!FH
+    and.w #$3FFF
+    sta.l $7E0357
+    lda.l !BQ
+    tax
+    sep #$20
+    lda #!FH
+    sta.l !BN
+    rep #$20
+    phb
+-   lda.w #15                   ; a tile: its rows' planes 0-1, then 2-3
+    db $54, $7E, !FBANK         ; MVN $7E <- !FBANK
+    txa
+    clc
+    adc.w #!FROWB-16
+    tax
+    lda.w #15
+    db $54, $7E, !FBANK
+    txa
+    sec
+    sbc.w #!FROWB
+    tax
+    sep #$20
+    lda.l !BN
+    dec a
+    sta.l !BN
+    rep #$20
+    bne -
+    plb
+    sep #$30
+    rts
+
+vcols:
+    dw !VCOLS
+scols:
+    dw !SCOLS
+bobt:
+    db !BOBT
+
+w3s_task:
+    php
+    sep #$30
+    lda.l $7E1031
+    cmp #!STAGE
+    beq +
+    jsl $C021CE                 ; the stage is over
+    plp
+    rtl
++   lda.l !STEP
+    bne .watch
+    lda.l $7E1052               ; the map is in
+    beq .out
+    lda $1D50
+    clc
+    adc #!BIAS
+    sta $1D50
+    lda #$01
+    sta.l !STEP
+    bra .out
+.watch:
+    jsr bobtick
+    lda.l !RT                   ; the roof on BG1 (its own pixels over the sprites and the flames) as the screen starts
+    bmi +                       ; to light up (INIDISP shadow $0300 off forced blank: SB5 is done loading the stage then)
+    lda.l $7E0300
+    bmi +
+    lda #$FF
+    sta.l !RT
+    ldx #$00
+    jsr roofs
+    lda #$02                    ; the flames on the field's own layer (BG2) under it: SB5's $0F61 = layer, $1D1A bit 1
+    sta.l $7E0F61               ; off = a cell's flame gone draws the field's metatile ($C5:1F71)
+    lda.l $7E1D1A
+    and #$FD
+    sta.l $7E1D1A
++
+    ldx #$00                    ; core 0
+    jsr core
+    ldx #$01
+    jsr core
+    lda.l !GONE
+    cmp #$03
+    bne .out
+    lda #$00                    ; both gone: SB5's portal sound (PKIND 0: clip 5 is the crash's on this stage)
+    sta.l !PKIND
+    lda #$02
+    xba
+    lda #$33
+    jsl $C00CED
+    sep #$30
+    stz $1D50                   ; the stage is clear
+    jsl $C021CE
+.out:
+    plp
+    rtl
+
+; X = core: gone yet? (M/X 8-bit)
+core:
+    lda.l !GONE
+    and.l bit,x
+    beq +
+    rts
++   phx
+    lda.l cell,x
+    tax
+    lda.l $7E1052,x
+    plx
+    cmp #$30
+    bne +
+    rts
++
+    lda.l !GONE
+    ora.l bit,x
+    sta.l !GONE
+    lda.l !DT                   ; its death: an enemy's (w3s_death: a task of its own, as SB5 holds the main loop's
+    ora.l !DT+1                 ; sprites once the stage is clear)
+    bne +
+    phx
+    jsl $C020A1
+    dl w3s_death
+    db $60
+    sep #$30
+    plx
++   lda #$01
+    sta.l !DT,x
+    lda.l $00018C               ; SB1's enemy death sound (asm/game_sfx.asm gs_enemy's way)
+    bne +
+    lda #!CMDENEMY
+    sta.l $00018C
++
+    phx
+    lda.l water,x
+    pha
+    lda.l cell,x
+    tax
+    pla
+    sta.l $7E2400,x             ; (drawn by SB5 when the burning ends)
+    sta.l $7E2500,x
+    plx
+    phx
+    lda.l watert,x
+    pha
+    lda.l top,x
+    tax
+    stx $AE
+    pla
+    pha
+    sta.l $7E2400,x
+    sta.l $7E2500,x
+    lda $1B7C
+    jsl $C007B8
+    lda #$00
+    xba
+    pla
+    jsl $C0420A
+    sep #$30
+    plx
+.done:
+    rts
+
+; ---- a core's death: SB5's enemy death puff (world3.puff_data: its tiles in the static bomb sheet, OBJ palette 0), 2 OAM
+; slots a core from !DSLOT, drawn every frame by this task until both are over
+w3s_death:
+    php
+    sep #$30
+    lda.l $7E1031
+    cmp #!STAGE
+    bne .end
+    phb
+    pea $7E7E
+    plb
+    plb
+    lda #$00
+    sta.l !RQ                   ; (the slots' high bits)
+    jsr pbase
+    ldx #$00
+    jsr puff
+    ldx #$01
+    jsr puff
+    lda.l !RQ
+    sta.w $0ABF+(!DSLOT/4)
+    plb
+    lda.l !DT
+    ora.l !DT+1
+    bne .out
+.end:
+    jsl $C021CE
+.out:
+    plp
+    rtl
+
+pbase:                          ; (M/X 8-bit) !PB = sheet $23's tile base - $E0 (the puff's tiles move with it: SB5
+    ldx #$1F                    ; loads it where the stage leaves room, $C0 on 3-1; $C0:1F03's table $7E:30AA / $30EA)
+-   lda.l $7E30EA,x
+    cmp #$23
+    beq +
+    dex
+    bpl -
+    lda #$00
+    sta.l !PB
+    sta.l !PB+1
+    rts
++   rep #$20
+    lda.l $7E30AA,x             ; its page p: VRAM $6000 | (p << 5 & $1E00) | (p << 4 & $F0) ($C0:1AD7)
+    and #$00FF
+    pha
+    asl a
+    and #$01E0
+    sta.l !PB
+    pla
+    and #$000F
+    ora.l !PB
+    sec
+    sbc #$00E0
+    sta.l !PB
+    sep #$20
+    rts
+
+puff:                           ; (M/X 8-bit, DB $7E) X = core
+    txa
+    asl a
+    asl a
+    asl a
+    tay                         ; Y = its OAM slots' offset
+    lda.l !DT,x
+    bne +
+    jmp .off
++   inc a
+    cmp #!PUFFN+1
+    bcc +
+    lda #$00
++   sta.l !DT,x
+    bne +
+    jmp .off
++   sta.l !RQ+1
+    lda.l dpos,x
+    sta.l !VRW
+    lda.l dpos+2,x
+    sta.l !VRW+1
+    phx
+    ldx #$00
+-   lda.l !PUFFL,x              ; the frame's record
+    cmp.l !RQ+1
+    bcs +
+    txa
+    clc
+    adc #10
+    tax
+    bra -
++   lda.l !PUFFL+2,x
+    clc
+    adc.l !VRW
+    sta.w $08BF+4*!DSLOT,y
+    lda.l !PUFFL+3,x
+    clc
+    adc.l !VRW+1
+    sta.w $08C0+4*!DSLOT,y
+    rep #$20                    ; tile (9 bits) + attribute, moved to sheet $23's tile base
+    lda.l !PUFFL+4,x
+    clc
+    adc.l !PB
+    sta.w $08C1+4*!DSLOT,y
+    sep #$20
+    lda.l !PUFFL+6,x
+    clc
+    adc.l !VRW
+    sta.w $08BF+4*!DSLOT+4,y
+    lda.l !PUFFL+7,x
+    clc
+    adc.l !VRW+1
+    sta.w $08C0+4*!DSLOT+4,y
+    rep #$20
+    lda.l !PUFFL+8,x
+    clc
+    adc.l !PB
+    sta.w $08C1+4*!DSLOT+4,y
+    sep #$20
+    lda.l !PUFFL+1,x            ; sizes; piece 1 off?
+    bpl +
+    pha
+    lda #$E0
+    sta.w $08C0+4*!DSLOT+4,y
+    pla
+    and #$7F
++   plx
+    cpx #$00
+    beq +
+    asl a
+    asl a
+    asl a
+    asl a
++   ora.l !RQ
+    sta.l !RQ
+    rts
+.off:
+    lda #$E0
+    sta.w $08C0+4*!DSLOT,y
+    sta.w $08C0+4*!DSLOT+4,y
+    rts
+
+dpos:
+    db !D0X, !D1X
+    db !D0Y, !D1Y
+
+bit:
+    db $01, $02
+cell:
+    db !C0, !C1
+top:
+    db !C0T, !C1T
+water:
+    db !W0, !W1
+watert:
+    db !W0T, !W1T
+
+w3s_open:
+    php
+    sep #$30
+    lda #$00
+    sta.l !T
+    jsl $C020A1
+    dl w3s_seq
+    db $60
+    plp
+    rtl
+
+w3s_seq:
+    php
+    sep #$30
+    lda.l $7E1031
+    cmp #!STAGE
+    bne .end
+    jsr bobtick
+    lda.l !STEP
+    cmp #$04                    ; a seat on the exit: on until the chip's columns are blank
+    bcc ++
+    lda.l !BC
+    cmp #!FW
+    bcc .out
+    bra .end
+++  cmp #$03
+    bne +
+    jmp exitw
++   lda.l !T
+    inc a
+    sta.l !T
+    cmp #!WAIT
+    beq +
+    brl .out
++   lda #$81                    ; the room opened (asm/stage_anim.asm sends it)
+    sta.l !PIC+!OPENK
+    lda #$02
+    sta.l !STEP                 ; (the roof's cells now: roofmap2, dense bit 1)
+    ldx.b #after-roof
+    jsr roofs
+++  ldy #$00
+-   tyx
+    lda.l ladder,x
+    cmp #$FF
+    beq +++
+    tax
+    lda #$00
+    sta.l $7E1052,x
+    iny
+    bra -
++++ jsr crash_start
+    lda #$03                    ; (then the exit is watched: exitw)
+    sta.l !STEP
+    bra .out
+.end:
+    jsl $C021CE
+.out:
+    plp
+    rtl
+
+; a seat on the exit (SB5's $1CC8 = seat | $80, world1's op 2): the first clear's celebration round the chip (Unity's
+; World3EndStagePortalEnemyCleanup: World3EndStageCelebrationEffect); the crash, if still on, is over then (its slots
+; and page are the stars')
+exitw:
+    lda.l $7E1CC8
+    bpl .out
+    lda.l !PEND
+    bpl .end
+    lda.l !CST
+    beq +
+    lda #$00
+    sta.l !CST
+    phb
+    pea $7E7E
+    plb
+    plb
+    jsr hide
+    plb
+    lda.l !CPG
+    tax
+    lda #$FF
+    sta.l $7E1D00,x
++   lda #$00                    ; forward, round the chip
+    ldx #!CHIPY
+    jsl !CELEB
+.end:
+    lda #$04                    ; (w3s_seq blanks the chip, then ends)
+    sta.l !STEP
+.out:
+    plp
+    rtl
+
+; the roof's [cell, metatile] list from roof+X to its $FF drawn on BG1 (metatile 0: see-through), as SB5 draws a cell
+roofs:
+    lda #$01                    ; BG1 (the flames' layer over the BG2 field)
+    jsl $C007B8
+    sep #$30
+-   lda.l roof,x
+    cmp #$FF
+    beq +
+    sta $AE
+    phx
+    lda #$00
+    xba
+    lda.l roof+1,x
+    jsl $C0420A
+    sep #$30
+    plx
+    inx
+    inx
+    bra -
++   lda $1B7C                   ; (the field's layer back, as SB5 leaves it)
+    jsl $C007B8
+    sep #$30
+    rts
+
+; JSL from $C5:1F68 (a flame gone from cell $AE where the flames have their own layer; SB5 draws metatile 0, see-through,
+; there; M/X 8-bit): A = the roof's metatile of that cell on this stage (0 elsewhere), B = 0. Keeps X.
+w3s_none:
+    lda #$00
+    xba
+    lda.l $7E1031
+    cmp #!STAGE
+    bne .zero
+    phx
+    ldx $AE
+    lda.l !STEP
+    cmp #$02                    ; (2-4: opened)
+    bcs +
+    lda.l roofmap,x
+    plx
+    rtl
++   lda.l roofmap2,x
+    plx
+    rtl
+.zero:
+    lda #$00
+    rtl
+
+; JSL from explosions.SKIP_CODE ($C5:1F28's check, X = cell, M/X 8-bit): carry set = no flame drawn in the cell: on this
+; stage a cell all under the roof (its four quadrants keep the roof: quads); keeps X
+w3s_dense:
+    lda.l $7E1031
+    cmp #!STAGE
+    bne .no
+    jsr quads
+    cmp #$0F
+    beq +
+.no:
+    clc
+    rtl
++   sec
+    rtl
+
+; A = the quadrants of cell X (8-bit) that keep the roof over a flame (bits 0-3: TL TR BL BR), before / after the room opens
+quads:
+    lda.l !STEP
+    cmp #$02                    ; (2-4: opened)
+    bcs +
+    lda.l quadt,x
+    and #$0F
+    rts
++   lda.l quadt,x
+    lsr a
+    lsr a
+    lsr a
+    lsr a
+    rts
+
+; $C5:1F77 (M/X 8-bit, $AE = cell, A = metatile or flame word): SB5's JSL $C0420A (the cell's 4 words queued); on this stage
+; the quadrants of a cell under the roof then keep its roof's words ([$99]: the theme's metatiles) over the flame
+w3s_flame:
+    jsl $C0420A
+    lda.l $7E1031
+    cmp #!STAGE
+    bne .out
+    phx
+    ldx $AE
+    jsr quads
+    beq .none
+    sta.l !RQ
+    lda.l !STEP
+    cmp #$02                    ; (2-4: opened)
+    bcs +
+    lda.l roofmap,x
+    bra ++
++   lda.l roofmap2,x
+++  rep #$30
+    and #$00FF
+    asl a
+    asl a
+    asl a
+    tay                         ; Y = the roof metatile's words
+    lda $AE
+    and #$00FF
+    asl a
+    tax
+    lda.l $7F0E00,x             ; X = the cell's queue entry (SB5's $C0:420A put it there)
+    tax
+    lda.l !RQ
+    lsr a
+    sta.l !RQ
+    bcc +
+    lda [$99],y
+    sta.l $7F0600,x
++   iny
+    iny
+    lda.l !RQ
+    lsr a
+    sta.l !RQ
+    bcc +
+    lda [$99],y
+    sta.l $7F0800,x
++   iny
+    iny
+    lda.l !RQ
+    lsr a
+    sta.l !RQ
+    bcc +
+    lda [$99],y
+    sta.l $7F0A00,x
++   iny
+    iny
+    lda.l !RQ
+    lsr a
+    bcc +
+    lda [$99],y
+    sta.l $7F0C00,x
++   sep #$30
+.none:
+    plx
+.out:
+    rtl
+
+; ---- the Bubble Chip's crash ----
+crash_start:                    ; (M/X 8-bit) a free OBJ page for the piece, its tiles queued
+    ldx #$0F
+-   lda.l $7E1D00,x
+    cmp #$FF
+    beq +
+    dex
+    cpx #$05
+    bcs -
+    rts                         ; (none: no pieces)
++   lda #$7E
+    sta.l $7E1D00,x
+    txa
+    sta.l !CPG
+    lda #$01
+    sta.l !CST
+    rep #$30
+    lda.w #$0000
+    sta.l !CF
+    txa
+    and.w #$00FF
+    xba
+    asl a                       ; page x $200
+    clc
+    adc.w #$6000
+    sta.l !VRW
+    ldy.w #$0000
+    jsr qent                    ; its first tile row (TL TR)
+    lda.l !VRW
+    clc
+    adc.w #$0100
+    sta.l !VRW
+    ldy.w #$0040
+    jsr qent                    ; the second (BL BR)
+    sep #$30
+    rts
+
+qent:                           ; (M/X 16-bit) SB5's VRAM queue: 64 bytes of tiles from offset Y to !VRW
+    phb
+    pea $7E7E
+    plb
+    plb
+    tyx                         ; X = source, Y = the entry
+    lda.w $0357
+    tay
+    lda.w #$0084
+    sta.w $8000,y
+    lda.w #$0040
+    sta.w $8002,y
+    lda.l !VRW
+    sta.w $8004,y
+    lda.w #$0020
+    sta.l !CNT
+-   lda.l !CRL|!CRTILES,x
+    sta.w $8006,y
+    inx
+    inx
+    iny
+    iny
+    lda.l !CNT
+    dec a
+    sta.l !CNT
+    bne -
+    lda.w $0357
+    clc
+    adc.w #6+$40
+    and.w #$3FFF
+    sta.w $0357
+    plb
+    rts
+
+; JSL every main loop pass (asm/world_map.asm wmap_oam, after SB5's OAM builder)
+w3s_oam:
+    php
+    sep #$30
+    lda.l !CST
+    beq +
+    lda.l $7E1031
+    cmp #!STAGE
+    bne +
+    phb
+    pea $7E7E
+    plb
+    plb
+    jsr crash_tick
+    plb
++   plp
+    rtl
+
+crash_tick:                     ; (M/X 8-bit, DB $7E)
+    lda.w $1031
+    cmp #!STAGE
+    beq +
+    lda #$00                    ; the stage is over: SB5 sets its pages up again
+    sta.l !CST
+    jmp hide
++   rep #$30
+    lda.l !CF
+    inc a
+    sta.l !CF
+    cmp.w #2
+    bne +
+    sep #$30
+    lda #$03                    ; the crash sound into the voice ring (asm/game_sfx.asm vs_gate)
+    jsr sound
+    rep #$30
+    lda.l !CF
++   cmp.w #!CRHOLD
+    bcs +
+    lda.w #$0001
+    jmp ring
++   cmp.w #!CRHOLD+!CRBLINK
+    bcs +
+    sec
+    sbc.w #!CRHOLD
+    tax
+    lda.l !CRL|!CRBLINKT,x
+    and.w #$00FF
+    jmp ring
++   bne +
+    sep #$30
+    lda #$02                    ; the crash sound (clip 5)
+    jsr sound
+    rep #$30
+    lda.l !CF
++   sec
+    sbc.w #!CRHOLD+!CRBLINK
+    cmp.w #!CRFRAMES
+    bcc +
+    sep #$30
+    lda #$00
+    sta.l !CST
+    jsr hide
+    lda.l !CPG
+    tax
+    lda #$FF                    ; its page free again
+    sta.l $7E1D00,x
+    rts
++   jmp thrown
+
+sound:                          ; (M/X 8-bit) A = world1's PKIND for group 2 $33 (SB5's sound call wants DB $80)
+    sta.l !PKIND
+    phb
+    lda #$80
+    pha
+    plb
+    lda #$02
+    xba
+    lda #$33
+    jsl $C00CED
+    sep #$30
+    plb
+    lda #$00
+    sta.l !PKIND
+    rts
+
+hide:                           ; (M/X 8-bit)
+    ldx #4*7
+    lda #$E0
+-   sta.l $7E08C0+4*!SLOT,x
+    dex
+    dex
+    dex
+    dex
+    bpl -
+    rts
+
+tileno:                         ; (M/X 8-bit) A = the piece's tile low byte, !VRW+1 = its name select bit
+    lda.l !CPG
+    asl a
+    asl a
+    asl a
+    asl a
+    asl a                       ; page x 32 (carry: tiles $100 on)
+    pha
+    lda #$00
+    rol a
+    sta.l !VRW+1
+    pla
+    rts
+
+ring:                           ; (M/X 16-bit) A = 1: the ring shown, 0 hidden
+    sep #$30
+    cmp #$00
+    bne +
+    jsr hide
+    rts
++   jsr tileno
+    sta.l !VRW
+    ldx #$00                    ; table
+    ldy #$00                    ; OAM
+-   lda.l !CRL|!CRRINGT,x
+    clc
+    adc #!CRX-8
+    sta.w $08BF+4*!SLOT,y
+    lda.l !CRL|!CRRINGT+1,x
+    clc
+    adc #!CRY-8
+    sta.w $08C0+4*!SLOT,y
+    lda.l !VRW
+    sta.w $08C1+4*!SLOT,y
+    lda.l !CRL|!CRRINGT+2,x
+    ora.l !VRW+1
+    sta.w $08C2+4*!SLOT,y
+    inx
+    inx
+    inx
+    iny
+    iny
+    iny
+    iny
+    cpy #4*!CRRING
+    bne -
+    lda #$E0                    ; (the slots left)
+-   sta.w $08C0+4*!SLOT,y
+    iny
+    iny
+    iny
+    iny
+    cpy #4*8
+    bne -
+    jsr high
+    rts
+
+high:                           ; their high bits: 16 x 16, x < 256
+    lda #$AA
+    sta.l $7E0ABF+(!SLOT/4)
+    sta.l $7E0ABF+(!SLOT/4)+1
+    rts
+
+thrown:                         ; (M/X 16-bit) A = frame
+    cmp.w #!CRFRAMES-!CRBLINK
+    bcc +
+    pha
+    sec
+    sbc.w #!CRFRAMES-!CRBLINK
+    tax
+    lda.l !CRL|!CRBLINKT,x
+    and.w #$00FF
+    bne ++
+    pla
+    sep #$30
+    jsr hide
+    rts
+++  pla
++   asl a
+    asl a
+    asl a
+    asl a                       ; x 16 (8 pieces x dx dy)
+    tax
+    sep #$20
+    jsr tileno
+    sta.l !VRW
+    ldy.w #$0000
+-   lda.l !CRL|!CRPATH,x
+    clc
+    adc #!CRX-8
+    sta.w $08BF+4*!SLOT,y
+    lda.l !CRL|!CRPATH+1,x
+    cmp #$80                    ; (over the HUD: hidden)
+    bne +
+    lda #$E0
+    bra ++
++   clc
+    adc #!CRY-8
+++  sta.w $08C0+4*!SLOT,y
+    lda.l !VRW
+    sta.w $08C1+4*!SLOT,y
+    phx
+    tya
+    lsr a
+    lsr a
+    rep #$20
+    and.w #$00FF
+    tax
+    sep #$20
+    lda.l !CRL|!CRATTR,x
+    ora.l !VRW+1
+    sta.w $08C2+4*!SLOT,y
+    plx
+    inx
+    inx
+    iny
+    iny
+    iny
+    iny
+    cpy.w #4*!CRN
+    bne -
+    sep #$30
+    jsr high
+    rts
+
+roof:                           ; [cell, roof metatile] ... $FF: drawn on BG1 when the map is in
+    db !ROOF
+    db $FF
+after:                          ; then the cells whose roof changes when the room opens (0: none any more)
+    db !AFTER
+    db $FF
+roofmap:                        ; by cell: its roof metatile (0 none), before / after the room opens
+    db !ROOFMAP
+roofmap2:
+    db !ROOFMAP2
+quadt:                          ; by cell: its quadrants keeping the roof over a flame, before (bits 0-3) / after the room opens
+    db !QUADS
+ladder:
+    db !LADDER
+    db $FF
+
+print "SYM w3s_start ", hex(w3s_start)
+print "SYM w3s_open ", hex(w3s_open)
+print "SYM w3s_oam ", hex(w3s_oam)
+print "SYM w3s_none ", hex(w3s_none)
+print "SYM w3s_dense ", hex(w3s_dense)
+print "SYM w3s_flame ", hex(w3s_flame)
+print "SYM end ", hex(end)
+end:

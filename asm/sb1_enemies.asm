@@ -252,7 +252,7 @@ clown_task:
     beq +
     lda #!CNEXT
     bra ++
-+   lda #!SNEXT
++   jsl !W3ENTER                ; 2-7: World 3 open, the world map on the World 3 Hall (asm/world3.asm w3_enter: A = 3)
 ++  sta.l $7E1031
     lda #$04
     sta.l $7E1D1E
@@ -2152,6 +2152,14 @@ clown_oam:
     beq +
     cmp #!SSTAGE
     beq +
+    cmp #$03                    ; the world map (ZONE3's planets) and 3-1 (its Bubble Chip's crash): asm/world_map.asm
+    beq .ext                    ; wmap_oam (this JSL's address is patched by tools/sb6/features/world_map.py)
+    cmp #!W3STAGE
+    beq .ext
+    brl .out
+.ext:
+    print "SYM clown_ext ", hex(pc())
+    jsl $C01459                 ; (placeholder: SB5's builder again until patched)
     brl .out
 +   lda.l !CON
     cmp #$A5

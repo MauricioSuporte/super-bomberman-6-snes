@@ -444,6 +444,34 @@ TABLE["w27m"] = dict(
                          (7, 16, _ORGAN27, .013, .013), (5, 12, _MAR, .030, .050), (6, 12, _MAR, .050, .030),
                          (7, 12, _MAR, .040, .040)]))
 
+# World 3 (features/world3.py): the owner's MIDIs (assets/SB6 midi, SB6 Unity's songs), mapped by instrument as w26m /
+# w27m on the SB2 samples the stages already upload. 3-1 (w31m, stage-1-swamp-attack.mid, 108 bpm): its Start / End
+# markers (32 beats of intro, 128 looped); program 80 (the low square bass, notes 21-43) -> SB2's bass $09 an octave up,
+# 105 banjo -> marimba $0A, 79 ocarina -> the sine lead $16; drums (channel 10): 35 kick / 41 tom -> $0B, 51 ride, the
+# congas 62 / 63, timbale 65, claves 75 -> $02 (high), tambourine 54, guiros 73 / 74 -> noise $07.
+# The World 3 Hall (w3hm, level-warp-screen.mid, 121 bpm, 288 beats looped whole): 73 flute -> $16, 38 synth bass ->
+# $09, 80 square arpeggios -> brass / saw $05 (quiet), 54 synth voice (the lead's echo) -> the slow sine pad (entry $22).
+_W3_INST = {**_BOSS_INST, 0x07: (0xFF, 0xE0), 0x22: (0xF5, 0xE0, 0x16), 0x26: (0xFD, 0xE0, 0x14)}
+# (World 3: never SB2's bass $09, the owner's forbidden "quau": bass = $14 through entry $26, as the achievements')
+_PAD3 = (0x22, 48, 0)
+TABLE["w31m"] = dict(
+    midi="SB6 midi/stage-1-swamp-attack.mid", row=60000 / 108 / 4 * 0.987, level=0x148, beats=(0, 32, 160),
+    inst=_W3_INST, release=0xBA,
+    tracks=[((6, None, 79), *_LEAD, .060, .060), ((1, None, 80), 0x26, 48, 12, .030, .030),
+            ((7, 35), 0x0B, None, .36, .100, .100), ((7, 41), 0x0B, None, .5, .070, .060),
+            ((5, None, 79), *_LEAD, .040, .050), ((2, None, 105), *_MAR, .090, .110),
+            ((4, None, 79), *_LEAD, .050, .040), ((4, None, 105), *_MAR, .070, .090),
+            ((7, 62), 0x02, None, 1.6, .045, .030), ((7, 63), 0x02, None, 1.4, .030, .045),
+            ((7, 65), 0x02, None, 1.9, .035, .035), ((7, 75), 0x02, None, 2.6, .025, .025),
+            ((7, 54), 0x07, None, 1.0, .025, .025)])
+# (its banjo chords of tracks 3 / 5, the ride 51 and the guiros 73 / 74 left out: 8 channels at most)
+TABLE["w3hm"] = dict(
+    midi="SB6 midi/level-warp-screen.mid", row=60000 / 121 / 4 * 0.987, level=0x148, beats=(0, 0, 288),
+    inst=_W3_INST, release=0xBA,
+    tracks=[(2, *_LEAD, .060, .060), (3, 0x26, 48, 0, .030, .030), (5, *_BRASS, .030, .030),
+            (7, *_PAD3, .020, .026)])
+# (its tracks 4, 6 and 8 are echoes of 3, 5 and 7 an eighth / 3/4 beat later: left out, one channel each saved)
+
 # The achievements scene (mode $0B, achm): original pieces (tools/compose_ach.py -> assets/sound/compose/
 # achievements_<v>.mid), calm loops of 32 bars in the mood of SB6 Unity's "Achievements Menu Music.wav", on the SB2
 # samples the stages already upload (each row written 1.3 % shorter, as 2-6's). The first piece's electric piano
@@ -470,6 +498,35 @@ TABLE["ach_c"] = dict(          # night: 76 bpm, F minor; track 1 clarinet, 2 st
     release=0xB6,
     tracks=[(1, 0x24, 48, 0, .025, .022), (3, 0x26, 48, 0, .027, .027), ((4, 36), 0x0B, None, .36, .09, .09),
             (2, 0x25, 48, 0, .013, .013), ((4, 37), 0x02, None, 1.36, .065, .054), ((4, 70), 0x07, None, 1.0, .028, .039)])
+# The world map's ZONE3 (World 3, SB6 Unity's WorldMap World3): the owner's planet-select.mid, played as Unity's
+# "Select 1" (the owner's reference MP3: 92.6 bpm by onsets, not the MIDI's 95; a 128-beat loop of 82.9 s; same key).
+# Its tracks 2-5 change program every 32 beats: chords on the new-age pad (88) for 32 beats, then the tune for 32 (2 / 3
+# calliope lead 83 in thirds, 4 charang 84 an octave over them, 5 clavinet 7 under them); the first version played the
+# tune on the slow sine pad too, quiet and smeared (the owner: "bem errada"). Now: pads (88) -> sine pad ($22), tune
+# (83) -> odd harmonics ($24, the calliope's square), 84 -> flute ($23), clavinet -> marimba ($0A), track 6 calliope
+# (82) -> $24, bass 38 -> $14 bass ($26); drums 35 kick, 41 tom -> rim, 73 guiro -> shaker. No SB2 bass $09, no $0E / $21.
+# A: those timbres with the gains fitted to the MP3 (music_fit fit, NNLS: 48.7 k -> 43.4 k); B: the sample search's picks
+# (music_fit search: tune and pads on SB2's lead $04, the charang on $1B an octave down; 39.4 k), the bass kept on $26.
+_MAP3 = dict(midi="SB6 midi/planet-select.mid", row=60000 / 92.6 / 4 * 0.987, level=0x148, beats=(0, 0, 128),
+             release=0xB6)
+TABLE["w3map_a"] = dict(_MAP3, inst={**_ACH_INST, 0x24: (0xFD, 0xE0, 0x13)},
+    tracks=[((2, None, 83), 0x24, 48, 0, .0118, .0118), (1, 0x26, 48, 12, .0125, .0124),
+            ((8, 35), 0x0B, None, .36, .1475, .1403), ((3, None, 83), 0x24, 48, 0, .0142, .0143),
+            ((4, None, 84), 0x23, 48, 0, .019, .0185), ((5, None, 7), 0x0A, 48.4, 0, .1064, .1133),
+            ((6, None, 82), 0x24, 48, 0, .0187, .0141),
+            ((2, None, 88), 0x22, 48, 0, .0166, .0121), ((3, None, 88), 0x22, 48, 0, .0104, .0078),
+            ((4, None, 88), 0x22, 48, 0, .0111, .0095), ((8, 41), 0x02, None, 1.36, .0675, .0528),
+            ((8, 73), 0x07, None, 1.0, .0518, .0526), ((5, None, 88), 0x22, 48, 0, .0196, .0169)])
+TABLE["w3map_b"] = dict(_MAP3, inst={**_ACH_INST, 0x04: (0xFF, 0xF2), 0x1B: (0xFF, 0xE0)},
+    tracks=[((2, None, 83), 0x04, 48, 0, .0281, .0265), (1, 0x26, 48, 12, .026, .026),
+            ((8, 35), 0x0B, None, .36, .0693, .0683), ((3, None, 83), 0x04, 48, 0, .0385, .0331),
+            ((4, None, 84), 0x1B, 48, -12, .0189, .010), ((5, None, 7), 0x0A, 48.4, 0, .0626, .0689),
+            ((6, None, 82), 0x04, 48, 0, .0133, .0097),
+            ((2, None, 88), 0x04, 48, -12, .0233, .0168), ((3, None, 88), 0x04, 48, -12, .0211, .0193),
+            ((4, None, 88), 0x04, 48, -12, .0253, .0263), ((8, 41), 0x02, None, 1.36, .0377, .0257),
+            ((8, 73), 0x07, None, 1.0, .0273, .0266), ((5, None, 88), 0x04, 48, -12, .0304, .0300)])
+MAP3_VERSION = "a"              # the one in the ROM (the owner picks by ear)
+TABLE["w3mapm"] = TABLE["w3map_" + MAP3_VERSION]
 ACH_VERSION = "b"               # the one in the ROM (the owner picks by ear)
 TABLE["achm"] = TABLE["ach_" + ACH_VERSION]
 

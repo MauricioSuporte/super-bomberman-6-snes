@@ -229,7 +229,7 @@ INTRO_BOSS = 0x6A          # 2-7 (world2.STAGE7): a boss stage with SB5's stage 
 
 def boss_numbers():
     """Stages $67-$70 (SB5's bosses, whose number SB5 does not write): world << 4 | stage (World 1's, 2-7)."""
-    from . import world1, world2
+    from . import world3, world1, world2
     out = [0] * 10
     for world, stage, num in [(1, s, 6) for s, _ in world1.RIVALS] + [(1, 0x68, 7), (2, world2.STAGE7, 7)]:
         out[stage - 0x67] = world << 4 | num
@@ -267,7 +267,7 @@ def apply(rb):
             "LEFT": f"${fw['l']:04X}",
             "RIGHT": f"${fw['r']:04X}", "BLANK": f"${BLANK:04X}",
             "LS0": f"${0x2000 | PAL_LABEL << 10 | LABEL_TILE:04X}",
-            "BOSSNUM": ",".join(f"${b:02X}" for b in boss_numbers()), "INTROBOSS": f"${INTRO_BOSS:02X}",
+            "BOSSNUM": ",".join(f"${b:02X}" for b in boss_numbers()), "INTROBOSS": f"${INTRO_BOSS:02X}", "HALL": "$33",
             "LVRAM": f"${BG3_MAP + 32 * LABEL_ROW:04X}", "LC0": str(LEFT + 1), "LC1": str(RIGHT - 1)}
     runs, syms = asar.assemble_into(rb.d, ASM, defs)
     start, end = region.cursor, syms["end"]

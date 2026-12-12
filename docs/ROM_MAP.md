@@ -1801,6 +1801,154 @@ script accumulator (`61` = add).
   floor through its eye holes, never eyes without the face or the face without eyes, no face gone outside its blinks,
   its heart over its face; `stick` keeps a seat at a distance for its radius, a bomb under it).
 
+## World 3 (`tools/sb6/features/world3.py`, `asm/world3.asm`)
+
+* ZONE3 of the world map (`$1036` = 2) = SB6 Unity's World 3 map (Scenes/WorldMap.unity, GameplayRoot/Stage/World3;
+  `tools/unity_w3map.py` -> `assets/world_map/zone3_*.png`, `zone3_map.json`; `world_map.build_zone3`). SB5's ZONE3 lines
+  `$C7:14FD-$C7:1539` (planets, arrows, label, objects, lava cycles) -> a call of ours: set 1 archives + an OBJ archive
+  (word `$7000` on = OBJ tiles `$100-$17F`: frame 0 of each planet, the passing star's 4 tiles), palette 3, Unity's
+  BackgroundWorldMap stars on BG2 (two arrangements: both 32 x 32 screens of the 64-wide map), BG1 cleared, L arrow
+  and label `$49` / `$48`, `FF 91 1C 0B 04 05 03` (no R arrow: the last zone). R: `$C7:1395` `5D 36 10 8A 05 49 07`
+  -> `8A 02` at `$C7:1398`. `ZONE_TABLE[2]` = `!WZ` 5 (Hudson's driver). `asm/world_map.asm`: `wmap_op` resets the
+  state (`z3_reset`: float counters = Unity's phases); the main loop's `wmap_oam` (JSL from `clown_oam`'s mode test,
+  `asm/sb1_enemies.asm`: only on the map and 3-1) puts the planets' 6 OBJ palettes (2-7) in SB5's CGRAM copy once
+  (`$7E:2910`, `$0351` = 1), scrolls BG2 left to right (`$031B`: 1, 1, 2 px every 3 frames = Unity's 5 units a
+  second), steps each planet's AnimatedSpriteRenderer sequence (`zone3_map.json`: frames 0.1 / 0.2 s) and its
+  WorldMapFloatingSprite float (2 px, own cycle and phase), draws them as 16 x 16 sprites in OAM slots 40-67
+  (priority 2, `Z3_PRIO`) and Unity's WorldMapPassingStars star (slot 68, 2 px a frame, every 3-7 s, `$C0:1DC4` random);
+  a planet whose frame changed is sent by the NMI (`z3_nmi`, one planet a frame: 4 tile rows of DMA); leaving ZONE3
+  hides the slots once (SB5's builder leaves unused slots as they are). Markers = `world3.markers()`: each stage's
+  flag on its planet (3-7 / 3-8 on 3-6's ship). Music: request group 0 id 4 (set `$2A` song 3) in mode 3 -> SB3's own
+  planet map song (`sb1_music.STAGES` mode 3 "w3map3": its music id 3, converted by `tools/sb1_song.py` from SB3's
+  driver, with its samples `assets/sound/sb3_world_map.bin` and its echo (`SONG_ECHO`: EVOL `$15`, EDL 3, EFB `$60`; the
+  channels from its echo voices get op `E6`); `sb1m_song` takes song 3 when `$1031` = 3; the owner rejected the
+  planet-select.mid versions `w3mapm`, kept in `midi_song`). Its samples reach `$B900-$DCFF`: ZONE3's move / accept are
+  SB5's beeps (title_music `song_hook`). Its list (26 KB) is a `LATE` one in `free_c7_sheets` after 1-7's. ZONE1 /
+  ZONE2 keep their drivers.
+* Unlock (Unity's World3HallPortalSelectionController): `w3_locked` (A = stage) for 3-1..3-8 = `$2B-$32`: World 3
+  open = 2-7's clear flag (`$7E:2900` bit `$6A + 3`, set by `w3_enter`, `JSL $C2033A`); 3-1..3-5 then, 3-6 once
+  3-1..3-5 are cleared, 3-7 after 3-6, 3-8 after 3-7; a stage not made (`world3.MADE`) never. Clear flag test
+  `$C2:0372` (A = bit, C = set; bit n = byte `$2900 + n / 8`, `1 << (n & 7)`).
+* Markers: ZONE3's `$C2:1070` table = `world3.markers()` (the planets). Op `$18` (`$C2:0EBD`): at
+  `$C2:0EF6` `TXA / CLC / ADC #3` (X = the entry's stage) -> `JSL w3_mark` (closed: the entry is skipped, `JML
+  $C20EDE`). Op `$19` (`$C2:0F76`, the stage under the cursor): `$C2:0FD3-$C2:0FE2` -> `JSL w3_pick` / `BCS` none
+  (`$C2:0FEB`) / `BRA $C2:0FE3`. START (`$C7:12A0` rule script): `$C7:12A8` `5D 38 10 86 0D 47 17 5D 38 10 88 B2 4D
+  47 0F` -> `24 <s>` (s = `FF 1A F6 0C` = `w3_play`: 1-1 or an open World 3 stage, else SB5's "up to `$4DB2`" test)
+  `47 18` (accept `$C7:12C6`) `45 07` (SB5's cleared test `$C7:12B7`).
+* The Hall is also a stage of its own (`world3.HALL` = `$33`, SB5's 3-9; `world3.hall_record`, `asm/w3hall.asm`), as SB6
+  Unity's Stage_World3Hall with World3HallPortalSelectionController: the map's START on an open World 3 stage (`w3_play`)
+  plays it (`$1038` = `$33`, `!FOCUS` = the stage); its field = Unity's room (`sb1_stages` "sb6_hall3", `open`: no hard
+  blocks, theme `$2F`, set 4 archive / palette `$F8`), 3-1's set-up / music roots, the seats at Unity's spots (P1 / P2
+  op `21` (5, 10) (9, 10); P3 / P4 two cells beside: `coop_e4.asm` `anchors`), no soft block (type 01 `10 00`), no enemy
+  (`$1D50` + `$40`: SB5's clear task never runs), no STAGE w-s intro (`pause.asm` `intro_which`). Op `FF 1A F6 0F`
+  (`hall_start`) starts `anim_start` (the beams' tiles, `world3.hall_beams`: BG1 tiles `$010-$07F` as a stage's flames,
+  palettes 3 / 5 / 6, two beams a palette; the beams snapped to Unity's 8-pixel phase `unity_hall3.BEAM_X8 / Y8`: 40 tiles; on the Hall `anim_start` waits 6 task frames instead of 60, `!FASTST`: SB5 writes `$010-$01F` there before
+  the map is in) and `hall_task`: 22 frames after the map, once those tiles are all sent (`$7F:FBE7` = 0, `$7F:FBE3` >=
+  `!FLSIZE`), every open portal's beam is drawn on BG1 (before: 100 frames, ~1.1 s after the screen lit)
+  through `$C0:420A` with the metatile pointer `[$99]` set to the beams' own words (then the field's layer and pointer
+  back); the chosen one blinks (24 / 8 frames). `hall_pads` (JSL first in world1's `intro_pads`, after the pad reader):
+  P1 left / right = the next open portal (menu move sound), A / Start = every seat walks (their pads: column first,
+  then row, as Unity's PlayPortalEntry) to the portal's base cell (`world3.HALL_CELLS`), hidden there (its object's and,
+  mounted, its Louie's `$085F` = `$FE`: the object update counts it down to an odd value before the OAM builder);
+  all in (or 250 frames): `$1031` = the stage, `$1D1E` = 4 (op `0F`'s way: items and Louies kept). B: the map
+  (`$631A` = 1, `$1031` = 3). `stage_last` (`hall_fix`) never makes the Hall the map's stage: `!FOCUS` instead.
+  The seats face up while P1 chooses (`hall_pads` returns carry set while they are held: world1's `intro_pads` calls
+  `hold_up`), no start shield (`w26_shield`: `world3.HALL`), the music asked for by `hall_task` as soon as the map is
+  in (group 0 id 6; `hall_record` drops 3-1's type 0E root, ~178 frames after the jingle).
+* The Hall's chip (Unity's World3HallChipAssembly, its 7 ChipPart_n at (-0.5, -0.5), order -1): `sb1_stages` builds
+  the Hall with a one-shot animation `sb6_hall3_chip` (every part drawn; `anim_unique`: its tiles never shared, its
+  halves mirror) = 36 BG tiles of their own; `world3.hall_chip` stores per tile its picture for each set of the parts
+  touching it (128 pictures, 4 KB). `chip` (in `hall_task`, 20 frames after the map) works out the parts shown (a
+  cleared stage's: `$C20372` bit stage + 3; the cursor's, not cleared, blinking with `$69` bit 4) and `chipdraw`
+  queues the tiles whose picture changes (32-byte VRAM queue entries). A first clear (`world3.PEND` = `$80` + part,
+  set by the stage's start when its clear flag is not set, read and cleared by `chip_start`): the part hidden, the
+  reverse celebration round the chip (y 111), 6 blinks of 8 frames, Unity's World3HallChipReveal (two chimes: `portal_sfx.CHIME`, SFX `$62` in the Hall's song list
+  on the 2-x hatch's sine; group 2 `$3F` there was an explosion of the Hall's set), then shown; P1's
+  choice waits meanwhile (Unity's PresentationBlocked).
+* Stage end: a World 3 stage's door script `FF 1A F6 0D` (`w3_exit`: `!FOCUS` = this stage) `0F 33 00`: the Hall again.
+  2-7's end (`asm/sb1_enemies.asm`) calls `w3_enter` (A = 3, World 3 open, `!W3FLAG`): `stage_last` then sets `$1046` = 3-1.
+* Items kept on the map: every way into the world map runs script `$C7:0B6D` `FF 6F 00` = SB5's player reset
+  `$C4:286F` (op table entry `$C2:079A`, patched to `w3_reset`): from a stage (`$631A` = 1: the Hall's B, the pause's
+  RETURN TO WORLD MAP) the seats' fire, bombs, speed, abilities, hearts and the lives are kept around it (`!KEEP`), as
+  Unity's PlayerPersistentStats.
+* 3-1 (`$2B`, SB5's own 3-1) = SB6 Unity's Stage_3-1 room 3 only (`tools/unity_stage31.py`, `sb1_stages` "sb6_3-1": theme
+  `$2E` (w2_theme now a table of the themes past SB5's, `$2C-$2E`), set 4 archive / palette `$F7`, map `$23`); the
+  water's 6 pictures (8 frames each, world1 op `FF 1A F6 6`); its colors fitted to 3 BG palettes by k-means over tiles
+  (SB5's packing kept the water's blues only), still tiles 6 pixels apart merged (BG slots: 152 of 155). SB5's 3-1
+  plays its stream on a second field: type 01 `09 01` (`$1B7C` = 1: the field whose cells are played is that one) and
+  type 02 `0C 24` (op `$C2:0C0F`: map `$24` on that field); without them map `$23` (ours) was never copied to
+  `$7E:2400` and the soft block scatter (`$C5:0160`) looped forever. Also dropped: its color cycles (type 03 `2C 1` /
+  `2C 2`), tile animation `FF DB`, waterfall objects `FF D3`, color math `FF 26`, wooden cage `FF 7D 6 6`. The Bubble
+  Chip is drawn still on the pedestal (BG2): no OBJ palette is left for it.
+* 3-1's end = SB6 Unity's (and SB3's) rule: its two CoreMechanisms (Unity (39, -4) / (47, 2) = cells (3, 9) / (11, 3),
+  soft-block cells `$30` drawn as Unity's animated core, 5 pictures) burnt, not its enemies: `w3s_start` (op `FF 1A F6
+  0E`) adds `$40` to `$1D50` once the map is in; `w3s_task` watches the two cells (`$1052` != `$30` = burnt: the core's
+  cell and the one above get the "nocore" picture's water, in the water's animation: `sb1_stages` `variant_anim`,
+  pictures `sb6_3-1_nocore_w1..w5`), both gone -> the portal sound, `$1D50` = 0 (SB5's clear
+  task then runs the type 0D clear script). `w3s_open` (from world1's `.queue`): 60 frames later the room opens
+  (World3GateOpenedSequenceController): `stage_anim`'s manual row (frames held 0: `!PIC` = picture | `$80` sends it) puts
+  the pedestal without the bubble and with its ladder, the roof cells whose priority changes get their "after" ids,
+  the ladder cells (7, 5) / (7, 6) become floor, and the Bubble Chip's crash starts (`crash_start`, Unity's values,
+  `world3.crash_data`): its piece (BubbleCrash.png, OBJ palette 0 = the bombs' `$58`, entries 4 / 3) goes into a free
+  OBJ page (`$1D00` = `$FF`, from 15 down, marked `$7E` while it runs) through SB5's VRAM queue; `w3s_oam` (from
+  `wmap_oam` in 3-1) draws OAM slots 112-119: 6 pieces around the chip 60 frames (the upper ones under the roof:
+  priority 2), their blink (15 frames), then the crash sound and 8 pieces thrown (2 tiles away with a 4-tile arc, 2
+  tiles more with 3 bounces; hidden above line 24, the HUD), their blink, the page free again. The crash sound = Unity's
+  "World 3 Buble Crash.wav" as 3-1's voice clip 5 (`voice_sfx.GATE_SOUND`: 3-1 has a voice ring now, `$9110`, 2160
+  blocks with part B; "start" plays there too; PKIND 3 loads it when the pieces show, 2 plays it; the cores' portal
+  sound is PKIND 0). No clear jingle in 3-1 (its cores end it): no "good" voice. The door is (7, 5) (`world3.DOOR`),
+  never drawn (world1's GATEKIND).
+* A core burnt = an enemy's death (the owner's call: no OBJ page or colors of its own): SB5's enemy death puff (type 0
+  animation 6 as `bombs.remap` leaves it, read by `world3.puff_data`: tiles `$0FB` / `$104-$10B` of sheet `$23`, moved
+  to where SB5 loaded it (`pbase`: its page in `$7E:30AA` / `$30EA`, the tile base `$C0:1F03` gives; `$C0` on 3-1, so `$0DB` / `$0E4-$0EB`),
+  OBJ palette 0) drawn by `w3s_death` (a task of its own: SB5 holds the main loop's sprite pass once the stage is clear)
+  in OAM slots 120-123 (2 a core, priority 2: under the leaves), 4 px over an enemy's spot, and SB1's enemy death sound
+  (`game_sfx.CMD_ENEMY` through `$018C`, as `gs_enemy`).
+* The exit (`w3s_seq` then watches it: `exitw`): a seat on it (`$1CC8` bit 7) on the stage's first clear
+  (`world3.PEND`) starts the celebration (`features/w3celeb.py`, `asm/w3celeb.asm`, Unity's
+  World3EndStageCelebrationEffect, 141 frames): its triangles = color math (`$0313` = `$10`, `$0314` = `$33`: add the
+  fixed color, Unity's cyan x alpha, on BG1 / BG2 / OBJ / backdrop) inside window 1 (`$0308` bit 5), left / right per
+  pair of lines by HDMA 7 from a WRAM table rebuilt every 2 frames (`$7F:E200` / `$7F:E300`: the lines over the
+  triangles window off, then their ROM body; `$0314` != 0 keeps the HUD's line-31 IRQ off the color math); its stars
+  = 16 x 16 OBJ pieces (a small / big star, OBJ palette 0 entries 4 / 15) in a free OBJ page (tried again every frame
+  until one is free), OAM slots 112-121, priority 3. The crash, if still on, is over then. Everything is given back at
+  its end or when the stage changes.
+* Roof: Unity's Roof tilemap (the bushes, the Bubble Chip; order 10, the bombers 5, the Indestructibles 1) = its own
+  pixels only, on BG1 (`sb1_stages` `roof_bg1`; its colors from `sb6_3-1_roof.png` / `_roof_open.png`, quantized by
+  `tools/unity_stage31.py` in the field's 3 palettes as units of their own): metatiles of the roof's pixels over a
+  see-through background, their tiles in set 4 archive `$F9` (`ROOF_ARC`, loaded by 3-1's type 02 `27 F9` instead of SB5's
+  `0C 24`) at VRAM `$1B00` (tiles `$1B0+`, `ROOF_TILE`; BG1's map is `$4000`, BG3's `$3000`), BG priority set: only the
+  green leaves cover the bombers (OBJ priority 2); cells under it are `$40` (no soft block scattered there). The BG2 field is drawn without the roof, so the water moves under the
+  leaves and the bubble. `w3s_task` draws the roof as the screen starts lighting up (INIDISP shadow `$0300` off forced
+  blank, ~18 frames after the map is in; `$7F:0000` is SB5's decompression buffer before that, where the cell queue is);
+  the room's opening draws the cells whose roof changes (`roof_after`). Flames: on the BG2 field under the roof, as the
+  sprites (owner's request; the one stage whose flames are not on BG1): `w3s_task` sets `$0F61` = 2 and clears `$1D1A`
+  bit 1 with the roof (a flame gone then draws the field's metatile, `$C5:1F71`), the flame tiles drawn over the water
+  cell in its 7 most used colors (`sb1_stages` `flames_field`, palette 2 entries 1-7); `w3s_none` / `w3s_dense` /
+  `w3s_flame` (hooks `$C5:1F68`, `explosions.SKIP_JSL`, `$C5:1F77`) do nothing on 3-1 now (empty quadrant table).
+* The soft block over the moving water: `sb6_3-1_soft_anim.png` (the soft block over the water cell of each of the
+  water's 6 pictures) in the water's animation group (`sb1_stages` `soft_group`). The water moves everywhere else too
+  (`tools/unity_stage31.py`): round the stumps, in the bushes' gaps, by the cores and the pedestal, but in the 8 x 8
+  tiles the cores' animation or the opening changes; a cell can mix animations by quadrant (`sb1_stages` `squad`).
+  43 tiles x 6 pictures: `stage_anim`'s blocks are allocated a stage at a time, up to 4 banks (`mvnb`).
+* The Bubble Chip bobs (Unity's BubbleChipFloatBobber: round(2 sin(2 pi t / 1.6 s)) px up): `sb1_stages` `roof_float`
+  (picture tiles x 14-18, y 5-10) gives those BG1 tiles a run of 30 free slots of the field's archive (column after
+  column) and metatiles of their own (the same before / after the opening); `world3.stage_code` stores its two pictures
+  (with / without the bubble) as per-column streams (planes 0-1, then 2-3, 2 bytes a pixel row, 2 rows of padding over
+  and under), and `bobtick` (every frame from `w3s_task`, then from `w3s_seq`: SB5 ends the stage's tasks at its clear) sends the 5
+  columns, 2 a frame, through SB5's VRAM queue whenever the height or the bubble changes (bubble gone once `!STEP` >= 2;
+  the chip gone, blank columns, once a seat is on the exit: `!STEP` 4, `w3s_seq` ends after sending them).
+* A World 3 stage's exit (Unity's World3EndStagePortalEnemyCleanup): once a seat is on it (`$1CC8` bit 7 and `!STEP` >= 4)
+  every enemy still alive dies as by a flame: `knight_hit` (asm/world1.asm, SB5's enemy flame test `$C3:49EC`) gives it
+  its last hit (`$1662,x` = 1, `$085F` = 0, on through `$C3:49F3`: SB5's death, puff and sound). Checked by the w31 scenario.
+* Music: 3-1 = the owner's stage-1-swamp-attack.mid (`midi_song` `w31m`), the Hall = level-warp-screen.mid (`w3hm`), by
+  instrument on SB2's samples as 2-6's, the bass on entry `$26` (never SB2's `$09`, the owner's rule); the Hall plays no
+  start jingle (`gs_sound` swallows group 0 `$20` in mode `$33`, Unity's has none); 3-1's type 01 `FF A0 08` / type 0E `42 08 00` (`$C632AE` / `$C632BA`, copied
+  into the Hall's record too) -> id 6 (`sb1_music.ZONE3_SCRIPTS`), `sb1m_song` uploads the stage's own list.
+* 3-1's enemies: SB5's fly (type `$11`, archive `$13`, palette `$11`) drawn as SB6 Unity's Fly (`sb1_enemies.KINDS`
+  "fly": Unity's Fly prefab's child "Movimentation" (Fly_0 / Fly_1, 0.1 s each, 4 px up), type 01's walker record (SB5's fly is object type 9: its animations are not T 7's), 7 colors in SB5's 8-color
+  palette `$11` (bank `$81` has no room for a new one); `tools/unity_enemy_sheet.py` `sb6_fly`, its shadow in the picture). SB5's old fly tiles stay (bank `$C5`'s archive table names the set 8 archives, as type 04's).
+
 ## SB1 2-8's clown (Super Bomberman (USA), HiROM, file offset = address & `$3FFFFF`)
 
 * Object `$1000`, created at `$C7:3CDA`: x `$88`, y `$5E` (obj; the face's
@@ -1988,6 +2136,12 @@ script accumulator (`61` = add).
   (calling the bar ones: the driver's call / loop stack is 16 bytes per
   channel, `$03AC + 16 * ch`, depth `$03A4 + ch`), runs of one bar
   `DD`/`DE`; 24, 16 or 12 units a row, whichever tempo is closest.
+* Super Bomberman 3 (J) sound (research for ZONE3's song): music request `$C0:07A1` (A = id, B = 0), table `$80:8070`
+  (3 bytes per id: sequence upload id, sample set, play command); uploads `$C0:0888` (id -> long `$81:E30B + 3 id`:
+  [length, ARAM] blocks, IPL protocol after port 1 `$10`; its loader runs at ARAM `$0F87-$0FAF`), sample sets
+  `$C0:08E8` (`$D1:0000` table), play `$C0:08CB` (port 0, bit 7 toggled, echoed). The planet map song = id 3 (sequence
+  4 at `$4000`, set 2; 97.7 bpm, 16 bars, DIR `$FD00`, echo EDL 3). Captured by forcing the request from a WRAM stub
+  with NMIs off (`$4200` = 0) on the title.
 * Research: `tools/spc_render.py --voices all --echo` renders a DSP log
   (several logs joined with `+`); the map song capture needed the CPU
   frozen (the map lasts ~4 s in SB1) and runs of < 100 s per Mesen call.

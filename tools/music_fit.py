@@ -330,14 +330,25 @@ class Fit:
 
 def record(stage, out, frames=4900, start=300):
     """Mesen: the stage's 4-player fixture, S-DSP log from `start` (the ARAM dump of frame 1 is from before the song
-    upload), key-ons of directory entries >= $20 (voices, SFX) dropped, rendered with echo by tools/spc_render.py"""
+    upload), key-ons of directory entries >= $20 (voices, SFX) dropped, rendered with echo by tools/spc_render.py.
+    stage "map3": the World 3 map (1-1's fixture, pause -> world map, R twice; its song from `start` frames after)"""
     from qa import engine, suites
     from qa.engine import Scenario
     cwd = os.getcwd()
     os.chdir(ROOT)
     try:
-        sc = Scenario("rec", frames, steps=[[start, "dsplog"]], invincible=True)
-        logs, _ = engine.run(suites.voice_fx(stage), [sc], tag="musicfit")
+        if stage == "map3":
+            p = 430
+            m = p + 270
+            steps = [[p - 10, "poke", 0x290D, 0xFF], [p, "pad", 0, "start", 3], [p + 40, "pad", 0, "down", 3],
+                     [p + 60, "pad", 0, "start", 3], [p + 80, "pad", 0, "down", 3], [p + 100, "pad", 0, "start", 3],
+                     [m + 300, "pad", 0, "r", 4], [m + 500, "pad", 0, "r", 4], [m + 700 + start, "dsplog"]]
+            sc = Scenario("rec", m + 700 + start + frames, steps=steps)
+            fx = suites.stage_fx(0x0D)
+        else:
+            sc = Scenario("rec", frames, steps=[[start, "dsplog"]], invincible=True)
+            fx = suites.voice_fx(stage)
+        logs, _ = engine.run(fx, [sc], tag="musicfit")
         lg = logs["rec"]
         aram = sorted(glob.glob("build/qa/musicfit*aram.bin"), key=os.path.getmtime)[-1]
         dsp = sorted(glob.glob("build/qa/musicfit*dsp.bin"), key=os.path.getmtime)[-1]
@@ -399,7 +410,7 @@ def main():
         print(f"loop {loop_length(a.args[0], lo, hi):.2f} s")
         return
     if a.cmd == "rec":
-        record(int(a.args[0], 16), a.args[1], *(int(v) for v in a.args[2:3]))
+        record(a.args[0] if a.args[0] == "map3" else int(a.args[0], 16), a.args[1], *(int(v) for v in a.args[2:4]))
         return
     if a.cmd == "eval":
         for p in a.args[1:]:

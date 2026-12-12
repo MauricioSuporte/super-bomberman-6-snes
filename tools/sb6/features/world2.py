@@ -43,7 +43,7 @@ from .. import asar, lz
 from ..rombuild import BuildError
 from ..romlib import off
 from ..snesgfx import encode_4bpp
-from . import start_shield
+from . import start_shield, world3
 
 ASSETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "assets", "world2")
 ASM = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "asm", "world2.asm")
@@ -836,6 +836,13 @@ def apply(rb):
     at, old, new = SPRINGS5
     rb.patch(at, bytes.fromhex(old), bytes.fromhex(new), "2-5: no springs (SB5's FF F3 6 / FF E3 left out)")
     _free(rb, ("free_d0_map19", "free_c2_springs6", "free_c2_fragptrs", "free_d0_maps11"))
+    # the themes past SB5's, in id order from THEME5: their tables' words in bank $D0 (asm/world2.asm w2_theme)
+    themes = [THEME5_TABLES, THEME6_TABLES, world3.THEME_TABLES, world3.HALL_TABLES]
+    if [THEME5, THEME6, world3.THEME, world3.HALL_THEME] != list(range(THEME5, THEME5 + 4)) or any(len(t) != 2 for t in themes):
+        raise BuildError("world2: the themes past SB5's must follow each other, their tables set")
+    theme_tab = rb.alloc("bulk", struct.pack(f"<{2 * len(themes)}H", *[t[0] & 0xFFFF for t in themes],
+                                             *[t[1] & 0xFFFF for t in themes]),
+                         "themes past SB5's (2-5, 2-6, 3-1, the World 3 Hall): metatile / collision table words (w2_theme)")
     reg = rb.regions["c5"]
     runs, syms = asar.assemble_into(rb.d, ASM, {
         "THEMEX": f"${THEME5:02X}", "THEMEMT": f"${THEME5_TABLES[0] & 0xFFFF:04X}", "THEMECT": f"${THEME5_TABLES[1] & 0xFFFF:04X}",
@@ -846,9 +853,9 @@ def apply(rb):
         "GATECELL": f"${16 * GATE[1] + GATE[0]:02X}", "GATECELLS": ",".join(f"${c:02X}" for c in gate_cells() * (len(GATE_IDS + HATCH_IDS + GATE3_IDS + GATE5_IDS) // 6)
                                                        + gate6_cells() * (len(GATE6_IDS) // 6)),
         "GATEIDS": ",".join(str(i) for i in GATE_IDS + HATCH_IDS + GATE3_IDS + GATE5_IDS + GATE6_IDS),
-        "STAGE6": f"${STAGE6:02X}", "STAGE7": f"${STAGE7:02X}", "GATE6OFF": str(len(GATE_IDS + HATCH_IDS + GATE3_IDS + GATE5_IDS)),
+        "STAGE6": f"${STAGE6:02X}", "STAGE7": f"${STAGE7:02X}", "HALL3": f"${world3.HALL:02X}", "GATE6OFF": str(len(GATE_IDS + HATCH_IDS + GATE3_IDS + GATE5_IDS)),
         "GATECELL6": f"${16 * GATE6[1] + GATE6[0]:02X}", "THEMEX6": f"${THEME6:02X}",
-        "THEMEMT6": f"${THEME6_TABLES[0] & 0xFFFF:04X}", "THEMECT6": f"${THEME6_TABLES[1] & 0xFFFF:04X}", "STAGE3": f"${GATE3_STAGE:02X}", "STAGE2": f"${HATCH_STAGE:02X}",
+        "THEMETAB": f"${theme_tab:06X}", "THEMEN": str(len(themes)), "STAGE3": f"${GATE3_STAGE:02X}", "STAGE2": f"${HATCH_STAGE:02X}",
         "STAGE4": f"${GATE4_STAGE:02X}", "GATECELL4": f"${16 * GATE4[1] + GATE4[0]:02X}", "GATE4STEP": str(GATE4_STEP),
         "GATE4IDS": ",".join(str(i) for i in GATE4_IDS),
         "HREQ": f"${HATCH_REQ:06X}", "HMADE": f"${HATCH_MADE:06X}", "GATESTEP": str(HATCH_STEP), "HWAIT": str(HATCH_WAIT), "HSTEP": str(HATCH_STEP),

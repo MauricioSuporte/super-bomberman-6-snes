@@ -48,17 +48,25 @@ STAGES = [(0x0D, "w1", 0x2300), (0x11, "w2", 0x2300), (0x18, "w3", 0x2400), (0x1
           (0x25, "w25m", 0x5800),          # 2-5: the owner's stage-5.mid, SB2's own song of its 5-1, as 2-2's
           (0x26, "w26m", 0x5800),          # 2-6: the owner's boss.mid (SB2's "Boss"), fitted to Unity's WAV (tools/music_fit.py)
           (0x6A, "w27m", 0x5800),          # 2-7 (SB5's zone 3 boss arena $6A): the owner's boss-machine.mid, as 2-6's
-          (0x0B, "achm", 0x5800)]          # not a stage: mode $0B, the achievements scene (tools/compose_ach.py, an original piece)
+          (0x2B, "w31m", 0x5800),          # 3-1: the owner's stage-1-swamp-attack.mid (SB6 Unity's), by instrument as 2-6's
+          (0x33, "w3hm", 0x5800),          # the World 3 Hall (a stage, features/world3.py HALL): level-warp-screen.mid
+          (0x0B, "achm", 0x5800),          # not a stage: mode $0B, the achievements scene (tools/compose_ach.py, an original piece)
+          (0x03, "w3map3", 0xFD00)]        # not a stage: mode 3, the world map's Hudson song (ZONE3 only: ZONE1 / ZONE2 play SB1's /
+                                           # SB2's drivers): SB3's own planet map song (its music id 3, converted from its driver
+                                           # by tools/sb1_song.py with its samples, sb3_world_map.bin; the owner's call 2026-12-12:
+                                           # the planet-select.mid versions "w3mapm" were rejected) instead of SB5's map song (set
+                                           # $2A song 3, asm/title_music.asm sb1m_song)
 # songs made by tools/midi_song.py from a MIDI (sb1_w5m_song.txt: khinsider's level.mid) play the samples of an
 # SB1 song's sound RAM image: song name -> image name
 IMAGES = {"bossm": "boss", "w1m": "w1", "w2m": "w2", "w3m": "w3", "w4m": "w4", "w5m": "w5", "w6m": "w6"}
 # songs whose image is not sb1_stage_<name>.bin (also from $0800), and their drums (one line; default DRUMS)
 IMAGE_FILES = {"w21m": "sb2_world_map.bin", "w22m": "sb2_world_map.bin", "w23m": "sb2_world_map.bin", "w24m": "sb2_world_map.bin",
                "w25m": "sb2_world_map.bin", "w26m": "sb2_world_map.bin", "w27m": "sb2_world_map.bin",
-               "achm": "sb2_world_map.bin"}
+               "achm": "sb2_world_map.bin", "w31m": "sb2_world_map.bin", "w3hm": "sb2_world_map.bin",
+               "w3mapm": "sb2_world_map.bin", "w3map3": "sb3_world_map.bin"}
 SONG_DRUMS = {"w21m": (0x02, 0x0B), "w22m": (0x02, 0x03, 0x07, 0x0B, 0x0C), "w23m": (0x02, 0x07, 0x0B, 0x0C, 0x1C),
               "w24m": (0x02, 0x03, 0x07, 0x0B), "w25m": (0x02,), "w26m": (0x02, 0x0B), "w27m": (0x02, 0x0B),
-              "achm": (0x02, 0x0B)}
+              "achm": (0x02, 0x0B), "w31m": (0x02, 0x07, 0x0B), "w3hm": (), "w3mapm": (0x02, 0x07, 0x0B), "w3map3": ()}
 BAR_ROWS = {"w21m": 8, "w22m": 8, "w23m": 8, "w24m": 8, "w25m": 4, "w26m": 8, "w27m": 8}                # rows a subroutine covers (default a bar, 16): half bars save 900 bytes there
 # 1-6's duels load SB5's boss music (id $0F = set $35 + song $0E, kept for 1-7) and play it after the intro:
 # their type 01 scripts' FF A0 0F (load, while the stage loads) and 42 0F 00 (play, ~500 frames in; another id
@@ -69,7 +77,7 @@ BAR_ROWS = {"w21m": 8, "w22m": 8, "w23m": 8, "w24m": 8, "w25m": 4, "w26m": 8, "w
 # $C0:0E7F waits for the echo: 1-6 fell to 47 fps with 4 players); 12 units a row halve its ticks
 # songs too long to leave the cornered sound's part B free (World 2's and the boss's driver songs): their
 # list takes that ARAM too (gs_song = SB1M_SONG never sends B, the cornered sound plays part A only)
-NO_PART_B = {"w2", "boss", "achm"}          # achm: no stage SFX in the achievements scene
+NO_PART_B = {"w2", "boss", "achm", "w3mapm", "w3map3"}          # achm / w3mapm / w3map3: no stage SFX in the achievements scene / on the map
 # SB1 samples kept at a lower rate (song name -> ((srcn, rate factor), ...)), their notes' pitch scaled up.
 # Re-encoding to BRR adds noise that grows as the rate drops: at half the rate World 2's piano sounded grainy
 # (BRR noise -34 dB), at 0.9 it is -44 dB, and the piano has nothing above 8 kHz to lose (-48 dB).
@@ -81,10 +89,12 @@ SLOW_RATE = {}
 # the song does not play then; no "start" (it plays before the music)
 GOOD_RING = {"w2": 0x00}
 VOICE_INST_CROWD = 30   # 1-6 (the crowd owns instrument 29 / entry $3E): instrument nothing of its set defines
-SONG_UNITS = {"w5": (12,), "w5m": (12,), "w3m": (16,), "w6m": (12,), "w21m": (12,), "w22m": (12,), "w23m": (12,), "w24m": (12,), "w25m": (12,), "w26m": (12,), "w27m": (12,), "achm": (12,)}
+SONG_UNITS = {"w5": (12,), "w5m": (12,), "w3m": (16,), "w6m": (12,), "w21m": (12,), "w22m": (12,), "w23m": (12,), "w24m": (12,), "w25m": (12,), "w26m": (12,), "w27m": (12,), "achm": (12,), "w31m": (12,), "w3hm": (12,), "w3mapm": (12,)}
 MUSIC_SCRIPTS = {0x68: (0xC71D71, 0xC71D80), 0x67: (0xC71B93, 0xC71BA2), 0x69: (0xC71F1D, 0xC71F2C), 0x6B: (0xC7215A, 0xC72169),
                  0x6A: (0xC7200E, 0xC7201D)}
 # 2-1's and 2-2's scripts: load (FF A0 07) and play (42 07 00) music id 7, ZONE2's -> id 6, as World 1's
+# 3-1's (SB5's $2B: ZONE3's id 8) load and play, the World 3 Hall's too (its record copies 3-1's scripts: world3.hall_record)
+ZONE3_SCRIPTS = {0x2B: (0xC632AE, 0xC632BA)}
 ZONE2_SCRIPTS = {0x1C: (0xC62637, 0xC62645), 0x23: (0xC62C24, 0xC62C2C), 0x24: (0xC62D0B, 0xC62D19),
                  0x27: (0xC62F7B, 0xC62F8D), 0x25: (0xC62DC9, 0xC62DD7), 0x26: (0xC62EAA, 0xC62EB8)}
 # stages whose music request is made by our code (2-6: asm/world2.asm w26_intro, right after the start jingle): their
@@ -105,6 +115,10 @@ SEQ_BASE, SEQ_END = 0x3000, 0x4400
 SAMPLE_BASE = 0x8000
 ECHO_DELAY = 1                       # EDL of the song and of SB5's jingles: echo buffer $F500-$FCFF
 ECHO_BASE = 0xFD00 - 0x800 * ECHO_DELAY
+# songs with echo (default none): the header's EVOL L / R, EDL, EFB, FIR, and the voices of the original driver that echo
+# (its EON: a channel echoes when most of its notes came from them; track op E6 puts its voice in the driver's mask $8D,
+# FE 01 takes it out). ZONE3's SB3 map song: SB3's own settings (Mesen: EVOL $15, EDL 3, EFB $60, EON $9F)
+SONG_ECHO = {"w3map3": dict(evol=(0x15, 0x15), edl=3, efb=0x60, fir=0, voices=0x9F)}
 IMAGE_BASE = 0x0800                  # assets/sound/sb1_stage_w1.bin = SB1's sound RAM from $0800
 UNITS_PER_ROW = 24                   # sb1_<name>_song.txt (in ARAM 24, 16 or 12: see build)
 ROWS_PER_BAR = 16
@@ -297,8 +311,8 @@ def sb5_jingles(img):
 # ---------------------------------------------------------------------------------------------------------
 # Hudson sequence
 
-def header(tracks, instruments):
-    """Hudson V2 song header (tracks: {channel: address})."""
+def header(tracks, instruments, echo=None):
+    """Hudson V2 song header (tracks: {channel: address}; echo: SONG_ECHO's)."""
     mask, ptrs = 0, b""
     for ch in sorted(tracks):
         mask |= 1 << ch
@@ -307,7 +321,10 @@ def header(tracks, instruments):
     h += bytes([0x02, 0x00])                       # timebase: lengths as written
     h += bytes([0x08, 0x00])                       # no velocity byte
     h += bytes([0x03, len(instruments)]) + b"".join(instruments)
-    h += bytes([0x07, 0x00, 0x00, 0x00, ECHO_DELAY, 0x00, 0x00, 0x00])   # echo: silent, no voice
+    if echo:
+        h += bytes([0x07, 0x00, echo["evol"][0], echo["evol"][1], echo["edl"], echo["efb"], echo["fir"], 0x00])
+    else:
+        h += bytes([0x07, 0x00, 0x00, 0x00, ECHO_DELAY, 0x00, 0x00, 0x00])   # echo: silent, no voice
     return h + bytes([0x00])
 
 
@@ -416,7 +433,7 @@ def line_bars(notes, nbars, inst_of, tune, volpan, bar):
     return keys
 
 
-def assemble(lines_keys, loop_bar, tempo, bar):
+def assemble(lines_keys, loop_bar, tempo, bar, echo_chans=()):
     """lines_keys: {channel: [bar key]} -> (tracks(sub addresses) -> {channel: bytes}, {channel: size},
     [subroutine bytes]). A bar repeated in a row becomes a DD n .. DE loop (an item); a bar used more than
     once (any channel) a subroutine; then stretches of items found more than once become subroutines
@@ -518,7 +535,8 @@ def assemble(lines_keys, loop_bar, tempo, bar):
                 t += bytes([0xD1, tempo])
             # full-length notes, no transpose / detune; FE 04: percussion mode off, FE 01: voice out of the
             # $8D mask (both are channel state the previous song may leave on)
-            t += bytes([0xD5, 0x08, 0xE7, 0x00, 0xE1, 0x00, 0xFE, 0x04, 0xFE, 0x01])
+            t += bytes([0xD5, 0x08, 0xE7, 0x00, 0xE1, 0x00, 0xFE, 0x04])
+            t += bytes([0xE6]) if ch in echo_chans else bytes([0xFE, 0x01])     # (E6: its voice echoes)
             st = None
             for it in items:
                 if it[2] == loop_bar:
@@ -586,7 +604,7 @@ def slow_rate(data, loop_off, q):
 
 
 def build(image, path, rom, sb1_dir, unit_choices=(24, 16, 12), cheer_dir=None, b_lo=None, portal=None,
-          voice_dir=None, voice_steps=0, slow=(), good_ring=None, drums=DRUMS, bar_rows=ROWS_PER_BAR):
+          voice_dir=None, voice_steps=0, slow=(), good_ring=None, drums=DRUMS, bar_rows=ROWS_PER_BAR, echo=None):
     """cheer_dir: also the crowd SFX (features/crowd.py). b_lo: start of game_sfx's cornered part B, kept free
     up to crowd.HIGH_LO ($DD00): gs_song sends it after the song (song 5 has room for B there). portal: also
     World 1's portal sound track (features/portal_sfx.py: it plays this song's SB1 bell). voice_dir: also the
@@ -594,6 +612,8 @@ def build(image, path, rom, sb1_dir, unit_choices=(24, 16, 12), cheer_dir=None, 
     $DD00 (B's ARAM included: an SB1 song never sends B); the ring's contents are a list of their own."""
     notes, meta = read_song(path)
     loop, end, row = meta["loop"], meta["end"], meta["row"]
+    edl = echo["edl"] if echo else ECHO_DELAY
+    echo_base = 0xFD00 - 0x800 * edl        # (the echo buffer up to the directory)
     srcns = sorted({n["srcn"] for n in notes})
     smp = sb1_samples(image, srcns, sb1_dir, meta["alias"])
     for s, q in slow:
@@ -619,7 +639,7 @@ def build(image, path, rom, sb1_dir, unit_choices=(24, 16, 12), cheer_dir=None, 
     # the crowd around the cornered sound's part B (1-6), then SB1's samples from $8000 up to it (those that
     # do not fit there above B, from crowd.HIGH_LO)
     blocks = []
-    low_top, high_lo = (b_lo, crowd.HIGH_LO) if b_lo is not None else (ECHO_BASE, ECHO_BASE)
+    low_top, high_lo = (b_lo, crowd.HIGH_LO) if b_lo is not None else (echo_base, echo_base)
     if cheer_dir:
         cblocks, _, _ = crowd.layout(cheer_dir, b_lo)
         blocks += cblocks
@@ -633,7 +653,7 @@ def build(image, path, rom, sb1_dir, unit_choices=(24, 16, 12), cheer_dir=None, 
             continue
         if lo + len(data) <= low_top:
             a, lo = lo, lo + len(data)
-        elif hi + len(data) <= ECHO_BASE:
+        elif hi + len(data) <= echo_base:
             a, hi = hi, hi + len(data)
         else:
             raise BuildError(f"SB1 music {os.path.basename(path)}: no room for SB1 sample {s:02X} "
@@ -641,11 +661,11 @@ def build(image, path, rom, sb1_dir, unit_choices=(24, 16, 12), cheer_dir=None, 
         struct.pack_into("<HH", dirs, 4 * dir_of[s], a, a + loop_off)
         blocks.append((a, bytes(data)))
         n_smp += len(data)
-    space = Space([(table_end, jlo), (jhi, SEQ_END), (lo, low_top), (hi, ECHO_BASE)])
+    space = Space([(table_end, jlo), (jhi, SEQ_END), (lo, low_top), (hi, echo_base)])
     # SB5's jingles where SB5 has them (echo delay 1), their samples wherever they fit
     jimg = bytearray(zimg[jlo:jhi])
     for p in jedl:
-        jimg[p - jlo] = ECHO_DELAY
+        jimg[p - jlo] = edl
     blocks.append((jlo, bytes(jimg)))
     jbytes, silent, aliased = 0, None, {}
 
@@ -730,8 +750,11 @@ def build(image, path, rom, sb1_dir, unit_choices=(24, 16, 12), cheer_dir=None, 
         raise BuildError("SB1 music: loop / end not on a bar")
     chans = channels_of(lines_of(notes, drums))
     keys = {ch: line_bars(ns, end // bar, inst_of, tune, volpan, bar) for ch, ns in chans.items()}
-    build_all, sizes, sub_sizes = assemble(keys, loop // bar, tempo, bar)
-    hl = len(header({ch: 0 for ch in keys}, instruments))
+    # echo: the channels whose notes came mostly from the original's echo voices
+    echo_chans = {ch for ch, ns in chans.items()
+                  if echo and 2 * sum(1 for n in ns if echo["voices"] >> n["voice"] & 1) > len(ns)}
+    build_all, sizes, sub_sizes = assemble(keys, loop // bar, tempo, bar, echo_chans)
+    hl = len(header({ch: 0 for ch in keys}, instruments, echo))
     # header, tracks and subroutines wherever they fit (the free ARAM is in pieces), largest first
     taddr, sub_addr = {}, [0] * len(sub_sizes)
     parts = ([(hl, "the song's header", None)] + [(sizes[ch], f"track {ch}", ("t", ch)) for ch in sizes]
@@ -750,10 +773,11 @@ def build(image, path, rom, sb1_dir, unit_choices=(24, 16, 12), cheer_dir=None, 
     portal_info = None
     if portal:
         from . import portal_sfx
-    if portal == "hatch":       # 2-1's, 2-2's gate: its own tone (a directory entry of portal_sfx's, no song sample)
-        n = len(portal_sfx.hatch_sequence(0))
-        pa, ta = space.alloc(n, "the hatch's sound"), space.alloc(len(portal_sfx.tone()), "the hatch's tone")
-        seq = portal_sfx.hatch_sequence(pa)          # (the header has its address: apart, so that the songs share the rest)
+    if portal in ("hatch", "chime"):    # 2-1's, 2-2's gate, the Hall's chip: its own tone (a directory entry of
+        sq = portal_sfx.hatch_sequence if portal == "hatch" else portal_sfx.chime_sequence  # portal_sfx's, no song sample)
+        n = len(sq(0))
+        pa, ta = space.alloc(n, f"the {portal}'s sound"), space.alloc(len(portal_sfx.tone()), f"the {portal}'s tone")
+        seq = sq(pa)                    # (the header has its address: apart, so that the songs share the rest)
         blocks += [(pa, seq[:3]), (pa + 3, seq[3:]), (ta, portal_sfx.tone())]
         portal_info = (pa, struct.pack("<HH", ta, ta))
     elif portal:
@@ -822,7 +846,7 @@ def build(image, path, rom, sb1_dir, unit_choices=(24, 16, 12), cheer_dir=None, 
         if nr < voice_sfx.MIN_RING or (shared and (crowd.HIGH_LO - b_lo) % 18):
             raise BuildError(f"SB1 music {os.path.basename(path)}: ring ${ring:04X} for the stage voices")
         voice_info = (tuple(va), ring, nr, shared, voice_steps, inst, src, None)
-    blocks.append((head, header(taddr, instruments)))
+    blocks.append((head, header(taddr, instruments, echo)))
     blocks += [(taddr[ch], tr[ch]) for ch in sorted(tr)]
     # song table: command 1 = SB1's song, 2.. = SB5's (their headers where SB5 has them)
     blocks.append((SEQ_BASE, struct.pack(f"<{len(heads) + 2}H", SEQ_BASE + 2, head, *heads[1:], 0)))
@@ -896,12 +920,13 @@ def free_old(rb):
 # there per bank as before (stream_ef stays for the poses)
 LIST_REGION = {"w1": "stream_ed", "w3": "stream_ed", "w2": "stream_ec", "w4": "stream_ee", "w6": "obj_f8",
                "w1m": "stream_ed", "w3m": "stream_ed", "w2m": "stream_ec", "w4m": "stream_ee",
-               "w5m": "obj_f7", "w6m": "obj_f8"}
+               "w5m": "obj_f7", "w6m": "obj_f8", }
 
 
 # lists put in a region that only exists after bombers.free_stock_sheets (the first thing there, at that
 # address): 1-7's boss song (no room left in the OBJ / stream banks)
-LATE = {"boss": ("free_c7_sheets", 0xC74000)}
+# (address None: right after the list before it there; ZONE3's SB3 song: its samples take 25 KB)
+LATE = {"boss": ("free_c7_sheets", 0xC74000), "w3map3": ("free_c7_sheets", None)}
 _late = []
 
 
@@ -921,7 +946,8 @@ def apply(rb, sound_dir, b_lo, portal_table=None, voice_table=None, corner_table
     portal sound's entries (long)], then $FF)."""
     from . import portal_sfx
     table, infos, lists, pinfo = bytearray(), [], {}, {}
-    portal_songs = {name: "hatch" if stage in portal_sfx.HATCH_STAGES else "bell"
+    portal_songs = {name: "hatch" if stage in portal_sfx.HATCH_STAGES else
+                    "chime" if stage in portal_sfx.CHIME_STAGES else "bell"
                     for stage, name, _ in STAGES if stage in portal_sfx.STAGES}
     from . import voice_sfx
     voice_songs = {name for stage, name, _ in STAGES if stage in voice_sfx.STAGES}
@@ -936,7 +962,7 @@ def apply(rb, sound_dir, b_lo, portal_table=None, voice_table=None, corner_table
                                  voice_dir=sound_dir if name in voice_songs else None,
                                  voice_steps=voice_sfx.START_STEPS.get(stage, 0), slow=SLOW_RATE.get(name, ()),
                                  good_ring=GOOD_RING.get(name), drums=SONG_DRUMS.get(name, DRUMS),
-                                 bar_rows=BAR_ROWS.get(name, ROWS_PER_BAR))
+                                 bar_rows=BAR_ROWS.get(name, ROWS_PER_BAR), echo=SONG_ECHO.get(name))
             pinfo[name] = info["portal"]
             vinfo[name] = info["voice"]
             built[name] = (stage, blocks, info)
@@ -950,10 +976,14 @@ def apply(rb, sound_dir, b_lo, portal_table=None, voice_table=None, corner_table
     # the lists first (their size does not depend on where the shared blocks go), then the shared blocks in
     # the same regions, then the lists' final bytes
     regions = list(dict.fromkeys([LIST_REGION.get(n, "obj_f8") for n in built] + ["obj_f8", "obj_f7"]))
+    late_at = {}
     for name, (stage, blocks, info) in built.items():
         lst = song_list(blocks, shared, {})
-        if name in LATE:        # a region freed later in the build (late_alloc puts it there)
-            a = LATE[name][1]
+        if name in LATE:        # a region freed later in the build (late_alloc puts it there, in this order)
+            region, a = LATE[name]
+            a = a if a is not None else late_at[region]
+            late_at[region] = a + len(lst)
+            LATE[name] = (region, a)
         else:
             a = rb.alloc([LIST_REGION.get(name, "obj_f8"), "obj_f8", "obj_f7"], lst,
                          f"SB1 music {name} (stage ${stage:02X}...): Hudson upload list (sequence, own samples)")
@@ -997,6 +1027,10 @@ def apply(rb, sound_dir, b_lo, portal_table=None, voice_table=None, corner_table
                      f"stage ${stage:02X}: no music request from its script (asm/world2.asm w26_intro asks for id 6)")
         else:
             rb.patch(play, bytes.fromhex("42 07 00"), bytes.fromhex("42 06 00"), f"stage ${stage:02X} plays music id 6")
+    for stage, (load, play) in ZONE3_SCRIPTS.items():
+        rb.patch(load, bytes.fromhex("42 07 04 FF A0 08"), bytes.fromhex("42 07 04 FF A0 06"),
+                 f"stage ${stage:02X} (and the World 3 Hall) loads music id 6 (its own song through sb1m_song)")
+        rb.patch(play, bytes.fromhex("42 08 00"), bytes.fromhex("42 06 00"), f"stage ${stage:02X} (and the Hall) plays music id 6")
     table.append(0xFF)
     t = rb.alloc("bulk", bytes(table), "SB1 music: stage -> upload list")
     if corner_table is not None:      # stages whose song keeps B free, without voices: B sent with the song

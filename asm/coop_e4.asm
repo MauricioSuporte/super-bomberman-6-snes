@@ -486,8 +486,10 @@ pair:
 ; floor once the arena exists.
 anchors:
     lda.l $7E0000|!bossst
-    beq .corners
-    bra .boss                       ; (2-6 too: 1-6's start, the owner's call)
+    bne .boss                       ; (2-6 too: 1-6's start, the owner's call)
+    lda.l $7E1031
+    cmp #!W3HALL                    ; the World 3 Hall: P3 / P4 beside P1 / P2, as Unity's (asm/w3hall.asm)
+    beq .boss
 .corners:
     lda.l corner_x
     sta.l $7E0000|!anchx
