@@ -956,7 +956,11 @@ def _anim_code(rb, anims):
         raise BuildError("animated tiles: more than 4 rows for a stage")
     for st, a, o in [(st, a, o) for st, lst in by_stage.items() for a, o in lst]:
         fl = a.get("flames") or b""
-        table += bytes([st, a["hold"], len(a["frames"])]) + struct.pack(
+        hold = a["hold"]
+        if st == world3.FIRST and not world3.WATER:      # 3-1's water: sent from ROM by the NMI (asm/w3stage.asm sea: no
+            world3.WATER.update(at=src + o, hold=hold, vram=a["vram"], size=len(a["frames"][0]), n=len(a["frames"]))
+            hold = 0                                     # copy to SB5's queue, and it moves on during the pause)
+        table += bytes([st, hold, len(a["frames"])]) + struct.pack(
             "<HH", a["vram"], len(a["frames"][0])) + (src + o).to_bytes(3, "little") + struct.pack(
             "<HHH", FLAME_VRAM, len(fl), (src + o + sum(map(len, a["frames"]))) & 0xFFFF)
     table.append(0xFF)

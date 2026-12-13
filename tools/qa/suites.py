@@ -1381,6 +1381,8 @@ def spawn_out_scenarios(stage, out=(2, 3)):
         st += [[k, "poke", 0x1E000 + i, v] for k in range(300, end, 4) for i, v in ((0x0B, 0x78), (0x0D, 0x48), (0xB9, 0x7F))]
     if stage == GATE6_STAGE:         # 2-6: its rival (the Magnet Bomber, actor 4) held in the middle: it hunts a seat that stands
         st += [[k, "place", 4, 7, 7] for k in range(1, end, 4)] + [[k, "poke", 0x1662 + 4, 9] for k in range(1, end, 4)]
+    st += [[k, "read", n, a, c] for k in range(8, end, 8)
+           for n, a, c in (("ex", 0x182A, 24), ("ey", 0x1872, 24), ("et", 0x16C2, 24), ("map", 0x1052, 208))]
     st += [[end, "spawn"], [end, "read", "pals", 0x16DA, 4], [end, "read", "chars", 0x16C2, 4],
            [end, "read", "picks", 0x1FF02, 4], [end, "read", "cols", 0x1FF08, 4]]
     return [Scenario("sp_out", end + 10, steps=st, invincible=False)]
@@ -1427,6 +1429,17 @@ def spawn_out_eval(stage, out=(2, 3)):
         res.ok(f"{name}: Start brings them in at their spawn cells", all(d <= 1 for d in dist),
                " ".join(f"P{s + 1}({after[s] & 15},{after[s] >> 4})" if after[s] != 0xFF else f"P{s + 1} out"
                         for s in out))
+        # the enemies that walk round the soft blocks (springs, horned robots, clown faces, knights, UFOs, the bomb robot,
+        # the Gurorin) never stand on one
+        v = {n: dict(l.values.get(n, [])) for n in ("ex", "ey", "et", "map")}
+        on = []
+        for k, t in v["et"].items():
+            for a in range(5, 24):
+                x, y = v["ex"][k][a], v["ey"][k][a]
+                if t[a] in (0x02, 0x04, 0x06, 0x08, 0x35, 0x36, 0x38) and not x & 15 and not y & 15 and y < 208 \
+                        and v["map"][k][y | x >> 4] & 0x30 == 0x30:
+                    on.append((k, a, hex(t[a]), hex(y | x >> 4)))
+        res.ok(f"{name}: no enemy walks over a soft block but those that may", not on, str(on[:4]))
         died = [(k, s) for k, s in l.deaths if k > 0]
         res.ok(f"{name}: nobody dies standing still", not died, f"deaths {died}")
         if len(out) == 3:
@@ -2246,7 +2259,203 @@ def w31_scenarios():
     st += [[k, "readoam", "coam"] for k in range(830, 1000, 20)]
     st += [[k, "read", "etype", 0x16C2, 24] for k in range(700, 1000, 10)]
     st += [[k, "read", "edead", 0x15A2, 24] for k in range(700, 1000, 10)]
-    return [Scenario("w31", 1610, steps=st)]
+    # the rain (features/w3rain.py): on from the fade-in, round "STAGE 3-1" until the fight starts; cleared by the pause, on again after it
+    ra = [[1, "invincible", 1], [1, "vramlate"], [500, "pad", 0, "start", 2], [580, "pad", 0, "start", 2]]
+    ra += [[k, "read", "rn", W31_RAIN, 3] for k in range(0, 701, 2)]
+    ra += [[k, "readvr", "lbl", 0x4000 + 32 * 9, 480] for k in range(500, 541)]
+    ra += [[k, "read", "wpic", 0x1E107, 1] for k in range(400, 600, 2)]
+    ra += [[k, "read", "fight", 0x0AEE, 1] for k in W31_RAIN_MAPS]
+    ra += [[k, "readvr", "map", 0x4000, 1024] for k in W31_RAIN_MAPS]
+    # the players in the water (features/w3water.py): P1 / P2 walk two cells and stop, P3 stands on a bomb
+    wa = [[1, "invincible", 1], [1, "vramlate"]] + [[200, "cell", c, 0] for c in (0x12, 0x13, 0x1C, 0x1B)]
+    wa += [[310, "pad", 0, "right", 40], [310, "pad", 1, "left", 40], [310, "pad", 2, "a", 3], [480, "pad", 0, "start", 2]]
+    for k in range(300, 520, 2):
+        wa += [[k, "read", "wd", 0x1E140, 12], [k, "read", "ns", 0x1E160, 4], [k, "read", "regs", 0x0300, 0x40]]
+    wa += [[k, "readvr", "map", 0x3000, 1024] for k in (336, 470)]
+    # the flies (no bombs: none dies; the seats stand still): their cells and the map, over the soft blocks and never over a core
+    fl = [[1, "invincible", 1]] + [[k, "read", n, a, c] for k in range(300, 1100, 8)
+                                   for n, a, c in (("ex", 0x182A, 24), ("ey", 0x1872, 24), ("et", 0x16C2, 24), ("map", 0x1052, 208))]
+    return [Scenario("w31", 1610, steps=st), Scenario("w31rain", 701, steps=ra), Scenario("w31water", 521, steps=wa),
+            Scenario("w31fly", 1101, steps=fl)]
+
+
+def w31_fly_eval(l, res):
+    """3-1's flies (Unity's FlyMovimentController: a ghost's): over soft blocks, not walls, bombs or the cores."""
+    from sb6.features import world3
+    cores = {16 * y + x for (x, y), _ in world3.CORES}
+    v = {n: dict(l.values.get(n, [])) for n in ("ex", "ey", "et", "map")}
+    over, bad, seen = {}, [], set()
+    for k, t in v["et"].items():
+        for a in range(5, 24):
+            if t[a] != 0x11:
+                continue
+            seen.add(a)
+            c = (v["ex"][k][a] + 8 & 0xFF) >> 4 | v["ey"][k][a] + 8 & 0xF0
+            if v["ex"][k][a] & 15 or v["ey"][k][a] & 15:          # (between two cells)
+                c = c if abs((v["ex"][k][a] & 15) - 8) > 3 and abs((v["ey"][k][a] & 15) - 8) > 3 else None
+            if c is None or c >= 208:
+                continue
+            m = v["map"][k][c]
+            if m & 0x80 or c in cores:
+                bad.append((k, a, hex(c), hex(m)))
+            elif m & 0x30 == 0x30:
+                over.setdefault(a, set()).add(c)
+    res.ok("3-1 flies: over soft blocks", len(seen) == 4 and len(over) >= 3, f"{len(seen)} flies, blocks crossed {[len(x) for x in over.values()]}")
+    res.ok("3-1 flies: never over a wall or a core", not bad, str(bad[:4]))
+
+
+def w31_water_eval(l, res):
+    from sb6.features import w3water as W
+    wd, ns, regs = (dict(l.values.get(n, [])) for n in ("wd", "ns", "regs"))
+    live = [sum(b != 0xFF for b in wd[k]) for k in sorted(wd)]
+    res.ok("3-1 water: walking seats leave wakes, all gone ~0.7 s after", max(live) >= 2 and live[(470 - 300) // 2] == 0,
+           f"at once {max(live)}")
+    maps = dict(l.values.get("map", []))
+    n = {k: sum(W.TILE <= (m[2 * i] | m[2 * i + 1] << 8) & 0x3FF < W.TILE + W.TILES_MAX for i in range(1024)) for k, m in maps.items()}
+    res.ok("3-1 water: the wakes are on BG1 under the sprites (no priority), then nothing of them", n.get(336, 0) > 0
+           and n.get(470) == 0 and not any(m[2 * i + 1] & 0x20 for m in maps.values() for i in range(1024)
+                                           if W.TILE <= (m[2 * i] | m[2 * i + 1] << 8) & 0x3FF < W.TILE + W.TILES_MAX), str(n))
+    res.ok("3-1 water: every seat's legs under water, not on its bomb", sum(ns[304]) == 4 and tuple(ns[340]) == (1, 1, 0, 1),
+           f"{ns[304].hex()} then {ns[340].hex()}")
+    r = regs[304]
+    res.ok("3-1 water: windows and color math as w3water sets them", (r[8], r[0x10], r[0x13], r[0x14]) == (0xAA, 0x10, 0x12, 0x42)
+           and r[0x3E] & 0x40, r[:0x18].hex())
+    late = [x for x in l.lines if x.startswith("DL ")]
+    res.ok("3-1 water: no VRAM DMA on a visible line", not late, str(late[:3]))
+
+
+W31_RAIN = 0x1FDFA                       # asm/w3stage.asm !RN (0 off, 2 on, 3 pause), !RF
+W31_RAIN_MAPS = (100, 140, 180, 240, 300, 360, 400, 450, 480, 530, 560, 640, 680, 698)
+
+
+def w31_rain_eval(l, res):
+    from sb6.features import w3rain as R
+    frames, _ = R.build()
+    rn = dict(l.values.get("rn", []))
+    on = [k for k, v in rn.items() if v[0] == 2]
+    res.ok("3-1 rain: on already while STAGE 3-1 is shown", rn[50][0] == 2 and rn[300][0] == 2, f"on from {on[:1]}")
+    fight = dict(l.values.get("fight", []))
+    res.ok("3-1 rain: round the menu while paused, all over after", rn[560][0] == 5 and rn[640][0] == 2, f"{rn[560][0]} {rn[640][0]}")
+    ripples = {a: set() for a in range(0x4000, 0x4400)}
+    for _, rp in frames:
+        for a, w, _ in rp:
+            ripples[a].add(w)
+    bad, seen, rain = [], 0, range(R.TILE, R.TILE + R.TILES_MAX)
+    for k, m in l.values.get("map", []):
+        got = {0x4000 + i: m[2 * i] | m[2 * i + 1] << 8 for i in range(32 * R.ROWS[0], 32 * R.ROWS[1])}
+        cur = {}
+        if rn[k][0] >= 2:                # the map words its frames leave there (over one loop up to this frame)
+            n = (rn[k][1] | rn[k][2] << 8) // 10
+            for t in range(R.LOOP + n):
+                cur.update(dict(frames[t % R.LOOP][0]))
+        mine = {a: w for a, w in got.items() if w & 0x3FF in rain}
+        want = {a: w for a, w in cur.items() if w != R.BLANK}
+        if rn[k][0] >= 3:                # (the pause: off its menu's panel)
+            want = {a: w for a, w in want.items() if not R.zone(((a - 0x4000) % 32, (a - 0x4000) // 32))}
+        if rn[k][0] == 2 and not fight[k][0] & 0x7F:         # (the start's text: whole, its words not the rain's)
+            box = {0x4000 + 32 * r + c for c in R.TEXT[0] for r in R.TEXT[1]}
+            want = {a: w for a, w in want.items() if a not in box}
+            text = [got[0x4000 + 32 * 14 + c] & 0x3FF for c in range(11, 16)]
+            if text != [0xA6, 0xA7, 0xA8, 0xA9, 0xAA]:
+                bad.append((k, "text", [hex(t) for t in text]))
+        bad += [(k, hex(a)) for a, w in mine.items() if w != want.get(a) and w not in ripples[a]]
+        bad += [(k, hex(a)) for a in want if got[a] != want[a]]
+        seen += len(mine)
+    res.ok("3-1 rain: BG3 holds its frame's drops (and free cells' ripples), nothing left over, none on the paused menu",
+           seen > 50 and not bad, f"{seen} tiles seen, wrong {bad[:6]}")
+    # the menu whole in the NMI that first shows any of it (the rain and the water leave it its VBlank)
+    lbl = {k: [v[2 * i] | v[2 * i + 1] << 8 for i in range(240)] for k, v in l.values.get("lbl", [])}
+    strip = lambda m: [0 if w & 0x3FF in rain or w == R.BLANK or not w & 0x3FF else w for w in m]
+    last = strip(lbl[540])
+    half = [k for k, m in lbl.items() if any(strip(m)) and strip(m) != last]
+    res.ok("3-1: the pause menu whole one frame after its first words, as on every stage", any(last) and len(half) <= 1, f"frames {half[:8]}")
+    moved = [len({v[0] >> 3 for k, v in l.values.get("wpic", []) if a <= k < b}) for a, b in ((400, 498), (510, 578))]
+    res.ok("3-1: the water moves on during the pause", min(moved) >= 6, f"pictures {moved}")
+    late = [x for x in l.lines if x.startswith("DL ")]
+    res.ok("3-1 rain: no VRAM DMA on a visible line", not late, str(late[:3]))
+
+
+W31_CORE_AT = 800                        # w31fps: both cores burn under the 4 bombers' load
+
+
+def w31_play_scenarios():
+    """3-1 as it is played: w31fps = 4 seats walking and bombing without a rest (tools/coop4_check.py's load), the cores burnt on the
+    way, so the opening and the crash sound play under it; w31wet = wakes and half sunk bodies with the pause opened over them."""
+    ways = ("right", "left", "down", "up")
+    st = [[1, "invincible", 1]]
+    st += [[k, "pad", s, ways[(k // 50 + s) % 4], 49] for k in range(260, 1380, 50) for s in range(4)]
+    st += [[k, "pad", s, "a", 3] for k in range(300, 1380, 60) for s in range(4)]
+    st += [[W31_CORE_AT, "blast", 0, W31_CORES[0]], [W31_CORE_AT + 2, "blast", 2, W31_CORES[1]]]
+    st += [[k, "blast", 0, c] for k, c in ((W31_CORE_AT + 100, W31_CORES[1]), (W31_CORE_AT + 160, W31_CORES[0]))]   # (again, if not)
+    st += [[k, "read", "vs", VOICE_WRAM, 18] for k in range(300, 1380, 2)]
+    st += [[k, "read", "gone", 0x7FFDB2, 1] for k in range(300, 1380, 10)]
+    we = [[1, "invincible", 1], [1, "vramlate"]]
+    we += [[200, "cell", c, 0] for c in (0x12, 0x13, 0x14, 0x1C, 0x1B, 0x1A, 0xB2, 0xB3, 0xB4, 0xBC, 0xBB, 0xBA)]
+    for k in range(310, 470, 40):                                   # there and back again, over their own wakes
+        for s, (a, b) in enumerate((("right", "left"), ("left", "right")) * 2):
+            we.append([k, "pad", s, b if (k - 310) // 40 % 2 else a, 36])
+    for s, a in enumerate(("right", "left") * 2):
+        we += [[480, "pad", s, a, 26]]
+    we += [[500, "pad", 0, "start", 2], [498, "dmalog", 499, 512], [560, "pad", 0, "start", 2]]
+    for k in range(300, 640):
+        we += [[k, "read", n, a, c] for n, a, c in (("wd", 0x1E140, 12), ("wc", 0x1E164, 12), ("x", 0x182A, 4), ("y", 0x1872, 4),
+                                                    ("paused", 0x1D1D, 1))]
+    we += [[k, "read", "regs", 0x0300, 0x40] for k in (440, 530, 555, 620)]
+    we += [[k, "read", "hdma", 0x0AEA, 1] for k in (440, 530, 555, 620)]
+    return [Scenario("w31fps", 1380, steps=st), Scenario("w31wet", 641, steps=we)]
+
+
+def w31_play_eval(logs, boot, tag):
+    res = Result()
+    from sb6.features import voice_sfx, w3water as W
+    l = logs.get("w31fps")
+    if res.ok("3-1 at 4 players: scenario ran", bool(l), ""):
+        fps = [(k, r) for k, r in l.fps if k >= 360]
+        res.ok("3-1 at 4 players: >= 50 fps in every second, the room's opening and its crash sound too",
+               len(fps) >= 16 and min(r for _, r in fps) >= 50, f"worst {min(r for _, r in fps)} at {min(fps, key=lambda f: f[1])[0]}")
+        res.ok("3-1 at 4 players: both cores burnt meanwhile", any(v[0] == 3 for _, v in l.values.get("gone", [])), "")
+        vs = l.values.get("vs", [])
+        sent = lambda v: v[3] | v[4] << 8
+        ready = [v for k, v in vs if W31_CORE_AT - 60 <= k < W31_CORE_AT]
+        n = len(voice_sfx.gate(os.path.join(os.path.dirname(engine.ROM), "..", "assets", "sound"), 0x2B)) // 9 & ~1
+        res.ok("3-1: the crash sound waits whole in the voice ring before the cores burn (asm/game_sfx.asm vs_room)",
+               bool(ready) and all(v[2] == voice_sfx.GATE_CLIP and sent(v) == n for v in ready),
+               f"clip, blocks {sorted({(v[2], sent(v)) for v in ready})}, {n} wanted")
+        play = [v for k, v in vs if k > W31_CORE_AT and v[2] == voice_sfx.GATE_CLIP and v[7] == 1]
+        res.ok("3-1: it plays with nothing sent meanwhile (streamed, it cost a third of every frame)",
+               len(play) > 10 and {sent(v) for v in play} == {n}, f"{len(play)} reads, blocks {sorted({sent(v) for v in play})}")
+    l = logs.get("w31wet")
+    if not res.ok("3-1 wet: scenario ran", bool(l), ""):
+        return res
+    v = {n: dict(l.values.get(n, [])) for n in ("wd", "wc", "x", "y", "regs", "hdma", "paused")}
+    live = lambda k: [i for i in range(W.WAKES) if v["wd"][k][i] < len(W.STEPS) - 1]
+    over, worst = {}, 0                    # (wake, seat) -> passes in a row the body covers more than its edge
+    for k in sorted(v["wd"]):
+        now = {}
+        for i in live(k):
+            c = v["wc"][k][i]
+            for s in range(4):
+                dx, dy = abs(v["x"][k][s] - 16 * (c & 15)), abs(v["y"][k][s] - (c & 0xF0))
+                if dx < 16 and dy < 16:
+                    now[(i, s)] = over.get((i, s), 0) + 1
+                    worst = max(worst, now[(i, s)])
+        over = now
+    seen = sum(bool(live(k)) for k in v["wd"])
+    res.ok("3-1 wet: wakes on the water, none left under a seat's body (gone within 8 frames)", seen > 100 and worst <= 8,
+           f"{seen} frames with wakes, {worst} in a row under a body")
+    on = lambda k: (v["regs"][k][8], v["regs"][k][0x10], v["regs"][k][0x14]) == (0xAA, 0x10, 0x42) and v["regs"][k][0x3E] & 0x40
+    res.ok("3-1 wet: the bodies' windows before the pause and after it, the panel's alone (HDMA 7) during it",
+           on(440) and on(620) and all(v["paused"][k][0] == 1 and v["hdma"][k][0] & 0xC0 == 0x80 and v["regs"][k][0x14] == 0x60
+                                       for k in (530, 555)), " ".join(f"{k}:{v['regs'][k][:0x18].hex()}" for k in (440, 530, 620)))
+    hold = {v["wd"][k] for k in range(515, 558)}
+    res.ok("3-1 wet: the wakes hold during the pause", len(hold) == 1 and bool(live(530)), f"{len(hold)} states")
+    dm = [tuple(map(int, x.split()[1:3])) for x in l.lines if x.startswith("DM ")]
+    last = max((ln for _, ln in dm), default=0)
+    res.ok("3-1 wet: the pause's first NMIs end inside the VBlank (last DMA by line 259: past it the panel's HDMA starts wild)",
+           len(dm) > 20 and all(ln >= 225 for _, ln in dm) and last <= 259, f"{len(dm)} DMAs, lines {min((ln for _, ln in dm), default=0)}-{last}")
+    late = [x for x in l.lines if x.startswith("DL ")]
+    res.ok("3-1 wet: no VRAM DMA on a visible line", not late, str(late[:3]))
+    return res
 
 
 def w31_eval(logs, boot, tag):
@@ -2255,6 +2464,18 @@ def w31_eval(logs, boot, tag):
     if not l:
         res.ok("3-1: scenario ran", False, "")
         return res
+    if logs.get("w31fly"):
+        w31_fly_eval(logs["w31fly"], res)
+    else:
+        res.ok("3-1 flies: scenario ran", False, "")
+    if logs.get("w31water"):
+        w31_water_eval(logs["w31water"], res)
+    else:
+        res.ok("3-1 water: scenario ran", False, "")
+    if logs.get("w31rain"):
+        w31_rain_eval(logs["w31rain"], res)
+    else:
+        res.ok("3-1 rain: scenario ran", False, "")
     g0, e0 = l.value("gone0"), l.value("en0")
     res.ok("3-1: its cores stand at the start, enemies alive", g0 == b"\x00" and e0 and e0[0] > 0,
            f"{g0.hex() if g0 else ''} {e0.hex() if e0 else ''}")
@@ -3188,6 +3409,8 @@ def po_calm():
 def po_louie_scenarios():
     """A Tank left on (3, 5) and a Mole on (9, 9) (asm/poyo.asm !PEND), P1 / P2 walk onto them."""
     st = po_calm()
+    # (its enemies, actors 5-8, held at the top middle: one that wanders into P2 as it gets on takes the Mole away)
+    st += [[k, "poke", a + x, v] for k in range(200, 360, 4) for a, v in ((0x182A, 0x70), (0x1872, 0x30)) for x in range(5, 9)]
     st += [[k, "cell", cell(x, y), 0] for k in (205, 225) for x, y in ((1, 5), (2, 5), (3, 5), (9, 9), (10, 9), (11, 9))]
     for i, (c, kind) in enumerate(((cell(3, 5), 8), (cell(9, 9), 7))):
         st += [[208, "poke", PO_PEND + PO_ACTOR + i, c], [208, "poke", PO_PKIND + PO_ACTOR + i, kind]]
@@ -3259,12 +3482,14 @@ def po_look_eval(logs, boot, tag):
 PO_SFX_FX = [Fixture(f"s{st:02X}_poyo", stage=st, mounts=PO_KINDS, ready=300) for st in STAGES if st != PO_STAGE]
 
 
-def po_sfx_scenarios(w=0, sun=False, row=1, rival=False):
+def po_sfx_scenarios(w=0, sun=False, row=1, rival=False, walkers=False):
     # (1-7's boss comes first: w frames more; 2-7: the Sun Mask kept at the right middle, no wink / kiss: its bounce takes
     # the corners' Poyos)
     st = [[1, "poke", 0x1662 + x, 9] for x in range(5, 24)]
     if sun:
         st += [[k, "poke", 0x1E000 + i, v] for k in range(300, 600 + w, 4) for i, v in ((0x0B, 0xB8), (0x0D, 0x70), (0xB9, 0x7F))]
+    if walkers:                      # its enemies (actors 5-10) held in the middle: they wander (3-1's flies over the soft
+        st += [[k, "poke", a + x, 0x70] for k in range(1, 580 + w, 4) for a in (0x182A, 0x1872) for x in range(5, 11)]   # blocks) and reach the riders
     if rival:                        # 2-6: its rival (actor 4, the Magnet Bomber) held in the middle, its hits kept: it bombed
         st += [[k, x[0], 4, *x[1:]] for k in range(1, 580 + w, 4) for x in (("place", 7, 7),)]   # the riders
         st += [[k, "poke", 0x1662 + 4, 9] for k in range(1, 580 + w, 4)]
@@ -4950,8 +5175,9 @@ def voice_eval(kind, stage, tag):
                        and not (kind == "clear" and asked and k >= asked[0]))
                    and aram[crowd.HIGH_LO - len(b):crowd.HIGH_LO] == b, "")
             return res
-        back = [k for k in sorted(vs) if k > k0 and vs[k][0] == 0xA5 and vs[k][2] == VOICE_B
-                and (vs[k][3] | vs[k][4] << 8) == len(b) // 9 and vs[k][7] == 2 and bok.get(k, b"\0")[0] == 1]
+        # (then the gate's sound is loaded below it where both fit: clip VOICE_B + 1, asm/game_sfx.asm vs_room)
+        back = [k for k in sorted(vs) if k > k0 and vs[k][0] == 0xA5 and bok.get(k, b"\0")[0] == 1 and (vs[k][2] == VOICE_B + 1
+                or vs[k][2] == VOICE_B and (vs[k][3] | vs[k][4] << 8) == len(b) // 9 and vs[k][7] == 2)]
         res.ok(f"{sn} voice {kind}: then part B goes back to the ring's top on idle time ($7F:FBB1 = 1)", bool(back),
                f"back at {back[:1]}")
         if back and kons:

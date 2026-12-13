@@ -4357,6 +4357,32 @@ print "SYM clown_killseats ", hex(killseats)
 !WLIST = $7FF7B0          ; enemy actors this frame, $FF-terminated (24 at most + 1)
 
 
+; 3-1's fly (Unity's FlyMovimentController = the ghost's: over the soft blocks, not over walls, bombs or the cores, which are
+; no Destructibles): SB5's walker with the soft blocks' bit ($20) out of its cell mask $167A, but with a core right ahead
+sb6_fly:
+    lda $1632,x                 ; facing: 1 right, 2 down, 3 left, 4 up
+    and #$07
+    phx
+    tax
+    lda.l .ahead,x
+    plx
+    clc
+    adc $16AA,x
+    cmp #!CORE0
+    beq .core
+    cmp #!CORE1
+    beq .core
+    lda $167A,x
+    and #$DF
+    bra +
+.core:
+    lda $167A,x
+    ora #$20
++   sta $167A,x
+    jml $C34B5A
+.ahead:
+    db $00,$01,$10,$FF,$F0,$00,$00,$00
+
 sb1_spring:
     lda #$00
     bra sb1w
@@ -6073,6 +6099,7 @@ po_arc:
 end:
 
 print "SYM sb6_poyo ", hex(sb6_poyo)
+print "SYM sb6_fly ", hex(sb6_fly)
 print "SYM sb6_gurorin ", hex(sb6_gurorin)
 print "SYM clown ", hex(clown)
 print "SYM clown_start ", hex(clown_start)

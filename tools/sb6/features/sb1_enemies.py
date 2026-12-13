@@ -155,7 +155,7 @@ KINDS = {
     # SB5's fly, type $11 (only in SB5's zone 3 stages): type 01's walker record as the other kinds (SB5's fly is object
     # type 9, whose animations are not ours), its archive $13 / palette $11 rewritten (colors8: SB5's palette is 8 colors, 7 of Unity's (k-means) in place:
     # bank $81 has no room for a new one)
-    "fly": dict(type=0x11, sheet="sb6_fly", cell=(32, 32, 8, 16), fit=True, page=1, colors8=True,
+    "fly": dict(type=0x11, sheet="sb6_fly", routine="sb6_fly", cell=(32, 32, 8, 16), fit=True, page=1, colors8=True,
                 anims=[[(0, 6), (1, 6)]] * 4),
     # 2-7's boss, SB6 Unity's Sun Mask: 1-7's clown's engine (asm/sb1_enemies.asm sun_*, its faces on BG2:
     # features/sunmask.py); its OBJ effects as the clown's (tools/sun_assets.py: stars, explosions, heart, eyes)
@@ -756,7 +756,7 @@ def sun_defs(sun):
     from . import sunmask, world2
     a = sun["at"]
     from . import world3
-    d = dict(SSTAGE=world2.STAGE7, SNEXT=world2.NEXT_WORLD, W3ENTER=world3.SYMS["w3_enter"], W3STAGE=f"${world3.FIRST:02X}", SDATA=a & 0xFFFF, SBANK=a >> 16, SLONG=a,
+    d = dict(SSTAGE=world2.STAGE7, SNEXT=world2.NEXT_WORLD, W3ENTER=world3.SYMS["w3_enter"], W3STAGE=f"${world3.FIRST:02X}", CORE0=f"${16 * world3.CORES[0][0][1] + world3.CORES[0][0][0]:02X}", CORE1=f"${16 * world3.CORES[1][0][1] + world3.CORES[1][0][0]:02X}", SDATA=a & 0xFFFF, SBANK=a >> 16, SLONG=a,
              SHP=10,                 # Unity's life
              SDOWNT=120, SYTOP=0xD0, SX0=0x78, SY0=0x58,     # 2 s coming down (its intro flow, half Unity's speed: the owner's)
              SDOWN=((0x58 + 0x30) << 8) // 120,

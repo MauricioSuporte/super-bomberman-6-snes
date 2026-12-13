@@ -19,6 +19,11 @@
 ;   !SLOT on: the ring of !CRRING pieces !CRHOLD frames, their blink, then the crash sound (voice ring clip 5:
 ;   features/voice_sfx.py GATE_SOUND; loaded into the ring as the pieces show) and the !CRN thrown pieces along their
 ;   paths, the last !CRBLINK frames blinking; then the page is free again.
+; w3s_rain (NMI, first in the chain of $C0:F41D): the rain on BG3 (features/w3rain.py: tiles, then per frame the map words
+;   that change, sent by one DMA of mode 4 = [address, word] into $2116-$2119, and its ripples, drawn on free cells only).
+;   w3s_task starts it as the screen lights up; until the fight starts ($0AEE: "STAGE 3-1" is on BG3) the words on that
+;   text, last in each frame's list, are not sent; the pause clears it, then it goes on round the
+;   menu's panel (w3s_rainp, from asm/pause.asm's NMI part, after the menu's rows: whole lines); a forced blank (the stage being left) or another mode ends it.
 ; State: $7F:FDB1 step, $7F:FDB2 cores gone (bits), $7F:FDB3 frames, $7F:FDB4 crash on, $7F:FDB5 its OBJ page,
 ; $7F:FDB6 its frames (word), $7F:FDB8 scratch (word), $7F:FDF8 count (word) (docs/FREE_SPACE.md).
 
@@ -50,6 +55,12 @@ org !ORG
 !BN   = $7FFDF3               ;   (scratch)
 !BQ   = $7FFDF4               ;   (scratch word)
 !BV   = $7FFDF6               ;   (scratch word)
+!RN   = $7FFDFA               ; the rain: 0 off, 1 its tiles to send, 2 on, 3-5 paused: the menu not drawn, drawn, the rain round it (w3s_rainp)
+!RF   = $7FFDFB               ; (word) its frame x 10
+!RS   = $7FFDEE               ; its frame's words sent: 0 all, 1 those off the start's text, 2 off the pause's panel
+!WC   = $7FE107               ; the water: its frame (48 a round), scratch
+!WC2  = $7FE10C
+!RE   = $7FFDFD               ; (word) the end of its frame's ripples
 !SLOT = 112                   ; OAM slots !SLOT .. !SLOT+7 (the clown's / Sun Mask's range: not on this stage)
 !CRL  = !CRBANK<<16
 
@@ -64,6 +75,9 @@ w3s_start:
     sta.l !DT
     sta.l !DT+1
     sta.l !PEND
+    sta.l !RN
+    sta.l !WC
+    jsl !WRESET                 ; (asm/w3water.asm)
     lda #!STAGE+3               ; not cleared yet: its exit's celebration, the Hall's chip part reveal (world3.PEND)
     jsl $C20372
     bcs +
@@ -220,14 +234,15 @@ w3s_task:
 +   lda.l !STEP
     bne .watch
     lda.l $7E1052               ; the map is in
-    beq .out
-    lda $1D50
+    bne +
+    brl .out
++   lda $1D50
     clc
     adc #!BIAS
     sta $1D50
     lda #$01
     sta.l !STEP
-    bra .out
+    brl .out
 .watch:
     jsr bobtick
     lda.l !RT                   ; the roof on BG1 (its own pixels over the sprites and the flames) as the screen starts
@@ -243,6 +258,16 @@ w3s_task:
     lda.l $7E1D1A
     and #$FD
     sta.l $7E1D1A
++
+    lda.l !RN                   ; the rain, from the moment the screen starts to light up
+    bne +
+    lda.l $7E0300
+    bmi +
+    lda #$00
+    sta.l !RF
+    sta.l !RF+1
+    lda #$01
+    sta.l !RN
 +
     ldx #$00                    ; core 0
     jsr core
@@ -549,6 +574,7 @@ w3s_seq:
 exitw:
     lda.l $7E1CC8
     bpl .out
+    jsl !WOFF                   ; (the windows are the celebration's)
     lda.l !PEND
     bpl .end
     lda.l !CST
@@ -792,6 +818,11 @@ qent:                           ; (M/X 16-bit) SB5's VRAM queue: 64 bytes of til
 w3s_oam:
     php
     sep #$30
+    lda.l $7E1031
+    cmp #!STAGE
+    bne +
+    jsl !WTICK                  ; the seats in the water (asm/w3water.asm)
++
     lda.l !CST
     beq +
     lda.l $7E1031
@@ -1009,6 +1040,261 @@ thrown:                         ; (M/X 16-bit) A = frame
     jsr high
     rts
 
+; ---- the rain (NMI; DB a bank with the PPU's registers) ----
+w3s_rain:
+    php
+    sep #$30
+    lda.l !RN
+    beq .next
+    lda.l $7E1031
+    cmp #!STAGE
+    bne .stop
+    lda.l $7E0300               ; (INIDISP's shadow)
+    bmi .stop
+    lda.l !RN
+    cmp #$01
+    beq .first
+    cmp #$03                    ; (the pause's frames too, once its menu is drawn: that needs the whole VBlank)
+    beq .first
+    cmp #$04
+    beq .first
+    cmp #$05
+    beq +
+    lda.l $7E1D1D
+    bne .first
++   jsr sea
+.first:
+    lda.l $7E1D1D
+    bne .pause
+    lda.l !RN
+    cmp #$01
+    beq .tiles
+    lda.l $7E0AEE               ; the fight on: every word, else those off the start's text
+    and #$7F
+    beq +
+    lda #$00
+    bra ++
++   lda #$01
+++  jsr rain
+    jsl !WNMI                   ; the seats' wakes (asm/w3water.asm), over it
+    lda #$02
+    bra .set
+.stop:
+    jsl !WOFF
+    lda #$00
+.set:
+    sta.l !RN
+.next:
+    plp
+    jml !RNEXT
+.tiles:
+    rep #$20
+    lda.w #$1801
+    sta $4300
+    lda.w #!RCHR
+    sta $4302
+    lda.w #!RCHRN
+    sta $4305
+    lda.w #!RCHRV
+    sta $2116
+    sep #$20
+    lda #!RBANK
+    sta $4304
+    lda #$80
+    sta $2115
+    lda #$01
+    sta $420B
+    rep #$20                    ; the wakes' (asm/w3water.asm: BG1)
+    lda.w #!WCHR
+    sta $4302
+    lda.w #!WCHRN
+    sta $4305
+    lda.w #!WCHRV
+    sta $2116
+    sep #$20
+    lda #!WCBANK
+    sta $4304
+    lda #$01
+    sta $420B
+    lda #$02
+    bra .set
+.pause:
+    lda.l !RN
+    cmp #$02
+    bne .next
+    rep #$20                    ; PAUSE!'s rows blank before SB5's VRAM queue (after this) writes it; the menu writes the
+    lda.w #$4000+32*14+4          ; panel's others but 3 (w3s_rainp: this VBlank has no time left); round the panel the
+    jsr blank                   ; paused rain takes its own drops away
+    lda.w #$4000+32*15+4
+    jsr blank
+    sep #$20
+    lda #$03
+    bra .set
+
+blank:                          ; (M 16-bit, kept) BG3 map from A: word 0 (tile 0), 24 times
+    sta $2116
+    lda.w #$1809                ; (fixed source)
+    sta $4300
+    lda.w #rzero
+    sta $4302
+    lda.w #$0030
+    sta $4305
+    sep #$20
+    lda.b #rzero>>16
+    sta $4304
+    lda #$80
+    sta $2115
+    lda #$01
+    sta $420B
+    rep #$20
+    rts
+
+w3s_rainp:                      ; (JSL from asm/pause.asm pause_nmi, the menu's rows sent; M/X 8-bit) the paused rain
+    lda.l !RN
+    cmp #$03
+    bcc +
+    lda.l $7E1031
+    cmp #!STAGE
+    bne +
+    lda $4212                   ; (no VBlank left: next NMI)
+    bpl +
+    lda.l !RN
+    cmp #$05
+    bcs ++
+    inc a
+    sta.l !RN
+    cmp #$04                    ; (the menu's first NMI: it ends at line ~255 without us)
+    beq +
+    rep #$20
+    lda.w #$4000+32*10+4        ; the panel's rows the menu does not write, inside its sides
+    jsr blank
+    lda.w #$4000+32*13+4
+    jsr blank
+    lda.w #$4000+32*16+4
+    jsr blank
+    sep #$20
+    bra +
+++
+    lda #$02
+    jsr rain
++   rtl
+
+; the field's water (sb1_stages' animation 0, hold 0 in stage_anim's table): 8 frames a picture, each sent straight from
+; ROM in 4 parts, one a frame; by the NMI, so it moves on while the stage is paused
+sea:                            ; (M/X 8-bit)
+    lda.l !WC
+    inc a
+    cmp #!WPASS
+    bcc +
+    lda #$00
++   sta.l !WC
+    and #$07
+    cmp #$04
+    bcs .out
+    asl a
+    tay                         ; Y = part x 2
+    lda.l !WC                   ; X = (picture x 4 + part) x 2
+    and #$F8
+    sta.l !WC2
+    tya
+    ora.l !WC2
+    tax
+    lda #$80
+    sta $2115
+    lda #!WBANK
+    sta $4304
+    rep #$20
+    lda.l wsrc,x
+    sta $4302
+    lda.w #$1801
+    sta $4300
+    tyx
+    lda.l wvr,x
+    sta $2116
+    lda.l wsz,x
+    sta $4305
+    sep #$20
+    lda #$01
+    sta $420B
+.out:
+    rts
+wsrc:
+    dw !WSRC
+wvr:
+    dw !WVR
+wsz:
+    dw !WSZ
+
+rain:                           ; (M/X 8-bit; leaves them 8-bit) A = !RS
+    sta.l !RS
+    lda #$80
+    sta $2115
+    lda #!RBANK
+    sta $4304
+    rep #$30
+    lda.l !RF
+    tax
+    clc
+    adc.w #10
+    cmp.w #10*!RLOOP
+    bcc +
+    lda.w #$0000
++   sta.l !RF
+    lda.w #$1604                ; A -> $2116, $2117, $2118, $2119
+    sta $4300
+    lda.l !RBANK<<16|!RTAB,x
+    sta $4302
+    lda.l !RBANK<<16|!RTAB+6,x
+    tay                         ; Y = its ripples
+    lda.l !RBANK<<16|!RTAB+10,x ; (their end: the next frame's entries)
+    sta.l !RE
+    lda.l !RS
+    and.w #$00FF
+    beq .all
+    cmp.w #$0001
+    beq .text
+    lda.l !RBANK<<16|!RTAB+8,x
+    sta.l !RE
+    lda.l !RBANK<<16|!RTAB+2,x
+    bra .send
+.text:
+    lda.l !RBANK<<16|!RTAB+4,x
+    bra .send
+.all:
+    tya
+.send:
+    sec
+    sbc.l !RBANK<<16|!RTAB,x
+    beq +
+    sta $4305
+    sep #$20
+    lda #$01
+    sta $420B
+    rep #$20
++   tyx
+-   txa
+    cmp.l !RE
+    bcs +
+    lda.l !RBANK<<16|$0004,x    ; its cell: free?
+    tay
+    lda $1052,y
+    and.w #$00FF
+    bne ++
+    lda.l !RBANK<<16,x
+    sta $2116
+    lda.l !RBANK<<16|$0002,x
+    sta $2118
+++  txa
+    clc
+    adc.w #6
+    tax
+    bra -
++   sep #$30
+    rts
+
+rzero:
+    db $00
+
 roof:                           ; [cell, roof metatile] ... $FF: drawn on BG1 when the map is in
     db !ROOF
     db $FF
@@ -1026,6 +1312,8 @@ ladder:
     db $FF
 
 print "SYM w3s_start ", hex(w3s_start)
+print "SYM w3s_rain ", hex(w3s_rain)
+print "SYM w3s_rainp ", hex(w3s_rainp)
 print "SYM w3s_open ", hex(w3s_open)
 print "SYM w3s_oam ", hex(w3s_oam)
 print "SYM w3s_none ", hex(w3s_none)

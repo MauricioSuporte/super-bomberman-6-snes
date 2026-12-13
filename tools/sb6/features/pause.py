@@ -256,6 +256,7 @@ def apply(rb):
     data = rb.alloc(["free_c7_sheets", "stream_ee"], blob, "pause menu: BG3 glyphs, frame, text rows, window HDMA")
     if data >> 16 != (data + len(blob) - 1) >> 16:
         raise BuildError("pause: tables across a bank (one DMA source bank)")
+    from . import world3
     region = rb.regions["bulk"]
     defs = {"ORG": f"${region.cursor:06X}", "GLYPHS": f"${data:06X}", "GLYPHBYTES": str(len(tiles)),
             "SCREENS": f"${data + len(tiles):06X}", "SCRBYTES": str(32 * 2 * NROWS),
@@ -268,6 +269,7 @@ def apply(rb):
             "RIGHT": f"${fw['r']:04X}", "BLANK": f"${BLANK:04X}",
             "LS0": f"${0x2000 | PAL_LABEL << 10 | LABEL_TILE:04X}",
             "BOSSNUM": ",".join(f"${b:02X}" for b in boss_numbers()), "INTROBOSS": f"${INTRO_BOSS:02X}", "HALL": "$33",
+            "RAINP": f"${world3.SYMS['w3s_rainp']:06X}",
             "LVRAM": f"${BG3_MAP + 32 * LABEL_ROW:04X}", "LC0": str(LEFT + 1), "LC1": str(RIGHT - 1)}
     runs, syms = asar.assemble_into(rb.d, ASM, defs)
     start, end = region.cursor, syms["end"]

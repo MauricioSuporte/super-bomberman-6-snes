@@ -595,6 +595,22 @@ vs_bout:
     plp
     rts
 
+; C set: the gate's sound fits the ring whole below part B (X = the record, 16-bit; M 8-bit, kept)
+vs_room:
+    rep #$20
+    lda.l !VOICE_TAB+14+5*!VS_GATE,x
+    beq +
+    clc
+    adc.l !VOICE_TAB+14+5*!VS_BCLIP,x
+    dec a
+    cmp.l !VOICE_TAB+9,x
+    bcs +
+    sep #$21
+    rts
++   sep #$20
+    clc
+    rts
+
 vs_gate:
     xba
     lda.l !vs_on
@@ -603,8 +619,11 @@ vs_gate:
     xba
     cmp #$03                ; (no ring: nothing to load, SB5's sound at the opening)
     rts
-+   jsr vs_bout             ; B's ARAM goes to the clip
-    xba
++   lda.l !vs_clip          ; (in the ring already, or on its way there: where it is)
+    cmp #!VS_GATE
+    beq +
+    jsr vs_bout             ; B's ARAM goes to the clip
++   xba
     cmp #$03
     beq .load
     lda #!VS_GATE
@@ -623,6 +642,9 @@ vs_gate:
     lda.l !vs_play
     cmp #$01                ; (a voice plays: its blocks stay)
     beq .done
+    lda.l !vs_clip
+    cmp #!VS_GATE
+    beq +
     lda #!VS_GATE
     sta.l !vs_clip
     lda #$00
@@ -631,6 +653,9 @@ vs_gate:
     sta.l !vs_sent+1
     sta.l !vs_pos
     sta.l !vs_pos+1
+    bra .done
++   lda #$00                ; (the rest of it, if any)
+    sta.l !vs_play
     bra .done
 
 ; A = 1-3 (M 8-bit)
@@ -990,6 +1015,18 @@ vs_run:
     bne ++
     lda #$01                ; B is back: the cornered sound may play again
     sta.l !vs_bok
+    jsr vs_room             ; the gate's sound kept ready below it, where it fits (sent on idle time during the
+    bcc ++                  ; stage; streaming it at the stage's end cost 4 seats a third of every frame)
+    lda #!VS_GATE
+    sta.l !vs_clip
+    rep #$20
+    lda #$0000
+    sta.l !vs_sent
+    sta.l !vs_pos
+    sep #$20
+    lda #$00
+    sta.l !vs_play
+    rts
 ++  lda #$02
     sta.l !vs_play
 +++ rts

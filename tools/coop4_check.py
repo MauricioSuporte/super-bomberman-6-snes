@@ -34,7 +34,7 @@ from sb6.features.world2 import BOSSES as BOSSES2, CHAIN as CHAIN2, STAGE7  # no
 from sb6.features.world3 import CHAIN as CHAIN3  # noqa: E402
 
 MESEN = os.environ.get("MESEN", "D:/sb6-tools/mesen/Mesen.exe")
-ROM = os.path.join(ROOT, "build", "Super Bomberman 6.sfc")
+ROM = os.environ.get("SB6_ROM", os.path.join(ROOT, "build", "Super Bomberman 6.sfc"))
 OUT = os.path.join(ROOT, "build", "coop4")
 MIN_FPS = 50                     # (SB5's own 1-1 measures 53-60 under this load)
 ESC_STEPS = 5                    # cells to the bomb spot, then to the hiding spot (a bomb burns in ~2.5 s)

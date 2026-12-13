@@ -160,6 +160,7 @@ def _jobs():
                      for st in S.PORTAL_NEXT]
     out["portal"].append((S.portal_fx(0x0D), S.clock_carry_scenarios(), S.clock_carry_eval, "s0D_clock_carry"))
     out["portal"].append((S.stage_fx(0x2B), S.w31_scenarios(), S.w31_eval, "s2B_w31"))
+    out["portal"].append((S.stage_fx(0x2B), S.w31_play_scenarios(), S.w31_play_eval, "s2B_w31play"))
     out["spawn"].append((S.SHIELD_FX, S.shield_scenarios(), S.shield_eval, "s0D_shield"))
     out["spawn"].append((S.out_fx(0x0D), S.shield_rejoin_scenarios(), S.shield_rejoin_eval, "s0D_shield_rejoin"))
     out["items"] = [(S.stage_fx(st), S.items_scenarios(), S.items_eval(st), f"s{st:02X}_4p_items")
@@ -182,7 +183,7 @@ def _jobs():
                  (S.PO_MIX_FX[1], S.po_spring_scenarios()[1:], S.po_jump_eval, "s24_louie_jump")] + [
                  (f, S.po_mix_scenarios(), S.po_mix_eval(f.mounts, f in S.PO_MIX_FX), f.name) for f in S.PO_MIX_FX + S.PO_NEXT_FX] + [
                  (f, S.po_sfx_scenarios(400 if f.stage in (0x68, 0x6A) else 0, f.stage == S.SUN_STAGE,
-                                                3 if f.stage in (0x26, S.SUN_STAGE) else 1, f.stage == 0x26), S.po_sfx_eval(f.stage), f"{f.name}_sfx") for f in S.PO_SFX_FX]
+                                                3 if f.stage in (0x26, S.SUN_STAGE) else 1, f.stage == 0x26, f.stage in (0x10, 0x11, 0x2B)), S.po_sfx_eval(f.stage), f"{f.name}_sfx") for f in S.PO_SFX_FX]
     out["items"].append((S.FX_A, S.magnet_scenarios(), S.magnet_eval(S.FX_A), f"{S.FX_A.name}_magnet"))
     out["items"].append((S.LA_FX, S.magnet_louie_scenarios(), S.magnet_louie_eval, "s0D_la_magnet"))
     out["louies"] = [(S.LA_FX, S.louie_scenarios_a(), S.louie_eval("a")), (S.LB_FX, S.louie_scenarios_b(), S.louie_eval("b")),

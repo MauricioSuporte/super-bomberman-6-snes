@@ -809,7 +809,7 @@ script accumulator (`61` = add).
   STAGE / text rows, and at the resume the blank rows and the stage's BG3
   tiles back, which went in at lines 2-9 before). The HUD's redraw after a
   pause / the stage load is queued in 4 parts, one per check (`full_part`).
-  QA: `vramlate` steps log every DMA into VRAM on a visible line ("DL").
+  QA: `dmalog a b` steps log every DMA with its line ("DM": where an NMI's time goes); `vramlate` steps log every DMA into VRAM on a visible line ("DL").
   VRAM reads (`$2139`/`$213A`, VMAIN `$80`): the first word after setting
   the address comes twice, so one dummy word read first.
 * Hack (`tools/sb6/features/pause.py`, `asm/pause.asm`): in the Normal
@@ -1941,10 +1941,42 @@ script accumulator (`61` = add).
 * A World 3 stage's exit (Unity's World3EndStagePortalEnemyCleanup): once a seat is on it (`$1CC8` bit 7 and `!STEP` >= 4)
   every enemy still alive dies as by a flame: `knight_hit` (asm/world1.asm, SB5's enemy flame test `$C3:49EC`) gives it
   its last hit (`$1662,x` = 1, `$085F` = 0, on through `$C3:49F3`: SB5's death, puff and sound). Checked by the w31 scenario.
+* 3-1's rain (Unity's Stage31RainEffect; `features/w3rain.py`, `w3s_rain` in `asm/w3stage.asm`): on BG3's field rows 5-27
+  (blank in a stage but "STAGE n-m" on rows 14-15, columns 11-20, until the fight starts, `$0AEE`, and the pause: it starts as
+  the screen lights up, and a frame's words on that text, last in its list, are not sent before the fight), priority tiles, no new
+  color: BG3 palette 7 entry 2 (CGRAM 30, 232 240 248) for a drop's body and palette 2 entry 3 (CGRAM 11, 120 192 248) for
+  its fainter pixels. 48 tiles at BG3 `$1A0` (VRAM `$5D00-$5E7F`), 17.6 KB in `title_fc`: 96 drops laid out over 160 frames
+  that repeat; per frame only the map words that change, `[address, word]`, sent by one general DMA of mode 4 to `$2116`
+  (A -> `$2116-$2119`: scattered VRAM words without a CPU loop; ~90 bytes a frame). Ripples (3 words at most a frame) are
+  written by the CPU only over a free cell (`$1052` = 0). First in the NMI chain of `$C0:F41D`, before SB5's VRAM queue; the
+  pause clears PAUSE!'s rows in the NMI that sends it, the panel's rows 10 / 13 / 16 one NMI after the menu's first (no `sea` before: the menu's first NMI needs the whole VBlank), so its text goes over them, and it rains on round the menu's panel
+  (`w3s_rainp`, called by `pause_nmi` after the menu's rows; a frame's words are sorted: off the panel, on it, on the start's
+  text). `$7F:FDFA` 0 off / 1 tiles / 2 on / 3 pause.
+* 3-1's players in the water (Unity's World3WaterRippleTrail / PlayerWaterSubmersionEffect; `features/w3water.py`,
+  `asm/w3water.asm`, unpaused main loop passes from `w3s_oam`: the bodies every second one): (1) a seat leaving a cell of open free water leaves a wake
+  there (U open behind it, 4 pictures, ~0.65 s), drawn once its body is wholly off the cell and gone as soon as a seat comes
+  over it: BG1 (the roof's layer, see-through there; cell (c, r) = `$3000 + 64 r + 2 c`) without priority = over the BG2
+  field, under every sprite; 22 tiles at `$340` (VRAM `$3400`, BG1's lower screen, never shown) in the rain's colors (CGRAM 30
+  = palette 1 entry 14, CGRAM 11 = palette 0 entry 11), 12 slots of 4 `[address, word]` sent whole by a mode 4 DMA after the
+  rain's (an unused slot points at BG3 map row 31, never shown). (2) the lower 8 lines of
+  each bomber half water: windows 1 / 2 from HDMA 6 (mode 4 on `$2126`, 2 tables in WRAM) around them, where OBJ is off
+  the main screen (TMW) and on the subscreen (`$0310` = `$10`) and BG2 is averaged with it (`$0308` = `$AA`, `$0313` = `$12`,
+  `$0314` = `$42`): translucent in any OBJ palette, in the sprite's own shape; only sprites change in a window, so one
+  window can cover several seats on the same lines (more than 2 at once). None on a Louie, a bomb, a soft block, the
+  opened ladder, dead. Off while paused (the panel's windows) and from the moment a seat is on the exit (the celebration's).
+* While `$1D1D` = 1 SB5 skips the tasks whose type (`$0AF1,slot`: the byte after the `dl` of `JSL $C020A1`) is `$11-$7C`
+  (`$C0:2303`); `$7D-$7F` and up to `$10` (the pause's own) run on. 3-1's water moves on
+  during the pause (Unity's) because the NMI sends it (`sea` in `asm/w3stage.asm`): straight from ROM, 4 parts of a picture in
+  its first 4 frames of 8, so it also skips the copy into SB5's VRAM queue (172 bytes of MVN a frame).
 * Music: 3-1 = the owner's stage-1-swamp-attack.mid (`midi_song` `w31m`), the Hall = level-warp-screen.mid (`w3hm`), by
   instrument on SB2's samples as 2-6's, the bass on entry `$26` (never SB2's `$09`, the owner's rule); the Hall plays no
   start jingle (`gs_sound` swallows group 0 `$20` in mode `$33`, Unity's has none); 3-1's type 01 `FF A0 08` / type 0E `42 08 00` (`$C632AE` / `$C632BA`, copied
   into the Hall's record too) -> id 6 (`sb1_music.ZONE3_SCRIPTS`), `sb1m_song` uploads the stage's own list.
+* 3-1's flies pass over the soft blocks (Unity's FlyMovimentController is a ghost's, SB3's too): `sb6_fly`
+  (`asm/sb1_enemies.asm`) takes bit 5 out of the actor's cell mask `$167A` (`$E8`; `$C3:4DD9`, `$C3:457E`) before SB5's walker
+  `$C3:4B5A`; with a core right ahead the bit is back (Unity's CoreMechanisms are no Destructibles).
+* 3-1 at 4 players: the room's crash sound streamed at the cores' end was a third of every frame (34-41 fps for a second);
+  a gate's sound that fits the voice ring below part B (`vs_room`) is now loaded on idle time after "start" and waits there.
 * 3-1's enemies: SB5's fly (type `$11`, archive `$13`, palette `$11`) drawn as SB6 Unity's Fly (`sb1_enemies.KINDS`
   "fly": Unity's Fly prefab's child "Movimentation" (Fly_0 / Fly_1, 0.1 s each, 4 px up), type 01's walker record (SB5's fly is object type 9: its animations are not T 7's), 7 colors in SB5's 8-color
   palette `$11` (bank `$81` has no room for a new one); `tools/unity_enemy_sheet.py` `sb6_fly`, its shadow in the picture). SB5's old fly tiles stay (bank `$C5`'s archive table names the set 8 archives, as type 04's).

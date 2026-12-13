@@ -440,6 +440,7 @@ pause_nmi:
     bpl .out
     lda.l !scr                      ; every NMI, after SB5's queue: its PAUSE! / WORLD writes (fills
     jsr rows                        ; of whole rows) keep coming for a few frames
+    jsl !RAINP                      ; 3-1's rain goes on round the panel (asm/w3stage.asm w3s_rainp)
 .out:
     plp
     rtl

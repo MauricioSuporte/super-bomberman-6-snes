@@ -93,6 +93,10 @@ Super Bomberman 6: SNES ROM hack of *Super Bomberman 5 (USA)*. See README.md
   room `sb6_2-7` (`flames_only`), music `w27m` (boss-machine.mid, organ = sample `$08`; SB2's own 3-7 song, squeezed into the ARAM, was rejected), then World 3 (`$2B`);
   `qa_check.py boss27` (screenshots of every frame: `tools/qa/sun_screen.py`). SB5's
   other zone 2 stages `$1D-$22` are out (their maps freed). Its stages go through every stage suite, coop4 and flames.
+* 3-1's rain (`features/w3rain.py`, BG3, two HUD colors), wakes (BG1, under the sprites) and bodies under water (`features/w3water.py`, `asm/w3water.asm`)
+  and its moving water (`sea`) run from the NMI (`w3s_rain` in `asm/w3stage.asm`), rain and water in the pause too;
+  details in docs/ROM_MAP.md; `qa_check.py portal` (`w31rain`, `w31water`, `w31wet`, `w31fps` = 4 seats bombing, >= 50 fps, `w31fly`: its flies
+  pass over soft blocks, `sb6_fly`).
 * Title menus as Unity's: `features/options.py` (menu `$1036` 0 = GAME MODES / ACHIEVEMENTS / OPTIONS, 5 = GAME
   MODES -> NORMAL GAME / BATTLE GAME, 3 = OPTIONS: DISCORD -> QR code from `assets/options/discord_qr.png`, RESET
   SAVE -> Unity's confirm box; 4 = QR / box; BG3 set 5 arrangements 6-12); new options go in OPTIONS. SB5's Options,
@@ -255,7 +259,8 @@ exec callback at `$C0:0AF9` (end of the pad reader).
   after each voice; 1-3 / 1-6: a range of its own) that the main loop refills with Hudson's port-1 transfer, on idle
   time unless the voice is about to catch up (the driver answers port 1 every ~100 lines: start under line 185,
   give up at 195, stop at 200). With 4 players there is no idle time: "start" is `START_STEPS` semitones lower
-  where its ring is small. `qa_check.py voice` checks no underrun / overwrite, no lost pass, part B back and the
+  where its ring is small. A gate's sound that fits the ring below part B (`vs_room`)
+  is loaded once "start" is over and waits there: streamed, it took 3-1 to 34-41 fps. `qa_check.py voice` checks no underrun / overwrite, no lost pass, part B back and the
   cornered sound played to its end.
 * Stage music is Hudson's (World 1 included). 1-1 to 1-5 and 1-7 play SB1's World 1-4 and 6 songs and its boss song
   converted to Hudson songs (`features/sb1_music.py` `STAGES`, from `assets/sound/sb1_w<n>_song.txt`,

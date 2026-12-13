@@ -328,7 +328,9 @@ def _script_tail(rb, a):
 
 STAGE_ASM = os.path.join(ROOT, "asm", "w3stage.asm")
 CODE_REGION = "music_fe"         # World 3 stages' code and tables (bank $E4 is full; their code reads its data long)
+WATER = {}                         # 3-1's water pictures in ROM (sb1_stages _anim_code): at, hold, vram, size, n
 STAGE_INFO = {}                    # sb1_stages' result for "sb6_3-1" (build.py)
+RAIN_HOOK = 0xC0F41D               # JSL in SB5's NMI after the OAM DMA, before its VRAM queue (cham_nmi's, ...): w3s_rain first
 OPEN_K = 2                         # its animation of the room opened (sb1_stages anim_groups: water, cores, opened)
 
 
@@ -481,6 +483,25 @@ def stage_code(rb):
     puff, pn = puff_data(rb.d)
     pa = rb.alloc(CODE_REGION, puff, "World 3: 3-1's cores' death = SB5's enemy death puff, its frames (world3.puff_data)")
     defs.update(PUFF=f"${pa:06X}", PUFFN=str(pn), CMDENEMY=f"${game_sfx.CMD_ENEMY:02X}")
+    from . import w3rain
+    nmi = bytes(rb.d[off(RAIN_HOOK):off(RAIN_HOOK) + 4])          # (chained: whatever the NMI calls there now)
+    if nmi[0] != 0x22:
+        raise BuildError(f"world3: no JSL at the rain's NMI hook ({nmi.hex()})")
+    from . import w3water
+    cells = [cell(xy) for xy in LADDER]
+    wakes = w3water.code(rb, CODE_REGION, cells)
+    defs.update({k: f"${w3water.SYMS[s]:06X}" for k, s in (("WRESET", "w3w_reset"), ("WTICK", "w3w_tick"),
+                                                             ("WOFF", "w3w_off"), ("WNMI", "w3w_nmi"))})
+    wt, parts = WATER, 4            # a picture goes in `parts` pieces, one a frame from its first
+    if not wt or wt["hold"] != 8 or wt["size"] % 32:
+        raise BuildError(f"world3: 3-1's water animation is not as w3stage.asm's `sea` needs it ({wt})")
+    tl = wt["size"] // 32
+    cut = [32 * (tl * k // parts) for k in range(parts + 1)]
+    words = lambda vs: ",".join(f"${v:04X}" for v in vs)
+    defs.update(WBANK=f"${wt['at'] >> 16:02X}", WPASS=str(wt["hold"] * wt["n"]),
+                WSRC=words((wt["at"] & 0xFFFF) + wt["size"] * p + c for p in range(wt["n"]) for c in cut[:-1]),
+                WVR=words(wt["vram"] + c // 2 for c in cut[:-1]), WSZ=words(b - a for a, b in zip(cut, cut[1:])))
+    defs.update(w3rain.apply(rb), **wakes, RNEXT=f"${int.from_bytes(nmi[1:], 'little'):06X}")
     defs["ORG"] = f"${rb.regions[CODE_REGION].cursor:06X}"
     if 2 * len(info["roof"]) > 0xFF:
         raise BuildError("world3: 3-1's roof list is over 255 bytes (w3s_seq: ldx.b #after-roof)")
@@ -523,6 +544,7 @@ def stage_code(rb):
              "explosions: no flame drawn in a cell all under 3-1's roof (asm/w3stage.asm w3s_dense)")
     rb.patch(0xC51F77, bytes.fromhex("22 0A 42 C0"), jsl(syms["w3s_flame"]),
              "explosions: a flame cell's quadrants under 3-1's roof keep the roof (asm/w3stage.asm w3s_flame)")
+    rb.patch(RAIN_HOOK, nmi, jsl(syms["w3s_rain"]), "NMI: 3-1's rain (asm/w3stage.asm w3s_rain), then the poses' DMA")
     return syms
 
 

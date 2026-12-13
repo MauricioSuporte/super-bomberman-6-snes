@@ -502,6 +502,9 @@ do
     end
   end
 end
+-- dmalog a b: in the scenario's frames a-b, every DMA started: "DM k line pc $43x1 bytes" (the NMI's time, piece by piece)
+local dmalog = nil
+function OPS.dmalog(st) dmalog = {st[3], st[4]} end
 -- vramlate: from its step on, every DMA into VRAM ($4301 = $18 / $19) started on a visible line (1-224, the
 -- screen on: $2100 bit 7 clear) is logged "DL k line pc": its writes are lost on the real console
 local vramlate_on = false
@@ -509,13 +512,22 @@ function OPS.vramlate(st) vramlate_on = true end
 do
   local want = false
   for _, s in ipairs(PLAN.scenarios) do
-    for _, st in ipairs(s.steps or {}) do if st[2] == "vramlate" then want = true end end
+    for _, st in ipairs(s.steps or {}) do if st[2] == "vramlate" or st[2] == "dmalog" then want = true end end
   end
   if want then
     local inidisp = 0x80
     emu.addMemoryCallback(function(a, v) inidisp = v end, emu.callbackType.write, 0x2100, 0x2100)
     emu.addMemoryCallback(function(a, v) inidisp = v end, emu.callbackType.write, 0x802100, 0x802100)
     local function cb(a, v)
+      if sc and dmalog and k >= dmalog[1] and k <= dmalog[2] then
+        for ch = 0, 7 do
+          if v & (1 << ch) ~= 0 then
+            local r = function(n) return emu.read(0x4300 + 16 * ch + n, emu.memType.snesDebug) end
+            W(string.format("DM %d %d %06X %02X %d", k, emu.getState()["ppu.scanline"],
+              emu.getState()["cpu.k"] << 16 | emu.getState()["cpu.pc"], r(1), r(5) | r(6) << 8))
+          end
+        end
+      end
       if not sc or not vramlate_on then return end
       for ch = 0, 7 do
         if v & (1 << ch) ~= 0 then
