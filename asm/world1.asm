@@ -225,7 +225,16 @@ center:
     lda.l $7E1031
     jsr w3st
     bcs +
+    lda.l $7E1031
+    cmp #!LAVAST
+    beq .lava
     lda #!W3DOORY               ; World 3: the pedestal's middle (world3.DOOR)
+    sta.l !DY
+    rts
+.lava:
+    lda #!LAVADOORX             ; 3-2's (world3.DOOR32)
+    sta.l !DX
+    lda #!LAVADOORY
     sta.l !DY
     rts
 +   lda.l $7E1031               ; 2-1, 2-2: their gate's opening (a wall until it opens)
@@ -286,6 +295,9 @@ portal_task:
     and #$C0
     bne .wait
 .slots:
+    lda.l $7E1031               ; (3-2: in the enemies' palette; every slot may be taken)
+    cmp #!LAVAST
+    beq .make
     ldx #$03                    ; a free palette slot 3-7 (else SB5's failure path would move P3/P4)
 -   lda.l $7E2B10,x
     beq +
@@ -374,6 +386,20 @@ w1_kind:
     lda $B6
     adc #$CD
     sta $CA
+    lda.l $7E1031               ; 3-2: the flame leaps (SB5's kind $0C) in our own tiles and colors (world3.lava_kinds)
+    cmp #!LAVAST
+    bne .notlava
+    lda $B6
+    bne .notlava
+    lda $B5
+    cmp.b #10*($0C-1)
+    bne .notlava
+    lda.b #!LEAPKIND&$FF
+    sta $C9
+    lda.b #(!LEAPKIND>>8)&$FF
+    sta $CA
+    rtl
+.notlava:
     lda.l !PKIND
     bne +
     lda.l $7E1031               ; 2-2's boiler door (SB5's kind 6): in the Gurorin's OBJ palette (world2.py BOILER_KIND)
@@ -410,6 +436,14 @@ w1_kind:
     sta $C9
     lda.b #(!GATEKIND>>8)&$FF
     sta $CA
+    lda.l $7E1031
+    cmp #!LAVAST                ; 3-2: in the enemies' tiles and colors (world3.exit_kind)
+    bne +
+    lda.b #!EXITKIND&$FF
+    sta $C9
+    lda.b #(!EXITKIND>>8)&$FF
+    sta $CA
+    rtl
 +   lda.l $7E1031
     cmp #!GATESTAGE2
     bne ++

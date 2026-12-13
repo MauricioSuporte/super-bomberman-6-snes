@@ -50,7 +50,8 @@ Suites (tools/qa/suites.py has the scenarios and the ids they look for):
            music: ZONE1 on SB1's driver (its song's samples, the move SFX), ZONE2 (R) on SB2's
   w3       the World 3 Hall (ZONE3 of the map): R stops there, closed until 2-7 is cleared (no portal / marker,
            START plays nothing), open: 3-1's portal and marker, START opens the Hall (a stage: the seats walk into the
-           chosen portal on A, B goes back to the map), again once cleared; 3-1's cores end it (portal suite: w31)
+           chosen portal on A, B goes back to the map), again once cleared; 3-2's portal chosen with right: 3-2 plays; the stages
+           themselves: portal suite (3-1: w31*: cores, rain, water, flies, fps; 3-2: w32*: cores, mine cart, heat, enemies, fps)
   portal   World 1's exit portal (1-1 to 1-5): none while the middle cell holds a soft block, then SB1's portal
            there once every enemy is dead: appears (off / blank 3 frames x5, off 30), blinks on 3 / off 3, SB5's
            portal sound once, the cell becomes a portal, a player on it leads to the next stage; 1-1's clock still
@@ -161,6 +162,8 @@ def _jobs():
     out["portal"].append((S.portal_fx(0x0D), S.clock_carry_scenarios(), S.clock_carry_eval, "s0D_clock_carry"))
     out["portal"].append((S.stage_fx(0x2B), S.w31_scenarios(), S.w31_eval, "s2B_w31"))
     out["portal"].append((S.stage_fx(0x2B), S.w31_play_scenarios(), S.w31_play_eval, "s2B_w31play"))
+    out["portal"] += [(S.stage_fx(S.W32_STAGE), [sc], S.w32_eval, f"s2C_{sc.name}") for sc in S.w32_scenarios()]
+    out["portal"].append((S.stage_fx(S.W32_STAGE), S.w32_fps_scenarios(), S.w32_fps_eval, "s2C_w32play"))
     out["spawn"].append((S.SHIELD_FX, S.shield_scenarios(), S.shield_eval, "s0D_shield"))
     out["spawn"].append((S.out_fx(0x0D), S.shield_rejoin_scenarios(), S.shield_rejoin_eval, "s0D_shield_rejoin"))
     out["items"] = [(S.stage_fx(st), S.items_scenarios(), S.items_eval(st), f"s{st:02X}_4p_items")
@@ -183,7 +186,7 @@ def _jobs():
                  (S.PO_MIX_FX[1], S.po_spring_scenarios()[1:], S.po_jump_eval, "s24_louie_jump")] + [
                  (f, S.po_mix_scenarios(), S.po_mix_eval(f.mounts, f in S.PO_MIX_FX), f.name) for f in S.PO_MIX_FX + S.PO_NEXT_FX] + [
                  (f, S.po_sfx_scenarios(400 if f.stage in (0x68, 0x6A) else 0, f.stage == S.SUN_STAGE,
-                                                3 if f.stage in (0x26, S.SUN_STAGE) else 1, f.stage == 0x26, f.stage in (0x10, 0x11, 0x2B)), S.po_sfx_eval(f.stage), f"{f.name}_sfx") for f in S.PO_SFX_FX]
+                                                3 if f.stage in (0x26, S.SUN_STAGE) else 1, f.stage == 0x26, f.stage in (0x10, 0x11, 0x2B, 0x2C)), S.po_sfx_eval(f.stage), f"{f.name}_sfx") for f in S.PO_SFX_FX]
     out["items"].append((S.FX_A, S.magnet_scenarios(), S.magnet_eval(S.FX_A), f"{S.FX_A.name}_magnet"))
     out["items"].append((S.LA_FX, S.magnet_louie_scenarios(), S.magnet_louie_eval, "s0D_la_magnet"))
     out["louies"] = [(S.LA_FX, S.louie_scenarios_a(), S.louie_eval("a")), (S.LB_FX, S.louie_scenarios_b(), S.louie_eval("b")),
@@ -206,7 +209,7 @@ def _jobs():
             out["voice"].append((fx, S.corner_scenarios(b_lo), S.corner_eval(st, f"s{st:02X}_voice_corner"),
                                  f"s{st:02X}_voice_corner"))
             continue
-        if st != S.W3_FIRST:             # (3-1: its cores end it, no clear jingle; its clip 5 = the Bubble Chip's
+        if st not in S.WORLD3:           # (3-1: its cores end it, no clear jingle; its clip 5 = the Bubble Chip's
             out["voice"].append((S.portal_fx(st), S.voice_clear_scenarios(st, ring),     # crash: portal's w31)
                                  S.voice_eval("clear", st, f"s{st:02X}_voice_clear"), f"s{st:02X}_voice_clear"))
         if not plan.get("good_only"):    # (1-2: its song takes B's ARAM, the cornered sound plays part A only)

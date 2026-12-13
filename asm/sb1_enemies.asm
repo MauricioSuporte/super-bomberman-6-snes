@@ -2156,6 +2156,8 @@ clown_oam:
     beq .ext                    ; wmap_oam (this JSL's address is patched by tools/sb6/features/world_map.py)
     cmp #!W3STAGE
     beq .ext
+    cmp #!W3STAGE+1             ; (3-2's)
+    beq .ext
     brl .out
 .ext:
     print "SYM clown_ext ", hex(pc())

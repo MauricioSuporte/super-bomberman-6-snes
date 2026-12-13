@@ -53,7 +53,7 @@ CHAR_FX = (FX_A, FX_B, FX_C, FX_D)
 QUAD = ((3, 3), (11, 3), (3, 9), (11, 9))          # each seat's own 5 x 5 arena in 1-1 (no shared flames)
 STAGES = {0x0D: "1-1", 0x11: "1-2", 0x18: "1-3", 0x10: "1-4", 0x17: "1-5", 0x67: "1-6", 0x68: "1-7",
           0x1C: "2-1", 0x23: "2-2", 0x24: "2-3", 0x27: "2-4", 0x25: "2-5", 0x26: "2-6", 0x6A: "2-7",
-          0x2B: "3-1"}
+          0x2B: "3-1", 0x2C: "3-2"}
 WORLD2 = tuple(s for s, n in STAGES.items() if n.startswith("2-"))   # (features/world2.py CHAIN)
 WORLD3 = tuple(s for s, n in STAGES.items() if n.startswith("3-"))   # (features/world3.py CHAIN: back to the World 3 Hall)
 
@@ -343,6 +343,10 @@ def sfx_eval(fx):
 
 
 # ---------------------------------------------------------------- music (and the boot's title / menu music)
+# (3-1: SB3's Swamp Attack opens with 9 s of a short bass alone, sounding 25 % of the time there too)
+SPARSE = {0x2B: 5}
+
+
 def music_scenarios():
     return [Scenario("m_music", 600, steps=[[1, "music"]] + [[k, "read", "song", 0x03CD, 1] for k in (10, 590)])]
 
@@ -356,7 +360,7 @@ def music_eval(stage):
             b = u[-1][1]
             frames, busy, pages = b[0] | b[1] << 8, b[2] | b[3] << 8, b[4:260]
             top = sorted(range(256), key=lambda p: -pages[p])[:3]
-            res.ok(f"{STAGES[stage]}: music plays (voices sounding)", busy >= frames // 2,
+            res.ok(f"{STAGES[stage]}: music plays (voices sounding)", busy >= frames // SPARSE.get(stage, 2),
                    f"{busy} of {frames} frames with a voice sounding")
             res.ok(f"{STAGES[stage]}: the save menu stream was released (SPC PC never $70xx-$77xx)",
                    not any(pages[0x70:0x78]),
@@ -415,7 +419,7 @@ def music_pause_eval(stage):
         for what, b in zip(("before the pause", "during the pause", "after the resume"), u):
             frames, busy, notes = stats(b)
             res.ok(f"{name}: music plays {what} (voices sounding, notes starting)",
-                   busy >= frames // 2 and notes >= frames // 30,
+                   busy >= frames // SPARSE.get(stage, 2) and notes >= frames // 30,
                    f"{busy} of {frames} frames sounding, {notes} notes")
         return res
     return ev
@@ -426,6 +430,15 @@ def music_pause_eval(stage):
 # hide within 5 + 5 cells, no enemy starts fewer than 6 walking cells away, and a seat is shut in by soft
 # blocks in stages that scatter them. Here from the stage fixture's savestate (seconds, not a full run).
 CORNERS = ((0, 0), (1, 0), (0, 1), (1, 1))     # (right half, lower half) of P1-P4 outside the boss stages
+
+
+def _corners(stage, cells):
+    """(right half, lower half) of each start; 3-2: Unity's, the corners of the square inside the rails."""
+    if stage == 0x2C:
+        from sb6.features import world3
+        at = [16 * r + c for c, r in world3.SPAWN32]
+        return [tuple(map(bool, CORNERS[at.index(c)])) if c in at else None for c in cells]
+    return [((c & 15) >= 8, (c >> 4) >= 7) for c in cells]
 
 
 def spawn_scenarios():
@@ -452,11 +465,11 @@ def spawn_eval(stage):
         res.ok(f"{name}: the 4 seats are in the stage", all(c != 0xFF for c in seats), " ".join(f"{c:02X}" for c in seats))
         res.ok(f"{name}: 4 different start cells", len(set(seats)) == 4, " ".join(f"({c & 15},{c >> 4})" for c in seats))
         if stage not in BOSS_ARENAS:
-            where = [((c & 15) >= 8, (c >> 4) >= 7) for c in seats]
+            where = _corners(stage, seats)
             res.ok(f"{name}: P1-P4 start in their own corners (P1 top left, P2 top right, P3 bottom left, P4 bottom right)",
                    all(w == (bool(a), bool(b)) for w, (a, b) in zip(where, CORNERS)),
                    " ".join(f"P{s + 1}({c & 15},{c >> 4})" for s, c in enumerate(seats)))
-        bad = coop4_check.spawn_safety(text, stage not in BOSS_ARENAS, stage in coop4_check.FIXED)
+        bad = coop4_check.spawn_safety(text, stage not in BOSS_ARENAS, stage in coop4_check.FIXED, stage in coop4_check.LAVA)
         res.ok(f"{name}: every start is safe (bomb + hide with any soft blocks, enemies >= 6 cells, shut in)",
                not bad, "; ".join(bad))
         res.ok(f"{name}: nobody dies standing still at the start (stage frames 120-380)", not l.deaths,
@@ -1412,7 +1425,7 @@ def spawn_out_eval(stage, out=(2, 3)):
         res.ok(f"{name}: the chosen seats in the stage, the others out",
                all((seats[s] == 0xFF) == (s in out) for s in range(4)), " ".join(f"{c:02X}" for c in seats))
         if stage not in BOSS_ARENAS:
-            where = [((c & 15) >= 8, (c >> 4) >= 7) for c in pts]
+            where = _corners(stage, pts)
             res.ok(f"{name}: the out seats' spawn cells in their corners",
                    all(where[s] == tuple(map(bool, CORNERS[s])) for s in out),
                    " ".join(f"P{s + 1}({c & 15},{c >> 4})" for s, c in enumerate(pts)))
@@ -1420,7 +1433,7 @@ def spawn_out_eval(stage, out=(2, 3)):
         lines = text.split("\n")
         as_in = "\n".join("seats " + " ".join(f"{c if s not in out else pts[s]:02X}" for s, c in enumerate(seats))
                           if x.startswith("seats ") else x for x in lines)
-        bad = coop4_check.spawn_safety(as_in, stage not in BOSS_ARENAS, stage in coop4_check.FIXED)
+        bad = coop4_check.spawn_safety(as_in, stage not in BOSS_ARENAS, stage in coop4_check.FIXED, stage in coop4_check.LAVA)
         res.ok(f"{name}: every spawn cell is safe (bomb + hide with any soft blocks, enemies >= 6 cells,"
                " shut in)", not bad, "; ".join(bad))
         after = field(snap[-1][1], "seats") if snap[-1][0] >= 260 else [0xFF] * 4
@@ -2395,7 +2408,7 @@ def w31_play_scenarios():
         for s, (a, b) in enumerate((("right", "left"), ("left", "right")) * 2):
             we.append([k, "pad", s, b if (k - 310) // 40 % 2 else a, 36])
     for s, a in enumerate(("right", "left") * 2):
-        we += [[480, "pad", s, a, 26]]
+        we += [[474, "pad", s, a, 32]]                              # (a wake starts as its seat leaves the cell: some frames before the pause)
     we += [[500, "pad", 0, "start", 2], [498, "dmalog", 499, 512], [560, "pad", 0, "start", 2]]
     for k in range(300, 640):
         we += [[k, "read", n, a, c] for n, a, c in (("wd", 0x1E140, 12), ("wc", 0x1E164, 12), ("x", 0x182A, 4), ("y", 0x1872, 4),
@@ -2589,6 +2602,259 @@ def w31_eval(logs, boot, tag):
     res.ok("3-1 crash: clip 5 (Unity's bubble crash) in the ring, played when the pieces fly",
            5 in clip and bool(playing) and abs(playing[0] - (t0 + W3.CRASH_HOLD + W3.CRASH_BLINK)) <= 12,
            f"clips {sorted(set(clip))}, plays from {playing[:1]}")
+    return res
+
+
+# 3-2 (features/world3.py SECOND, asm/w3stage.asm's second copy): 3-1's rules on Unity's Stage_3-2 room 1; its mine cart (SB5's
+# Battle stage 8 task on our rails: A (12, 7) -> out of the bottom -> in at the top -> over the lava -> B (10, 11) and back), its
+# heat (HDMA 3 / 4: BG scrolls of lines 26-223), its enemies (SB6 Unity's Rockun / Grein / Gashin)
+W32_STAGE = 0x2C
+W32_CORES = (0x3D, 0x61)                 # the cores' cells (world3.CORES32)
+W32_DOOR = (4, 3)
+W32_A, W32_B, W32_OFF_A, W32_OFF_B = (12, 7), (10, 11), (13, 7), (11, 11)
+W32_HEAT = 0x1E109                       # asm/w3stage.asm !HC, !HT (word)
+
+
+def w32_scenarios():
+    n = 1610
+    st = [[k, "poke", p + a, v] for k in range(240, 720) for a in (7, 8) for p, v in ((0x7FF770, 1), (0x7FEA4E, 0))]     # (the Gashins kept
+    # eating: else they eat these bombs)
+    st += [[1, "invincible", 1], [260, "blast", 0, W32_CORES[0]], [262, "blast", 2, W32_CORES[1]], [460, "blast", 0, W32_CORES[1]],
+          [480, "blast", 0, W32_CORES[0]], [250, "read", "gone0", 0x7FFDB2, 1], [250, "read", "en0", 0x1D50, 1]]
+    st += [[k, "read", nm, a, c] for k in range(255, 700, 5) for nm, a, c in (("gone", 0x7FFDB2, 1), ("en", 0x1D50, 1))]
+    st += [[860, "read", "ladder", 0x1052 + 16 * W32_DOOR[1] + W32_DOOR[0], 17], [860, "read", "door", 0x1FB10, 2],
+           [870, "door", 0], [n - 10, "read", "focus", 0x7FFDE8, 1]]
+    st += [[k, "read", "m", 0x1031, 1] for k in range(860, n, 20)]
+    st += [[k, "read", nm, a, c] for k in range(400, 860, 2) for nm, a, c in (("crash", W31_CRASH, 4), ("vs", VOICE_WRAM, 18))]
+    st += [[k, "readoam", "oam"] for k in range(400, 860, 4)] + [[k, "read", "pages", 0x1D00, 16] for k in range(400, 860, 10)]
+    st += [[k, "read", nm, a, c] for k in range(860, 1080, 4) for nm, a, c in (("celeb", W31_CELEB, 5), ("cmath", 0x0313, 2), ("bob", 0x7FFDF0, 3))]
+    st += [[k, "read", nm, a, 24] for k in range(850, 1060, 10) for nm, a in (("etype", 0x16C2), ("edead", 0x15A2))]
+    # the cart: P1 put on station A, then on B once it got there; nobody else near the rails
+    ca = [[1, "invincible", 1]] + [[k, "place", s, *c] for k in (300,) for s, c in ((1, (9, 5)), (2, (3, 7)), (3, (9, 9)))]
+    ca += [[250, "read", "rails", 0x1BB2, 256], [250, "read", "map0", 0x1052, 208], [320, "place", 0, *W32_A], [900, "place", 0, *W32_B]]
+    ca += [[k, "read", nm, a, c] for k in range(300, 1400) for nm, a, c in
+           (("obj", 0x17FA, 1), ("cell", 0x16AA, 1), ("ox", 0x055F, 96), ("oy", 0x05BF, 96), ("oh", 0x0680, 96), ("gone", 0x7FFDB2, 1))]
+    ca += [[k, "read", "map", 0x1052, 208] for k in range(300, 1400, 20)]
+    # the volcanoes' flame leaps (asm/w3stage.asm w3s_leap: frame + 1, which and its way)
+    lp = [[1, "invincible", 1]] + [[k, "read", nm, a, c] for k in range(250, 1600, 3) for nm, a, c in (("leap", 0x7FE112, 2), ("obj", 0x7FE116, 1), ("lfree", 0x57, 1))]
+    lp += [[k, "readoam", "oam"] for k in range(250, 1600, 3)]
+    # the heat: its table steps in play and in the pause, the HUD's lines never moved; the rest of the screen's HDMA kept
+    he = [[1, "invincible", 1], [500, "pad", 0, "start", 2], [600, "pad", 0, "start", 2]]
+    he += [[k, "read", nm, a, c] for k in range(300, 700) for nm, a, c in (("ht", W32_HEAT, 3), ("rn", W31_RAIN, 1), ("paused", 0x1D1D, 1))]
+    he += [[k, "readio", f"dma{ch}", 0x4300 + 16 * ch, 10] for k in range(300, 700, 2) for ch in (3, 4)]
+    # the enemies (their first ability ~7-8 s after the start), nobody bombing; then a Gashin next to bombs
+    en = [[1, "invincible", 1]] + [[200, "cell", 16 * r + c, 0] for r in range(5, 10) for c in range(3, 8) if r % 2 or c % 2]
+    en += [[k, "read", nm, a, c] for k in range(200, 1500, 4) for nm, a, c in (("copies", 0x7FE120, 32), ("pages", 0x1D00, 16), ("cell", 0x16AA, 24))]
+    # a Grein's copies against a seat: P1 put on one's cell (its start shield over); P2-P4 stay
+    # (the Grein is the first enemy, actor 5: its ability begun by hand, one copy on P1's start cell)
+    c0 = 16 * 5 + 3
+    cp = [[420, "poke", a, v] for a, v in ((0x7FF775, 1), (0x7FE121, 1), (0x7FE122, 20), (0x7FE123, 5), (0x7FE124, 15), (0x7FE130, c0),
+                                           (0x7FE138, 0), (0x7FE120, 2))]
+    cp += [[k, "read", nm, a, c] for k in range(400, 480, 2) for nm, a, c in (("copies", 0x7FE120, 32), ("cell", 0x16AA, 24), ("fl", 0x15A2, 24))]
+    en += [[k, "read", nm, a, c] for k in range(200, 1500, 4) for nm, a, c in
+           (("t", 0x16C2, 24), ("fl", 0x15A2, 24), ("x", 0x182A, 24), ("y", 0x1872, 24), ("wspd", 0x1F770, 24), ("map", 0x1052, 208))]
+    # the Gashin of (1, 8) shut in (1, 7)-(1, 9), P1's bomb put on (1, 7)
+    ga = [[1, "invincible", 1]] + [[k, "cell", 16 * r + 1, v] for k in (200, 240) for r, v in ((6, 0x80), (7, 0), (8, 0), (9, 0), (10, 0x80))]
+    ga += [[298, "place", 0, 1, 7], [300, "pad", 0, "a", 3], [306, "place", 0, 3, 5]]
+    ga += [[k, "read", nm, a, c] for k in range(300, 470) for nm, a, c in
+           (("t", 0x16C2, 24), ("x", 0x182A, 24), ("y", 0x1872, 24), ("wspd", 0x1F770, 24), ("bomb", 0x1052 + 0x71, 1), ("obj", 0x17FA, 24), ("map", 0x049F, 0x60))]
+    return [Scenario("w32", n, steps=st), Scenario("w32cart", 1400, steps=ca), Scenario("w32heat", 700, steps=he),
+            Scenario("w32en", 1500, steps=en), Scenario("w32copy", 480, steps=cp, invincible=False),
+            Scenario("w32leap", 1600, steps=lp), Scenario("w32gas", 480, steps=ga)]
+
+
+def w32_fps_scenarios():
+    """3-2 as it is played: 4 seats walking and bombing without a rest, the cart ridden, both cores burnt on the way."""
+    ways = ("right", "left", "down", "up")
+    st = [[1, "invincible", 1]]
+    st += [[k, "pad", s, ways[(k // 50 + s) % 4], 49] for k in range(260, 1380, 50) for s in range(4)]
+    st += [[k, "pad", s, "a", 3] for k in range(300, 1380, 60) for s in range(4)]
+    st += [[320, "place", 3, *W32_A], [W31_CORE_AT, "blast", 0, W32_CORES[0]], [W31_CORE_AT + 2, "blast", 2, W32_CORES[1]]]
+    st += [[k, "blast", 0, c] for k, c in ((W31_CORE_AT + 100, W32_CORES[1]), (W31_CORE_AT + 160, W32_CORES[0]))]
+    st += [[k, "read", "vs", VOICE_WRAM, 18] for k in range(300, 1380, 2)] + [[k, "read", "gone", 0x7FFDB2, 1] for k in range(300, 1380, 10)]
+    return [Scenario("w32fps", 1380, steps=st)]
+
+
+def w32_fps_eval(logs, boot, tag):
+    res = Result()
+    from sb6.features import voice_sfx
+    l = logs.get("w32fps")
+    if not res.ok("3-2 at 4 players: scenario ran", bool(l), ""):
+        return res
+    fps = [(k, r) for k, r in l.fps if k >= 360]
+    res.ok("3-2 at 4 players: >= 50 fps in every second, the cart's ride, the opening and its crash sound too",
+           len(fps) >= 16 and min(r for _, r in fps) >= 50, f"worst {min(r for _, r in fps)} at {min(fps, key=lambda f: f[1])[0]}")
+    res.ok("3-2 at 4 players: both cores burnt meanwhile", any(v[0] == 3 for _, v in l.values.get("gone", [])), "")
+    sent = lambda v: v[3] | v[4] << 8
+    n = len(voice_sfx.gate(os.path.join(os.path.dirname(engine.ROM), "..", "assets", "sound"), W32_STAGE)) // 9 & ~1
+    play = [v for k, v in l.values.get("vs", []) if v[2] == voice_sfx.GATE_CLIP and v[7] == 1]
+    res.ok("3-2: the crash sound plays whole from the voice ring, nothing sent meanwhile", len(play) > 10 and {sent(v) for v in play} == {n},
+           f"{len(play)} reads, blocks {sorted({sent(v) for v in play})}, {n} wanted")
+    return res
+
+
+def w32_eval(logs, boot, tag):
+    res = Result()
+    from sb6.features import voice_sfx, w3celeb as WC, world3 as W3
+    l = logs.get("w32")
+    if l:
+        V = l.values
+        res.ok("3-2: its cores stand at the start, its enemies alive", l.value("gone0") == b"\x00" and bool(l.value("en0")) and l.value("en0")[0] > 0, "")
+        res.ok("3-2: both cores burnt (bits 0, 1), the stage clear then though enemies are alive",
+               any(v[0] == 3 for _, v in V.get("gone", [])) and any(v[0] == 0 for _, v in V.get("en", [])), "")
+        lad = l.value("ladder")
+        res.ok("3-2: the pedestal's ladder is floor, its door cell (4, 3)", bool(lad) and lad[0] == 0 and lad[16] == 0
+               and l.value("door") == bytes(W32_DOOR), f"{lad.hex() if lad else ''} {l.value('door')}")
+        res.ok("3-2: its door leads to the World 3 Hall, 3-2 chosen there", any(v[0] == W3_HALL for _, v in V.get("m", []))
+               and l.value("focus") == bytes([W32_STAGE]), f"focus {l.value('focus')}")
+        cr = V.get("crash", [])
+        on = [(k, v) for k, v in cr if v[0] == 1]
+        total = W3.CRASH_HOLD + W3.CRASH_BLINK + W3.CRASH_FLY + W3.CRASH_BOUNCE + W3.CRASH_BLINK
+        frames = max((v[2] | v[3] << 8 for _, v in on), default=0)
+        res.ok(f"3-2 crash: the Bubble Chip's pieces run their {total} frames, then off", bool(on) and frames >= total - 2 and cr[-1][1][0] == 0,
+               f"{on[:1]} frames {frames}")
+        t0 = on[0][0] if on else 0
+        oam = dict(V.get("oam", []))
+        shown = [sum(1 for s in range(W31_SLOT, W31_SLOT + 8) if o[4 * s + 1] < 0xE0) for k, o in oam.items()
+                 if on and t0 + 4 <= k < t0 + W3.CRASH_HOLD - 4]
+        page = on[0][1][1] if on else 0
+        back = [v[page] for k, v in V.get("pages", []) if on and k > on[-1][0] + 4]
+        res.ok(f"3-2 crash: {W3.CRASH_RING} pieces round the chip on a page of their own, free after",
+               bool(shown) and set(shown) == {W3.CRASH_RING} and bool(back) and back[0] != 0x7E, f"{set(shown)} page {page} {back[:1]}")
+        play = [k for k, v in V.get("vs", []) if on and k > t0 and v[2] == voice_sfx.GATE_CLIP and v[7] == 1]
+        res.ok("3-2 crash: Unity's bubble crash (clip 5) as the pieces fly",
+               bool(play) and abs(play[0] - (t0 + W3.CRASH_HOLD + W3.CRASH_BLINK)) <= 12, f"from {play[:1]}, crash {t0}")
+        ce = V.get("celeb", [])
+        top = max((v[2] for _, v in ce if v[0]), default=0)
+        res.ok("3-2 exit: the first clear's celebration plays round the chip, its color math off after",
+               top >= WC.FRAMES - 6 and ce[-1][1][0] == 0 and V["cmath"][-1][1][1] == 0, f"frames {top}")
+        res.ok("3-2 exit: the Bubble Chip gone once a seat is on the exit", all(v[0] == 0x40 for k, v in V.get("bob", []) if k > 890), "")
+        ty, dd = dict(V.get("etype", [])), dict(V.get("edead", []))
+        alive = lambda k: [a for a in range(5, 24) if ty[k][a] and not dd[k][a] & 0x80]
+        res.ok("3-2 exit: the enemies still alive die (Unity's EnemyCleanup)", bool(alive(860)) and not alive(920), f"{alive(860)} / {alive(920)}")
+    l = logs.get("w32cart")
+    if l:
+        V = l.values
+        want = W3.rails32()
+        r = l.value("rails")
+        bad = [c for c, w in want.items() if r[16 * c[1] + c[0]] != w]
+        res.ok("3-2 cart: its rails on the map", not bad and sum(bool(x) for x in r) == len(want), f"{bad[:4]}")
+        m0 = l.value("map0")
+        res.ok("3-2 cart: no soft block where it stops or lets its rider off", all(m0[16 * y + x] & 0x30 != 0x30 for x, y in (W32_A, W32_B, W32_OFF_A, W32_OFF_B)), "")
+        obj = V["obj"][0][1][0]
+        way = [(k, c[0], x[obj], y[obj], h[obj]) for (k, c), (_, x), (_, y), (_, h) in zip(V["cell"], V["ox"], V["oy"], V["oh"])]
+        for name, f, t, stop, off_ in (("A -> B", 340, 890, W32_B, W32_OFF_B), ("B -> A", 920, 1390, W32_A, W32_OFF_A)):
+            run = [w for w in way if f <= w[0] < t]
+            cells = {w[1] for w in run}
+            need = {16 * y + x for x, y in want} | {16 * y + x for x, y in W3.JUMP32}
+            res.ok(f"3-2 cart {name}: over every cell of its way (out of the bottom, in at the top)", not need - cells,
+                   f"missing {sorted(hex(c) for c in need - cells)}")
+            hi = [w[4] for w in run if 100 < w[2] < 136 and w[3] == 16 * 11 + 28]
+            res.ok(f"3-2 cart {name}: jumps over the lava (up to 32 pixels)", bool(hi) and max(hi) == 32 and min(hi) >= 10, f"{hi[:3]} .. {max(hi, default=0)}")
+            res.ok(f"3-2 cart {name}: its rider gets off beside the station", bool(run) and run[-1][1] == 16 * off_[1] + off_[0],
+                   f"cell {run[-1][1]:02X}" if run else "")
+        m1 = dict(V["map"])[880]
+        on_way = [16 * y + x for x, y in want]
+        res.ok("3-2 cart: breaks the soft blocks and the core on its way", not any(m1[c] & 0x30 == 0x30 for c in on_way)
+               and any(m0[c] & 0x30 == 0x30 for c in on_way) and dict(V["gone"])[880][0] & 2, f"gone {dict(V['gone'])[880]}")
+        blk = [c for c in on_way if m0[c] & 0x30 == 0x30]
+        res.ok("3-2 cart: the soft blocks on its way burn as in a blast (SB5's: gone at once)", bool(blk) and
+               all(any(v[c] & 0x30 == 0x20 for _, v in V["map"]) for c in blk), f"{len(blk)} blocks")
+        roll = [k for k, g, i in l.reqs if g == 2 and i == 0x59 and 330 < k < 890]
+        hop = [k for (k, *_, h_) in way if 500 < k < 880 and h_ and any(a < k for a in roll)]
+        hop = [k for k in hop if k < max(roll)]
+        res.ok("3-2 cart: it rolls without a gap (asked again within 37 frames), but in its jump", len(roll) > 5 and bool(hop) and
+               all(b - a <= 37 or a < hop[0] <= b for a, b in zip(roll, roll[1:])) and not any(hop[0] < k < hop[-1] for k in roll), f"{roll} jump {hop[:1]} - {hop[-1:]}")
+        res.ok("3-2 cart: its ride's sounds (board $5B, rolling $59, stop $5A, the jump $23)", {0x5B, 0x59, 0x5A, 0x23} <=
+               {i for k, g, i in l.reqs if g == 2 and k > 300}, str(sorted({hex(i) for k, g, i in l.reqs if g == 2 and k > 300})))
+    l = logs.get("w32leap")
+    if l:
+        V = l.values
+        run = [(k, v[1], v[0]) for k, v in V["leap"]]
+        starts = [k for (_, f, _), (k, g, _) in zip(run, run[1:]) if g and (not f or g < f)]
+        gaps = [b - a for a, b in zip(starts, starts[1:])]
+        res.ok("3-2 leaps: one at a time, the next 2-7 s after its start", len(starts) >= 3 and min(gaps) >= 115 and max(gaps) <= 390, f"{starts}")
+        tab = open(os.path.join(os.path.dirname(engine.ROM), "w3_leaps.bin"), "rb").read()
+        bad, oam, n = [], dict(V["oam"]), 0
+        for k, f, w in run:
+            if f:
+                o = oam[k]
+                have = {(o[4 * i], o[4 * i + 1]) for i in range(128)}
+                for i in range(4):
+                    if 2 <= f - 1 - 6 * i < W3.LEAP_FRAMES:
+                        n += 1                       # (the PPU's OAM is a frame or two behind)
+                        ats = [4 * (256 * (w & 3) + max(0, f - 1 - 6 * i - d)) for d in range(3)]
+                        if not any((tab[at], tab[at + 1]) in have for at in ats):
+                            bad.append((k, i))
+        res.ok("3-2 leaps: their 4 flames drawn on Unity's arc", n > 100 and len(bad) <= n // 50, f"{n} flames, missing {len(bad)} {bad[:4]}")
+    l = logs.get("w32copy")
+    if l:
+        V = l.values
+        cells, fl = dict(V["cell"]), dict(V["fl"])
+        on = [k for k, v in V["copies"] if v[0] == 2 and any(c == cells[k][0] and 0 <= v[2] - v[24 + i] < 150 for i, c in enumerate(v[16:16 + v[1]]))]
+        hit = [k for k in sorted(fl) if fl[k][0] & 0xC0]
+        res.ok("3-2 Grein: a seat on a copy's cell is hit", bool(on) and bool(hit) and 0 <= hit[0] - on[0] <= 8 and not any(fl[k][a] & 0xC0 for k in fl for a in (1, 2, 3, 5, 6, 7, 8)), f"on {on[:1]}, hit {hit[:1]}")
+    l = logs.get("w32heat")
+    if l:
+        V = l.values
+        ht = [(k, v[1] | v[2] << 8) for k, v in V["ht"]]
+        steps = [k for (a, x), (k, y) in zip(ht, ht[1:]) if x != y]
+        gaps = [b - a for a, b in zip(steps, steps[1:])]
+        res.ok(f"3-2 heat: its wave moves every {W3.HEAT_STEP} frames, in the pause too", len(steps) > 50 and max(gaps) <= W3.HEAT_STEP + 2
+               and any(v[0] for _, v in V["paused"]), f"{len(steps)} steps, gaps {min(gaps, default=0)}-{max(gaps, default=0)}")
+        ok = True
+        for ch, reg in ((3, 0x0F), (4, 0x0D)):
+            for k, d in V[f"dma{ch}"]:
+                at, cur = d[2] | d[3] << 8, d[8] | d[9] << 8
+                ok &= d[0] & 7 == 2 and d[1] == reg and cur > at + 20
+        res.ok("3-2 heat: HDMA 3 / 4 play a whole table of BG2 / BG1 scrolls every frame, the pause included", ok, "")
+    l = logs.get("w32en")
+    if l:
+        V = l.values
+        t = V["t"][0][1]
+        kinds = {0x46: "Rockun", 0x48: "Grein", 0x49: "Gashin"}
+        who = {a: kinds[t[a]] for a in range(5, 24) if t[a] in kinds}
+        want = sorted(n.capitalize() for _, _, n in W3.ENEMIES[W32_STAGE])
+        res.ok("3-2 enemies: Unity's Rockun, Grein and Gashin (world3.ENEMIES)", sorted(who.values()) == want and set(want) == set(kinds.values()), str(who))
+        moved = [a for a in who if len({(x[a], y[a]) for (_, x), (_, y) in zip(V["x"], V["y"])}) > 4]
+        res.ok("3-2 enemies: they walk", len(moved) == len(who), f"{moved}")
+        shut = {a: [k for k, v in V["wspd"] if v[a] == 1] for a in who}
+        res.ok("3-2 enemies: each Rockun shuts as a rock (after 5 s at least), shielded from flames meanwhile",
+               all(shut[a] and shut[a][0] > 300 and all(dict(V["fl"])[k][a] & 4 for k in shut[a][1:4]) for a in who if who[a] == "Rockun"),
+               str({a: shut[a][:1] for a in who if who[a] == "Rockun"}))
+        gr = next((a for a in who if who[a] == "Grein"), None)
+        cop = [(k, v) for k, v in V["copies"] if v[0] == 2]
+        res.ok("3-2 Grein: its copies (after 5 s at least), 2.75 s", gr is not None and bool(cop) and cop[0][0] > 300 and
+               max(v[2] for _, v in cop) >= 155, f"{cop[:1]}")
+        bad = []
+        cells, maps, pages = dict(V["cell"]), dict(V["map"]), dict(V["pages"])
+        for k, v in cop:
+            at, m = cells[k][gr], maps[k]
+            mine = list(v[16:16 + v[1]])
+            for c in mine:
+                d = {at + s * n for s in (1, -1, 16, -16) for n in (1, 2)}
+                if c not in d or m[c] & 0x80 or m[c] & 0x30 == 0x30:
+                    bad.append((k, hex(c)))
+            if not 1 <= len(mine) <= 8 or pages[k][v[4]] != 0x7E:
+                bad.append((k, "page / count"))
+        res.ok("3-2 Grein: its copies 1 and 2 cells from it, on open cells, their OBJ page theirs", bool(cop) and not bad, str(bad[:4]))
+        free = [(k, v) for k, v in V["copies"] if cop and k > cop[0][0] and v[0] == 0]
+        res.ok("3-2 Grein: the page free again after them", bool(free) and pages[free[0][0]][free[0][1][4]] == 0xFF, f"{free[:1]}")
+        dead = [a for a in who if any(v[a] & 0x80 for _, v in V["fl"])]
+        res.ok("3-2 Grein: its copies hurt no enemy (nobody dies in 25 s)", not dead, str([who[a] for a in dead]))
+    l = logs.get("w32gas")
+    if l:
+        V = l.values
+        g = next((a for a in range(5, 24) if V["t"][0][1][a] == 0x49 and V["x"][0][1][a] < 40), None)
+        ws, xy = {k: v[g] for k, v in V["wspd"]}, {k: (x[g], y[g]) for (k, x), (_, y) in zip(V["x"], V["y"])}
+        bomb = {k: v[0] & 0xC0 == 0x40 for k, v in V["bomb"]}
+        eat = [k for k, v in ws.items() if v == 1]
+        res.ok("3-2 Gashin: it walks onto the bomb's cell, the bomb there until then", bool(eat) and any(bomb.values()) and
+               xy[eat[0]] == (16, 112) and bomb[eat[0] - 1] and not bomb[eat[0]], f"{eat[:1]} {xy[eat[0]] if eat else ''}")
+        pics = [o for k, o in ((k, m[dict(V["obj"])[k][g]]) for k, m in V["map"]) if k in eat[1:]]
+        runs = [(p, pics.count(p)) for p in dict.fromkeys(pics)]
+        res.ok("3-2 Gashin: Unity's 6 pictures, 4 frames each, the last one 0.25 s more", len(runs) == 6 and all(n in (3, 4, 5) for _, n in runs[:5])
+               and 15 <= runs[5][1] <= 22, str(runs))
     return res
 
 
@@ -4962,7 +5228,7 @@ def _voice_steps(dsp_from, ring):
 
 def voice_start_scenarios(ring, stage=None):
     n = 640
-    w = 100 if stage == W3_FIRST else 150    # (3-1 sends its whole "start" into its ring from frame ~130: the watch sees it)
+    w = 100 if stage in WORLD3 else 150    # (3-1 / 3-2 send its whole "start" into its ring from frame ~130: the watch sees it)
     st = _voice_steps(w, ring) + [[k, "read", "vs", VOICE_WRAM, 18] for k in range(0, n, 4)]
     st += [[k, "read", "bok", VOICE_BOK, 1] for k in range(0, n, 4)] + [[n - 5, "dsplog"]]
     return [Scenario("v_start", n, steps=st, exec=(VOICE_HOOK,))]
@@ -5251,7 +5517,7 @@ def wmap_scenarios(stage):
 
 
 W3_OPEN = (0x2900 + (0x6A + 3) // 8, 1 << ((0x6A + 3) % 8))     # ($7E:2900 bit 2-7 + 3; asm/world3.asm w3_locked)
-W3_MARKERS = 1                   # World 3 Hall markers once World 3 is open: the stages made (features/world3.py MADE)
+W3_MARKERS = 2                   # World 3 Hall markers once World 3 is open: the stages made (features/world3.py MADE)
 
 
 def wmap_eval(stage):
@@ -5369,7 +5635,7 @@ def w3_scenarios():
     p = PAUSE_FROM
     m = p + WMAP_MAP
 
-    def sc(name, flags, start, hall=None):
+    def sc(name, flags, start, hall=None, move=None):
         st = [[p - 5, "poke", a, v] for a, v in flags]
         st += [[p, "pad", 0, "start", 3], [p + 40, "pad", 0, "down", 3], [p + 60, "pad", 0, "start", 3],
                [p + 80, "pad", 0, "down", 3], [p + 100, "pad", 0, "start", 3]]
@@ -5381,6 +5647,9 @@ def w3_scenarios():
         end = h + (W3_HALL_END if hall else 500)
         if hall:
             a = h + 20 + W3_HALL_A
+            if move:                                # another portal first
+                st += [[a, "pad", 0, move, 3], [a + 30, "read", "chosen", 0x7FFDE5, 1]]
+                a, end = a + 40, end + 60
             st += [[a - 10, "read", "cells0", 0x16AA, 4], [a - 10, "shot", "inhall"], [a - 10, "read", "hst", 0x7FFDE4, 1],
                    [a, "pad", 0, hall, 3]]
             st += [[k, "read", "cells", 0x16AA, 4] for k in range(a, a + 300, 10)]
@@ -5400,7 +5669,7 @@ def w3_scenarios():
     again = [bit, cleared] if bit[0] != cleared[0] else [(bit[0], bit[1] | cleared[1])]
     again = again + [(W3_PEND, 0x80)]           # (and 3-1 was just cleared for the first time: its part's reveal)
     return [sc("w3closed", [], True), sc("w3open", [bit], True, "a"), sc("w3again", again, True, "a"),
-            sc("w3hallb", [bit], True, "b")]
+            sc("w3hallb", [bit], True, "b"), sc("w3second", again, True, "a", "right")]
 
 
 def w3_eval(logs, boot, tag):
@@ -5421,6 +5690,14 @@ def w3_eval(logs, boot, tag):
         after = modes[modes.index(W3_HALL):] if W3_HALL in modes else []
         res.ok("w3hallb: B in the Hall goes back to the world map (mode 3), nothing played", 3 in after and W3_FIRST not in after,
                f"modes {sorted(set(modes))}")
+    l = logs.get("w3second")
+    if l is not None:
+        modes = [v[0] for _, v in l.values.get("m", [])]
+        after = modes[modes.index(W3_HALL):] if W3_HALL in modes else []
+        res.ok("w3second: right in the Hall chooses 3-2's portal", l.value("chosen") == b"\x01", str(l.value("chosen")))
+        walk = [v for _, v in l.values.get("cells", [])]
+        res.ok("w3second: A: every seat walks into 3-2's portal (cell $53)", any(set(v) == {0x53} for v in walk), " ".join(v.hex() for v in walk[::6]))
+        res.ok("w3second: then 3-2 plays (mode $2C), not 3-1", W32_STAGE in after and W3_FIRST not in after, f"modes {sorted(set(modes))}")
     for name, open_, cnt in (("w3closed", False, 0), ("w3open", True, W3_MARKERS), ("w3again", True, W3_MARKERS)):
         l = logs.get(name)
         if l is None:

@@ -35,7 +35,7 @@ CHAM_ASM = os.path.join(ROOT, "asm", "chameleon.asm")
 RECORDS = 0xC3005C
 HIT = 0xC34D41                   # enemy hit (JSL gs_enemy, features/game_sfx.py)
 BASE_TYPE = 0x01                 # records copied from type 01's
-ANIM_FIRST, MAP_FIRST = 0x60, 0xD6   # (stock T 7: animations 1-$27, mappings 1-$D5)
+ANIM_FIRST, MAP_FIRST = 0x50, 0xD6   # (stock T 7: animations 1-$27, mappings 1-$D5)
 CW, CH, AX, AY = 32, 48, 8, 28   # sheet cell, anchor (top left of the lowest 16x16 piece)
 PIECE_X, PIECE_Y = -8, -9        # where SB5 draws a 16x16 enemy (type 05) relative to the object
 # kind: SB5 type slot, sheet, animations right / down / left / up as [(cell, frames), ...]
@@ -67,7 +67,15 @@ SET8_PALS = 0x37                 # SB5's set 8 palette table: ids 1-$37 ($81:886
 # 2-5's sheets (Pikarin, Kuragarin): set 8 archives and palettes of their own (both tables grow: _grow_set8)
 W25A_ARC, W25B_ARC, W25A_PAL, W25B_PAL = 0x3A, 0x3B, 0x38, 0x39
 SUN_ARC, SUN_PAL = 0x3C, 0x3A    # 2-7's Sun Mask: its eyes, stars, heart, explosions (features/sunmask.py)
-NEW_PALS = (W25A_PAL, W25B_PAL, SUN_PAL)
+# 3-2's (asm/w32.asm): the Rockun and Unity's mine cart (a), Grein and Gashin (b); palettes: Rockun + Gashin, Grein + leaps + cart
+W32A_ARC, W32B_ARC, W32_PAL, W32G_PAL = 0x3D, 0x3E, 0x3B, 0x3C
+W32A_CELLS = [("w32", 0, 14), ("w32g", 14, 19)]                     # sheet a's cells: Rockun, the cart, the flame leaps
+W32B_CELLS = [("w32g", 0, 4), ("w32", 4, 21)]                       # sheet b's cells: Grein, Gashin
+# a Grein's copies (asm/w24.asm grein_oam), no kind: drawn from an OBJ page of their own in its colors; pictures 0-3 coming up, 4 the
+# face, 5 = it mirrored (Unity's second one would not fit in the page); Unity's fireSprites order, 10 frames each
+COPIES, COPY_SEQ = "sb6_w32c", (0, 1, 2, 3, 4, 5, 4, 5, 4, 5, 4, 3, 2, 1, 0)
+GROUP_SHEETS = {"w32g": [COPIES]}  # sheets of no kind whose colors count in a palette group
+NEW_PALS = (W25A_PAL, W25B_PAL, SUN_PAL, W32_PAL, W32G_PAL)
 EXTRA_TYPES = {}                 # type ($40 on) -> 16-byte record (relocate_types)
 W24_ASM = os.path.join(ROOT, "asm", "w24.asm")
 W24_REGION = "music_fe"
@@ -161,9 +169,33 @@ KINDS = {
     # features/sunmask.py); its OBJ effects as the clown's (tools/sun_assets.py: stars, explosions, heart, eyes)
     "sunbody": dict(type=0x45, sheet="sb6_sun_fx", routine="clown", fx=True, anims=[[(0, 60)]] * 4, page=6,
                     use=(SUN_ARC, SUN_PAL)),
+    # 3-2: SB6 Unity's room 3 of Stage_3-2: Rockun (SB3's: walks, 5 s later shut as a rock for 2 s, the stage's soft block:
+    # no flame hurts it), Grein (SB3's: every 5-10 s it stops and copies of it come up 1 and 2 cells away), Gashin (eats bombs);
+    # "cart" = Unity's mine cart (no enemy: type $47 is placed by no stage; asm/w3stage.asm gives its tiles, palette and
+    # animations to SB5's cart task: across, down, across, up, then its 4 curves: Unity has no picture of them). Two sheets of 96 tiles (big pieces: the
+    # 8 x 8 cut of 64 tiles drew twice the sprites, 30 fps with 4 players), 2 OBJ palettes
+    # (`cellpal`: a sheet's cells in two palettes)
+    "rockun": dict(type=0x46, sheet="sb6_w32a", tiles=96, room=True, routine="sb6_rockun", cell=(32, 32, 8, 16), fit=True, page=7, hits=1,
+                   use=(W32A_ARC, W32_PAL), pal="w32", cellpal=W32A_CELLS,
+                   anims=[[(c, 12), (c + 1, 12), (c, 12), (c + 2, 12)] for c in (11, 2, 8, 5)]
+                   + [[(1, 12), (0, 100), (1, 120)]]),
+    "cart": dict(type=0x47, sheet="sb6_w32a", tiles=96, room=True, routine="cart", cell=(32, 32, 8, 16), fit=True, page=7,
+                 use=(W32A_ARC, W32G_PAL), pal="w32g", cellpal=W32A_CELLS, anims=[[(c, 120)] for c in (14, 15, 14, 15, 14, 14, 14, 14)]),
+    "grein": dict(type=0x48, sheet="sb6_w32b", tiles=96, room=True, routine="sb6_grein", cell=(32, 32, 8, 16), fit=True, page=7, hits=1,
+                  use=(W32B_ARC, W32G_PAL), pal="w32g", cellpal=W32B_CELLS,
+                  anims=[[(0, 24), (1, 12), (2, 12), (3, 12)]]),
+    "gashin": dict(type=0x49, sheet="sb6_w32b", tiles=96, room=True, routine="sb6_gashin", cell=(32, 32, 8, 16), fit=True, page=7, hits=1,
+                   use=(W32B_ARC, W32_PAL), pal="w32", cellpal=W32B_CELLS,
+                   # (walks; eats; its mouth shut on its way onto a bomb)
+                   anims=[[(c, 12), (c + 1, 6), (c + 2, 12)] for c in (13, 7, 10, 4)] + [[(7, 4), (16, 4), (17, 4), (18, 4), (19, 4), (20, 120)]]
+                   + [[(c, 120)] for c in (13, 7, 10, 4)]),
+    # (no enemy: the volcanoes' flame leaps, SB5's object kind $0C in this sheet: world3.lava_kinds)
+    "leap": dict(type=0x4A, crowd=4, sheet="sb6_w32a", tiles=96, room=True, routine="leap", cell=(32, 32, 8, 16), fit=True, page=7,
+                 use=(W32A_ARC, W32G_PAL), pal="w32g", cellpal=W32A_CELLS,
+                 anims=[[(16, 6), (17, 6), (18, 6), (17, 6)]]),
 }
 ORDER = sorted(KINDS, key=lambda n: KINDS[n].get("page", 0))   # page 0 kinds first (stable)
-PAGES = 7                        # (page 4: the mounts, features/poyo.py; their animations before page 5's)
+PAGES = 8                        # (page 4: the mounts, features/poyo.py; their animations before page 5's)
 MOUNT_PAGE = 4
 # 1-7's boss = SB1 2-8's clown mask (tools/sb1_clown_frames.py): CLOWN_PICS pictures of CLOWN_W x CLOWN_H (row 0;
 # row 1 = the same in SB1's red flash palette), its center (SB1 obj x, y - 32) at CLOWN_CENTER; drawn on BG2
@@ -231,11 +263,42 @@ def _group_colors(group):
     for k in KINDS.values():
         if k.get("pal") == group:
             sheet = np.asarray(Image.open(os.path.join(ASSETS, k["sheet"] + ".png")).convert("RGBA"))
+            if "cellpal" in k:
+                sheet = np.concatenate([sheet[:, a * k["cell"][0]:b * k["cell"][0]] for g, a, b in k["cellpal"] if g == group], 1)
             for px in sheet.reshape(-1, 4):
                 if px[3]:
                     c = _bgr(px)
                     count[c] = count.get(c, 0) + 1
+    for name in GROUP_SHEETS.get(group, ()):
+        for px in np.asarray(Image.open(os.path.join(ASSETS, name + ".png")).convert("RGBA")).reshape(-1, 4):
+            if px[3]:
+                count[_bgr(px)] = count.get(_bgr(px), 0) + 1
     return _merge(count, group)
+
+
+def copies_data():
+    """(an OBJ page's 32 tiles in VRAM order, a picture offset per frame, pictures) of a Grein's copies. Pictures: 6 offsets, then
+    each [pieces, (dx + 16, dy + 32, tile, flips, size bit) ...] (an object on a cell = 16 c + 16, 16 r + 28)."""
+    k = dict(sheet=COPIES, tiles=32, room=True, cell=(32, 32, 8, 16), anims=[[(c, 10) for c in COPY_SEQ if c < 5]])
+    sheet = np.asarray(Image.open(os.path.join(ASSETS, COPIES + ".png")).convert("RGBA"))
+    cells = [sheet[:, i * 32:(i + 1) * 32] for i in range(sheet.shape[1] // 32)]
+    tiles, maps = _kind_big(COPIES, k, cells, _group_colors("w32g")[1], 0, 32)
+    if len(tiles) > 32:
+        raise BuildError(f"a Grein's copies: {len(tiles)} tiles (32 at most: an OBJ page)")
+    page = bytearray(1024)
+    for n, t in enumerate(tiles):
+        at = 32 * (n % 2 * 16 + n // 2)
+        page[at:at + 32] = t
+    pics = []
+    for m in maps:
+        pics.append([struct.unpack_from("<hhHB", m, 1 + 7 * i) for i in range(m[0])])
+    pics.append([(-dx - (16 if at & 1 else 8), dy, vt, at ^ 0x40) for dx, dy, vt, at in pics[4]])
+    print(f"a Grein's copies: {len(tiles)} tiles, pieces {[len(p) for p in pics]}")
+    head, body = b"", b""
+    for p in pics:
+        head += struct.pack("<H", 2 * len(pics) + len(body))
+        body += bytes([len(p)]) + b"".join(struct.pack("<BBBBB", dx + 16, dy + 32, vt, at & 0xC0, at & 1) for dx, dy, vt, at in p)
+    return bytes(page), bytes(2 * c for c in COPY_SEQ for _ in range(10)), head + body
 
 
 def _merge(count, group):
@@ -309,14 +372,15 @@ def _kind_big(name, k, cells, lut, map_id, budget=64):
     16x16 pictures that save the most sprites (pieces saved x frames shown) are kept while all tiles fit in
     `budget` and in the OBJ pages the 8x8 cut takes; the others go back to 8x8 pieces. A 16x16 picture takes 4 archive tiles from a multiple of 4 (top
     left, bottom left, top right, bottom right: the page grid puts them side by side), shared by its flips; 8x8
-    pieces share any tile."""
+    pieces share any tile. `room`: the whole `budget` may be used, whatever pages the 8x8 cut needs."""
     cw, ch, ax, ay = k["cell"]
     known = set()
-    covers = [_cover(cell, lut, known) for cell in cells]
+    covers = [_cover(cell, lut[i] if isinstance(lut, list) else lut, known) for i, cell in enumerate(cells)]
     shown = [0] * len(cells)
-    for an in k["anims"]:
-        for c, n in an:
-            shown[c] += n
+    for k2 in [*KINDS.values(), *([k] if k.get("sheet") == COPIES else [])]:             # (every kind on the sheet: they share its first one's tiles and pictures)
+        if k2 is k or k.get("room") and k2["sheet"] == k["sheet"]:
+            for c, n in (x for an in k2["anims"] for x in an):
+                shown[c] += n * k2.get("crowd", 1)
 
     def var(img):
         return [(img[::-1 if vf else 1, ::-1 if hf else 1], hf, vf) for hf in (False, True) for vf in (False, True)]
@@ -383,7 +447,8 @@ def _kind_big(name, k, cells, lut, map_id, budget=64):
         return tiles, maps
     keep = set()
     tiles, maps = build(keep)
-    budget = min(budget, -(-len(tiles) // 32) * 32)   # no more OBJ pages than the 8x8 cut needs
+    if not k.get("room"):
+        budget = min(budget, -(-len(tiles) // 32) * 32)   # no more OBJ pages than the 8x8 cut needs
     for c in sorted(gain, key=lambda c: -gain[c]):
         if gain[c] <= 0:
             break
@@ -408,6 +473,8 @@ def _kind(rb, name, k, map_id):
     lut = {c: i + 1 for i, c in enumerate(colors)}
     if k.get("pal"):
         colors, lut = _group_colors(k["pal"])
+    if k.get("cellpal"):            # (a list: each cell's own)
+        lut = [v for g, a, b in k["cellpal"] for v in [_group_colors(g)[1]] * (b - a)]
     if k.get("pre"):
         count = {}
         for p in [_bgr(p) for c in cells for p in c.reshape(-1, 4) if p[3]] + [int(p) for a in PRE[k["pre"]] for p in a.flat if p]:
@@ -732,12 +799,16 @@ def code(rb, bg, po, mount_anims=0, sun=None):
     rb.alloc(CODE_REGION, bytes(out[off(start):off(end)]), "SB1 enemies: routines, 1-7's clown (asm/sb1_enemies.asm)")
     from . import world2
     reg = rb.regions[W24_REGION]
+    ktiles, kseq, kpic = (rb.alloc(W24_REGION, d, f"3-2: a Grein's copies: {n}")
+                          for d, n in zip(copies_data(), ("their OBJ page", "a picture a frame", "pictures")))
     runs, wsyms = asar.assemble_into(rb.d, W24_ASM, {
         "ORG": f"${reg.cursor:06X}", "ARED": f"${anims['redmech']:02X}", "AMUN": f"${anims['munchie']:02X}",
         "ABLK": f"${anims['blocker']:02X}", "STAGE": f"${world2.GATE4_STAGE:02X}", "WAIT": str(world2.HIDDEN_WAIT),
         "SHIELD": str(world2.HIDDEN_SHIELD), "FAR": str(world2.HIDDEN_FAR), "ROBO": f"${ROBODASH:02X}",
         "AFIRST": f"${KINDS['redmech']['type']:02X}", "APIKA": f"${anims['pikarin']:02X}", "AKURA": f"${anims['kuragarin']:02X}",
-        "LIGHT": f"${world2.LIGHT:06X}"})
+        "AROK": f"${anims['rockun']:02X}", "AGRE": f"${anims['grein']:02X}", "AGAS": f"${anims['gashin']:02X}",
+        "AROCK": f"${KINDS['rockun']['type']:02X}", "AGASHIN": f"${KINDS['gashin']['type']:02X}", "AGREIN": f"${KINDS['grein']['type']:02X}",
+        "KTILES": f"${ktiles:06X}", "KSEQ": f"${kseq:06X}", "KPIC": f"${kpic:06X}", "LIGHT": f"${world2.LIGHT:06X}"})
     start, end = reg.cursor, wsyms["end"]
     out = bytearray(rb.d)
     for o, d in runs:
@@ -745,7 +816,7 @@ def code(rb, bg, po, mount_anims=0, sun=None):
             raise BuildError(f"w24.asm wrote outside its section at file offset {o:06X}")
         out[o:o + len(d)] = d
     rb.alloc(W24_REGION, bytes(out[off(start):off(end)]), "2-4: its enemies, hidden in soft blocks (asm/w24.asm)")
-    SYMS.update(wsyms)
+    SYMS.update(wsyms, cart_anim=anims["cart"], leap_anim=anims["leap"])          # (asm/w3stage.asm: 3-2's mine cart)
     syms = dict(syms, **{k: v for k, v in wsyms.items() if k != "end"})
     return syms
 
@@ -792,9 +863,9 @@ def _grow_set8(rb):
     if at != 0xE3BF80 or W24_ARC != SET8_ARCS + 1:
         raise BuildError("SB1 enemies: set 8's archive table is not SB5's")
     tab = bytes(rb.d[off(at):off(at) + 8 * SET8_ARCS])
-    a = rb.alloc("e3_tables", tab + tab[8 * (0x11 - 1):8 * 0x11] * 4,
-                 "set 8 archive table + 2-4's / 2-5's enemies, 2-7's Sun Mask (ids $39-$3C)")
-    rb.patch(0xC01C96 + 2 * 8, b"\x80\xbf", rb.le16(a & 0xFFFF), "set 8 archive table: 4 more entries")
+    a = rb.alloc("e3_tables", tab + tab[8 * (0x11 - 1):8 * 0x11] * 6,
+                 "set 8 archive table + 2-4's / 2-5's enemies, 2-7's Sun Mask, 3-2's enemies (ids $39-$3E)")
+    rb.patch(0xC01C96 + 2 * 8, b"\x80\xbf", rb.le16(a & 0xFFFF), "set 8 archive table: 6 more entries")
 
 
 NEW_PAL_DATA = {}                # set 8 palette id (NEW_PALS) -> its entry (apply; grow_pals writes them)
@@ -812,12 +883,12 @@ def grow_pals(rb):
     # world map's 396-byte table and 2-4's palettes)
     a = rb.alloc(PAL_REGIONS, tab + bytes(2 * len(NEW_PAL_DATA)),
                  f"set 8 palette table + 2-5's enemies, 2-7's Sun Mask (ids ${SET8_PALS + 1:02X}-${SET8_PALS + len(NEW_PAL_DATA):02X})")
-    for k, i in enumerate(sorted(NEW_PAL_DATA)):
-        e = rb.alloc(PAL_REGIONS[1:], NEW_PAL_DATA[i], f"2-5's enemies / 2-7's boss: OBJ palette (set 8 palette ${i:02X})")
-        rb.d[off(a) + 2 * SET8_PALS + 2 * k:off(a) + 2 * SET8_PALS + 2 * k + 2] = rb.le16(e & 0xFFFF)
     rb.patch(0xC00379 + 2 * 8, b"\x62\x88", rb.le16(a & 0xFFFF), f"set 8 palette table: {len(NEW_PAL_DATA)} more entries")
     # SB5's table: read only through that pointer (its entries as this build left them: the copy has them)
     rb.free_old("free_81_set8pal", pt, len(tab), zlib.crc32(tab), "freed SB5 set 8 palette table (copied with 2-5's)")
+    for k, i in enumerate(sorted(NEW_PAL_DATA)):        # (3-2's in the rooms left: free_81 keeps 196 bytes for 2-4's)
+        e = rb.alloc(["free_81_stage2", "free_81_set8pal"] if i >= W32_PAL else PAL_REGIONS[1:], NEW_PAL_DATA[i], f"2-5's enemies / 2-7's boss: OBJ palette (set 8 palette ${i:02X})")
+        rb.d[off(a) + 2 * SET8_PALS + 2 * k:off(a) + 2 * SET8_PALS + 2 * k + 2] = rb.le16(e & 0xFFFF)
 
 
 def relocate_types(rb):
@@ -873,9 +944,11 @@ def apply(rb, po, mounts):
         arc_id, pal_id = k.get("use", (old[0], old[1]))
         if k["sheet"] in sheets:                         # a second kind on the same sheet: its maps, archive, palette
             first, a0, p0 = sheets[k["sheet"]]
-            if (a0, p0) != (arc_id, pal_id):
+            if a0 != arc_id or p0 != pal_id and not k.get("cellpal"):
                 raise BuildError(f"SB1 enemy {name}: shares {k['sheet']} but not its archive / palette")
             built = _kind(rb, name, k, first)
+            if name == "leap":
+                SYMS["leap_maps"] = [built["maps"][c] for c in (16, 17, 18)]      # (asm/w3stage.asm leap_oam)
             anim = ANIM_FIRST + len(all_scripts)
             new = bytes([arc_id, pal_id]) + base_rec[2:4] + bytes([anim + k.get("start", 0)]) + base_rec[5:]
             if k.get("routine") in syms:                     # own actor routine

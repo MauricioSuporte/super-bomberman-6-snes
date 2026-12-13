@@ -25,7 +25,7 @@ endmacro
 !WTMP  = $7FF76A
 !WNEAR = $7FF76F
 !WSET  = $7FF700
-!WSPD  = $7FF770          ; state: 0 walk, 1 RedMech's ability / Blocker's pause / 2-5's enemies energized
+!WSPD  = $7FF770          ; state: 0 walk, 1 RedMech's ability / Blocker's pause / 2-5's enemies energized / Gashin eating, 2 Gashin on its way onto a bomb
 !WSEEN = $7FF788          ; RedMech: steps of 4 frames until its ability; Blocker: the way after its pause
 !HST   = $7FEA00          ; per actor (24): 0 out, $80 hidden at its start, $81 in its block, $82 block gone, $83 shield
 !HT    = $7FEA18          ; per actor: frames ($82, $83)
@@ -231,19 +231,51 @@ w24_step:
 +   lda.l !WT,x
     inc
     sta.l !WT,x
-    cmp #$02
-    bcc .done
+    lda $16C2,x                 ; (frames a pixel: 2; 3-2's Rockun and Gashin 2, 3, 2, 3 = 1.5 cells a second, Grein 4)
+    cmp #!AROCK
+    bcc .two
+    cmp #!AGREIN
+    beq .four
+    lda $164A,x
+    and #$01
+    ora #$02
+    bra .many
+.four:
+    lda #$04
+    bra .many
+.two:
+    lda #$02
+.many:
+    cmp.l !WT,x
+    beq +
+    bcc +
+    jmp .done
++
     lda #$00
     sta.l !WT,x
     dec $164A,x
     lda $164A,x
     cmp #$09
     bcc .move
+    lda.l !WSPD,x
+    cmp #$02                    ; (a Gashin on its way onto a bomb)
+    beq .move
     lda $1632,x
     sta $1FEC
     %c3($C3456E)
     bcs .move
-    lda $1632,x                 ; back
+    lda $16C2,x                 ; a bomb put ahead of a Gashin: it goes on and eats it
+    cmp #!AGASHIN
+    bne +
+    lda $1632,x
+    jsr gas_bomb
+    bne +
+    lda #$02
+    sta.l !WSPD,x
+    lda #!AGAS+5
+    jsr w24_wayanim
+    bra .move
++   lda $1632,x                 ; back
     inc
     and #$03
     inc
@@ -638,6 +670,630 @@ bl_drop:
     rts
 
 ; ---------------------------------------------------------------------------
+; 3-2's enemies (SB6 Unity's Stage_3-2 room 3). 1 hit each.
+; Rockun (RockunMovementController): walks 5 s, then, on a cell, shut as a rock: no flames for 2 s, 0.2 s more to rise.
+sb6_rockun:
+    jsr w24_hidden
+    bcc +
+    rtl
++   jsr w24_head
+    bcc +
+    rtl
++   lda.l !WSPD,x
+    bne .shut
+    jsr w32_timer
+    lda #!AROK
+    jsr w24_step
+    bcc .end
+    lda.l !WSEEN,x
+    beq .start
+    lda #!AROK
+    jsr w24_ways
+.end:
+    jmp w24_end
+.start:
+    jsr w32_stop
+    lda #!AROK+4
+    jsr w24_show
+    bra .end
+.shut:
+    lda.l !HA,x
+    inc
+    sta.l !HA,x
+    cmp #120
+    bcc .end
+    lda $15A2,x
+    and #$FB
+    sta $15A2,x
+    lda.l !HA,x
+    cmp #132
+    bcc .end
+    lda #$00
+    sta.l !WSPD,x
+    lda #75
+    sta.l !WSEEN,x
+    lda #!AROK
+    jsr w24_wayanim
+    bra .end
+
+w32_timer:                      ; !WSEEN one less every 4 frames, to 0
+    lda $0069
+    and #$03
+    bne +
+    lda.l !WSEEN,x
+    beq +
+    dec
+    sta.l !WSEEN,x
++   rts
+
+w32_stop:                       ; the ability begins: still, no flames hurt it
+    lda #$01
+    sta.l !WSPD,x
+    lda #$00
+    sta.l !HA,x
+    lda $15A2,x
+    ora #$04
+    sta $15A2,x
+    rts
+
+; Grein (GreinMovementController): walks (1 cell a second); every 5-10 s, on a cell, it stops and copies of itself come up out of
+; flames on the open cells 1 and 2 away in the 4 ways (those 2 away 15 frames later), 2.5 s each; then it walks again. They hit
+; the players only (Unity's hurt the enemies too: not here, the owner's call). Drawn by grein_oam from an OBJ page of their own (free
+; pages are there all along 3-2), its tiles sent at the ability's start.
+!KON   = $7FE120          ; (3-2 only: asm/w3stage.asm clears it) 0 none, 1 their tiles going, 2 shown
+!KN    = $7FE121          ; how many (0-8)
+!KF    = $7FE122          ; frame
+!KA    = $7FE123          ; the Grein's actor
+!KP    = $7FE124          ; their OBJ page
+!KU    = $7FE125          ; tile pairs sent (16)
+!KS    = $7FE126          ; scratch: cell, its first frame
+!KS2   = $7FE127
+!KV    = $7FE128          ; scratch (word)
+!KW    = $7FE12A          ; scratch (word)
+!KC    = $7FE130          ; 8 cells
+!KD    = $7FE138          ; their first frames (0 / 15)
+!KGONE = $7FFDB2          ; asm/w3stage.asm's cores gone
+!KLEN  = 150
+
+sb6_grein:
+    jsr w24_hidden
+    bcc +
+    rtl
++   jsr w24_head
+    bcc +
+    rtl
++   lda.l !WSPD,x
+    bne .ability
+    jsr w32_timer
+    lda #!AGRE
+    jsr gr_step
+    bcc .end
+    lda.l !WSEEN,x
+    bne .walk
+    jsr gr_copies
+    bcs .end
+    jsr gr_again
+.walk:
+    lda #!AGRE
+    jsr gr_ways
+.end:
+    jmp w24_end
+.ability:
+    lda.l !KON
+    beq .over                   ; (the room opens: they are gone)
+    cmp #$01
+    bne +
+    jsr gr_send
+    bra .end
++   lda.l !KF
+    inc
+    sta.l !KF
+    cmp #!KLEN+15
+    bcs .back
+    jsr gr_touch
+    bra .end
+.back:
+    jsr gr_free
+.over:
+    lda #$00
+    sta.l !WSPD,x
+    jsr gr_again
+    bra .end
+
+gr_again:                       ; the next time in 5-9 s
+    phx
+    jsl $C01DC4
+    sep #$30
+    plx
+    and #$3F
+    clc
+    adc #75
+    sta.l !WSEEN,x
+    rts
+
+gr_free:                        ; their page free again. Keeps X
+    lda #$00
+    sta.l !KON
+    phx
+    lda.l !KP
+    tax
+    lda #$FF
+    sta.l $7E1D00,x
+    plx
+    rts
+
+; the copies' cells and an OBJ page for them. C set: the ability begins; clear: no open cell around, or no page
+gr_copies:
+    lda.l !KON
+    bne .no
+    lda.l !KGONE
+    cmp #$03
+    beq .no
+    lda #$00
+    sta.l !KN
+    ldy #$04
+.way:
+    lda $8CCC,y                 ; (SB5's cell steps, $80:8CCC: DB = $80)
+    sta.l !WTMP
+    lda $16AA,x
+    clc
+    adc.l !WTMP
+    sta.l !KS
+    lda #$00
+    sta.l !KS2
+    jsr gr_add
+    bcc .next
+    lda.l !KS
+    clc
+    adc.l !WTMP
+    sta.l !KS
+    lda #15
+    sta.l !KS2
+    jsr gr_add
+.next:
+    dey
+    bne .way
+    lda.l !KN
+    beq .no
+    phx
+    ldx #$0F
+-   lda.l $7E1D00,x
+    cmp #$FF
+    beq +
+    dex
+    cpx #$05
+    bcs -
+    plx
+.no:
+    clc
+    rts
++   lda #$7E
+    sta.l $7E1D00,x
+    txa
+    sta.l !KP
+    plx
+    txa
+    sta.l !KA
+    lda #$00
+    sta.l !KF
+    sta.l !KU
+    lda #$01
+    sta.l !KON
+    sta.l !WSPD,x
+    sec
+    rts
+
+gr_add:                         ; a copy on cell !KS unless a wall, a core or a soft block is there (C clear). Keeps X, Y
+    phx
+    lda.l !KS
+    tax
+    lda $1052,x
+    bmi .shut
+    and #$30
+    cmp #$30
+    beq .shut
+    lda.l !KN
+    tax
+    inc
+    sta.l !KN
+    lda.l !KS
+    sta.l !KC,x
+    lda.l !KS2
+    sta.l !KD,x
+    plx
+    sec
+    rts
+.shut:
+    plx
+    clc
+    rts
+
+gr_send:                        ; 4 of their 32 tiles a frame into SB5's VRAM queue, then they are shown. Keeps X
+    phx
+    jsr .pair
+    jsr .pair
+    plx
+    lda.l !KU
+    cmp #$10
+    bcc +
+    lda #$02
+    sta.l !KON
++   rts
+.pair:
+    rep #$30
+    lda.l !KP
+    and.w #$00FF
+    xba
+    asl a                       ; page x $200
+    ora.w #$6000
+    sta.l !KV
+    lda.l !KU
+    and.w #$00FF
+    asl a
+    asl a
+    asl a
+    asl a
+    asl a                       ; pair x $20
+    pha
+    clc
+    adc.l !KV
+    sta.l !KV
+    pla
+    asl a
+    tax                         ; X = its bytes
+    phb
+    pea $7E7E
+    plb
+    plb
+    lda.w $0357
+    tay
+    lda.w #$0084
+    sta.w $8000,y
+    lda.w #$0040
+    sta.w $8002,y
+    lda.l !KV
+    sta.w $8004,y
+    lda.w #$0020
+    sta.l !KW
+-   lda.l !KTILES,x
+    sta.w $8006,y
+    inx
+    inx
+    iny
+    iny
+    lda.l !KW
+    dec a
+    sta.l !KW
+    bne -
+    lda.w $0357
+    clc
+    adc.w #6+$40
+    and.w #$3FFF
+    sta.w $0357
+    plb
+    sep #$30
+    lda.l !KU
+    inc
+    sta.l !KU
+    rts
+
+gr_touch:                       ; a seat on a copy's cell is hit, as by SB5's mine cart ($15A2 bit 6); one seat a frame. Keeps X
+    phx
+    lda $0069
+    and #$03
+    tay
+    lda $17FA,y
+    bmi .out
+    lda $15A2,y
+    and #$84                    ; (dead; its shield)
+    bne .out
+    lda $16AA,y
+    sta.l !KS
+    lda.l !KN
+    tax
+-   dex
+    bmi .out
+    lda.l !KC,x
+    cmp.l !KS
+    bne -
+    lda.l !KF
+    sec
+    sbc.l !KD,x
+    bcc -
+    cmp #!KLEN
+    bcs -
+    lda $15A2,y
+    ora #$40
+    sta $15A2,y
+.out:
+    plx
+    rts
+
+; JSL after SB5's OAM builder, every main loop pass of 3-2 (asm/w3stage.asm w3s_oam): the copies' pieces, from the first
+; entry the builder left free ($57 = how many are)
+grein_oam:
+    php
+    sep #$30
+    lda.l !KON
+    bne +
+    plp
+    rtl
++   phb
+    lda #$7E
+    pha
+    plb
+    lda.l !KA
+    tax
+    lda.w $16C2,x
+    cmp #!AGREIN
+    bne .dead
+    lda.w $15A2,x
+    bpl +
+.dead:
+    jsr gr_free
+    brl .out
++   lda.l !KON
+    cmp #$02
+    beq +
+--  brl .out
++   ldy.w $17FA,x
+    bmi --
+    lda.w $06DF,y
+    asl a
+    ora #$20
+    sta $C4                     ; attributes: its colors
+    lda.l !KP
+    asl a
+    asl a
+    asl a
+    asl a
+    asl a
+    sta $C3                     ; their page's first tile
+    bcc +
+    inc $C4
++   lda #$80
+    sec
+    sbc $57
+    beq --
+    sta $B1                     ; the first entry
+    stz $B2
+    lsr a
+    lsr a
+    sta $B3                     ; its high bits' byte
+    stz $B4
+    lda $B1
+    and #$03
+    sta $AA                     ; entries of it taken: turned to its top, as the builder does
+    ldx $B3
+    lda.w $0ABF,x
+    ldx $AA
+    beq ++
+-   cpx #$04
+    beq ++
+    asl a
+    asl a
+    inx
+    bra -
+++  sta $AE
+    lda #$04
+    sec
+    sbc $AA
+    sta $AA                     ; left in it
+    lda.l !KN
+    sta $A7
+    rep #$30
+    lda $B1
+    asl a
+    asl a
+    tay
+    sep #$20
+.copy:
+    dec $A7
+    bpl +
+    brl .done
++
+    rep #$20
+    lda $A7
+    and.w #$00FF
+    tax
+    sep #$20
+    lda.l !KF
+    sec
+    sbc.l !KD,x
+    bcc .copy
+    cmp #!KLEN
+    bcs .copy
+    sta $B1                     ; ($B2 = 0)
+    lda.l !KC,x
+    pha
+    asl a
+    asl a
+    asl a
+    asl a
+    sta $B5
+    pla
+    and #$F0
+    sec
+    sbc #$04
+    sta $B6
+    ldx $B1
+    lda.l !KSEQ,x
+    sta $B1
+    ldx $B1
+    rep #$20
+    lda.l !KPIC,x
+    tax
+    sep #$20
+    lda.l !KPIC,x
+    sta $A5
+    lda $57
+    cmp $A5
+    bcc .done                   ; (no entry left)
+    sbc $A5
+    sta $57
+.piece:
+    rep #$20
+    lda.l !KPIC+1,x
+    clc
+    adc $B5
+    sta.w $08BF,y
+    lda.l !KPIC+3,x
+    clc
+    adc $C3
+    sta.w $08C1,y
+    iny
+    iny
+    iny
+    iny
+    txa
+    adc.w #$0005
+    tax
+    sep #$20
+    lda.l !KPIC,x               ; (its size)
+    lsr $AE
+    lsr a
+    ror $AE
+    dec $AA
+    bne +
+    phx
+    ldx $B3
+    lda $AE
+    sta.w $0ABF,x
+    inc $B3
+    lda #$04
+    sta $AA
+    plx
++   dec $A5
+    bne .piece
+    brl .copy
+.done:
+    lda $AA                     ; the last byte's entries down to their place
+    cmp #$04
+    beq .out
+    ldx $B3
+-   lsr $AE
+    lsr $AE
+    dec a
+    bne -
+    lda $AE
+    sta.w $0ABF,x
+.out:
+    sep #$30
+    plb
+    plp
+    rtl
+
+; JSL (asm/w3stage.asm crash_start): the room opens: no copies any more, their page free for the crash
+grein_off:
+    php
+    sep #$30
+    lda.l !KON
+    beq +
+    jsr gr_free
++   plp
+    rtl
+
+; w24_step / w24_ways with one animation for the 4 ways
+gr_step:
+    jsr w24_step
+    bra gr_show
+gr_ways:
+    jsr w24_ways
+gr_show:
+    php
+    lda #!AGRE
+    jsr w24_show
+    plp
+    rts
+
+; Gashin (GashinMovementController): walks; a bomb on the cell next to it: it turns that way, its mouth shut, walks onto the
+; bomb's cell and eats it there (SB5's $C5:189E: gone, given back): Unity's 6 pictures in 0.4 s, the last one 0.25 s more.
+sb6_gashin:
+    jsr w24_hidden
+    bcc +
+    rtl
++   jsr w24_head
+    bcc +
+    rtl
++   lda.l !WSPD,x
+    cmp #$01
+    beq .eating
+    lda #!AGAS
+    jsr w24_step
+    bcc .end
+    lda #$00
+.cell:                          ; on a cell: a bomb there
+    sta.l !WSPD,x
+    jsr gas_at
+    beq .bomb
+    ldy #$04                    ; next to it
+-   tya
+    jsr gas_bomb
+    beq .go
+    dey
+    bne -
+    lda #!AGAS
+    jsr w24_ways
+    bcs .end
+    lda #!AGAS                  ; (shut in)
+    jsr w24_wayanim
+.end:
+    jmp w24_end
+.go:
+    tya
+    sta $1632,x
+    lda #$10
+    sta $164A,x
+    lda #$02
+    sta.l !WSPD,x
+    lda #!AGAS+5
+    jsr w24_wayanim
+    bra .end
+.bomb:
+    lda $16AA,x
+    phx
+    phy
+    jsl $C5189E
+    sep #$30
+    ply
+    plx
+    lda #$01
+    sta.l !WSPD,x
+    lda #$00
+    sta.l !HA,x
+    lda #!AGAS+4
+    jsr w24_show
+    bra .end
+.eating:
+    lda.l !HA,x
+    inc
+    sta.l !HA,x
+    cmp #39
+    bcc .end
+    lda #$00
+    bra .cell
+
+; A = a way (1-4) from the Gashin X's cell: Z = a bomb on the cell there. Keeps X, Y.
+gas_bomb:
+    phy
+    tay
+    lda $8CCC,y
+    clc
+    adc $16AA,x
+    ply
+    bra gas_look
+gas_at:
+    lda $16AA,x
+gas_look:
+    phx
+    tax
+    lda $1052,x
+    plx
+    and #$C0
+    cmp #$40
+    rts
+
+; ---------------------------------------------------------------------------
 ; JSL (world1's op FF 1A F6 9): the hiding task
 hide_start:
     php
@@ -985,5 +1641,10 @@ print "SYM sb6_redmech ", hex(sb6_redmech)
 print "SYM sb6_munchie ", hex(sb6_munchie)
 print "SYM sb6_blocker ", hex(sb6_blocker)
 print "SYM w24_robo ", hex(w24_robo)
+print "SYM sb6_rockun ", hex(sb6_rockun)
+print "SYM sb6_grein ", hex(sb6_grein)
+print "SYM grein_oam ", hex(grein_oam)
+print "SYM grein_off ", hex(grein_off)
+print "SYM sb6_gashin ", hex(sb6_gashin)
 print "SYM hide_start ", hex(hide_start)
 print "SYM end ", hex(end)

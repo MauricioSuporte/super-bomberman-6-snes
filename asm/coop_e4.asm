@@ -252,8 +252,8 @@ lend_keep:
 +   lda #$00
     rts
 
-lend_w1:                            ; stages measured with the portal in the enemies' columns, boss stages; 2-3: no portal (a gate on BG1)
-    db $11,$18,$10,$17,$67,$68,$24
+lend_w1:                            ; stages measured with the portal in the enemies' columns, boss stages; 2-3, 3-2: no portal (a gate / pedestal on BG1)
+    db $11,$18,$10,$17,$67,$68,$24,$2C
 lend_w1_end:
 
 ; Page X: its free columns in SB5's OBJ VRAM map become used. Keeps X.
@@ -490,6 +490,18 @@ anchors:
     lda.l $7E1031
     cmp #!W3HALL                    ; the World 3 Hall: P3 / P4 beside P1 / P2, as Unity's (asm/w3hall.asm)
     beq .boss
+    cmp #$2C                        ; 3-2: Unity's spots, the corners of the square inside the rails (features/world3.py SPAWN32):
+    bne .corners                    ;   P3 / P4 4 rows under P1 / P2
+    lda.l $7E4E8D
+    sta.l $7E0000|!anchx
+    lda.l $7E4E8E
+    sta.l $7E0000|!anchx+1
+    lda.l $7E4EA5
+    clc
+    adc #$04
+    sta.l $7E0000|!anchy
+    sta.l $7E0000|!anchy+1
+    rts
 .corners:
     lda.l corner_x
     sta.l $7E0000|!anchx

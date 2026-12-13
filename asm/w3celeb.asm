@@ -2,7 +2,8 @@
 ; two translucent cyan triangles = color math (add the fixed color) inside window 1, its left / right per pair of lines
 ; from HDMA channel 7 (a WRAM table per 2 frames: the lines over the triangles' top, then their ROM body), and ten stars
 ; = 16 x 16 OBJ pieces in a free OBJ page, OAM slots !SLOT-!SLOT+9.
-; celeb_go (JSL, M/X 8-bit): A = 0 forward (3-1's exit), 1 reverse (the Hall's chip); X = the centre's screen y (x 128).
+; celeb_go (JSL, M/X 8-bit): A = 0 forward (a stage's exit), 1 reverse (the Hall's chip); X = the centre's screen y,
+;   Y = its x (<= 128: the bodies are for 128, 3-1's; moved left while copied; lines over the HUD's end !TOP left out).
 ;   Starts celeb_task, which plays it and gives everything back (shadows $0308 / $0313-$0317, HDMA 7, the page, the slots)
 ;   at its end or when the stage changes.
 ; State $7F:E000-$7F:E00F, HDMA tables $7F:E200 / $7F:E300 (1-7's / 2-7's clown block: never on World 3's stages,
@@ -23,6 +24,11 @@ org !ORG
 !CST   = $7FE00C              ; the stage
 !CQ    = $7FE00D              ; scratch (word)
 !CK    = $7FE00F              ; step (frames / !STEP)
+!CX    = $7FE012              ; the centre's x
+!CSH   = $7FE013              ; 128 - it
+!CSK   = $7FE014              ; (word) lines of the body left to skip
+!CLN   = $7FE016              ; (its entry's lines)
+!TOP   = 24
 !BUF0  = $E200
 !BUF1  = $E300
 
@@ -39,6 +45,12 @@ celeb_go:
     sta.l !CMODE
     txa
     sta.l !CY
+    tya
+    sta.l !CX
+    lda #$80
+    sec
+    sbc.l !CX
+    sta.l !CSH
     lda #$00
     sta.l !CT
     sta.l !CK
@@ -178,10 +190,28 @@ build:
     rep #$20
     and.w #$00FF
     tax
-    sep #$20
     lda.l !CL+!TOPS,x           ; (signed: over the centre)
+    and.w #$00FF
+    cmp.w #$0080
+    bcc +
+    ora.w #$FF00
++   pha
+    lda.l !CY
+    and.w #$00FF
     clc
-    adc.l !CY
+    adc 1,s
+    sta 1,s
+    lda.w #$0000
+    sta.l !CSK
+    lda.w #!TOP                 ; over the HUD's end: that many lines of the body skipped
+    sec
+    sbc 1,s
+    bmi +
+    sta.l !CSK
+    lda.w #!TOP
+    sta 1,s
++   pla
+    sep #$20
 -   cmp #$80
     bcc +
     pha
@@ -203,21 +233,54 @@ build:
     adc.w #!BASE
     tax
     sep #$20
--   lda.l !CL,x                 ; [lines, left, right] ... 0
+.entry:
+    lda.l !CL,x                 ; [lines, left, right] ... 0
+    beq .last
+    sta.l !CLN
+    lda.l !CSK
+    beq .whole
+    sec
+    sbc.l !CLN
+    bcc .part
+    sta.l !CSK                  ; (all of it over the HUD's end)
+    inx
+    inx
+    inx
+    bra .entry
+.part:
+    eor #$FF
+    inc a
+    sta.l !CLN
+    lda #$00
+    sta.l !CSK
+.whole:
+    lda.l !CLN
     sta.w $0000,y
+    inx
+    iny
+    lda.l !CL,x
+    cmp #$FF                    ; (window off)
     beq +
+    sec
+    sbc.l !CSH
+    bcs +
+    lda #$00
++   sta.w $0000,y
     inx
     iny
     lda.l !CL,x
-    sta.w $0000,y
+    beq +
+    sec
+    sbc.l !CSH
+    bcs +
+    lda #$00
++   sta.w $0000,y
     inx
     iny
-    lda.l !CL,x
+    bra .entry
+.last:
     sta.w $0000,y
-    inx
-    iny
-    bra -
-+   rep #$20
+    rep #$20
     lda.l !CQ
     sta.l $004372
     sep #$30
@@ -307,7 +370,7 @@ oam:
     sta.w $08C2+4*!SLOT,y
     lda.l !CL,x
     clc
-    adc #128
+    adc.l !CX
     sta.w $08BF+4*!SLOT,y
     lda.l !CL+1,x
     clc

@@ -95,6 +95,18 @@ STAGES = {
                     see_through=True, flames_field=True, roof="sb6_3-1_roof", roof_after="sb6_3-1_roof_open", roof_bg1=True,
                     variants=[("sb6_3-1_nocore", None)], variant_anim={"sb6_3-1_nocore": 0}, reuse=True, soft_group=(0, "sb6_3-1_soft_anim"),
                     roof_float=(14, 5, 5, 6)),       # (the Bubble Chip: picture pixels 112-151 x 40-87)
+    # 3-2 (stage $2C, SB5's own 3-2, a mine too: map $27 its own): SB6 Unity's Stage_3-2 room 1 (tools/unity_stage32.py), the
+    # Bubble Chip's pedestal in the place of its door; theme $30 (w2_theme), archive / palette $F9 after the Hall's; walls from
+    # world3.GRID32 (no hard block pattern); flames on BG1 over the field (its floor is rock: see-through), the Bubble Chip on
+    # BG1 too (roof_quads: its tiles stay over a flame); $90 = the cart's ways through walls (the lava's jump, the wrap)
+    "sb6_3-2": dict(stage=0x2C, theme=world3.THEME32, map=0x27, arc=0xF9, pal=0xF9, src_arc=2, src_pal=2, ext_late=True,
+                    wrap=True, open=True, script=(0xC633B7, "2A 0C 27 0C 0A 27 0D", "2A F9 27 F9 0A 27 30"),
+                    coll=world3.coll32(),
+                    anim_groups=[([f"sb6_3-2_m{k}" for k in (1, 2, 3, 2, 1)], 12), (["sb6_3-2_v1", "sb6_3-2_v2", "sb6_3-2_v1"], 8),
+                                 ([f"sb6_3-2_c{k}" for k in range(1, 6)], 6), (["sb6_3-2_open"], 0)],
+                    see_through=True, roof="sb6_3-2_roof", roof_after="sb6_3-2_roof_open", roof_bg1=True,
+                    variants=[("sb6_3-2_nocore", None)], roof_float=(8, 1, 5, 6),
+                    spread=31),                      # (the roof's archive: the chip's 30 tiles, the rest the field's)
     # the World 3 Hall (stage $33, SB5's 3-9: map $2F its own) = SB6 Unity's Stage_World3Hall (tools/unity_hall3.py): one open
     # room (no hard blocks, walls only round it), theme $2F past SB5's (w2_theme), archive / palette $F8 after 3-1's; its
     # record is world3.hall_record's
@@ -123,7 +135,8 @@ BURN_TILES = range(0x16, 0x2A)  # archive tile indices of the 5 burning frames (
 BURN_FIRST = 0x26               # first frame shown; then $22, $1E, $1A, $16
 FLOAT_PAD = 2                   # roof_float: its bob (pixels up and down; its tiles are free slots of the field's archive)
 ROOF_TILE, ROOF_MAX = 0x1B0, 0x50     # roof_bg1's tiles: VRAM word $1B00 on (free in 3-1, checked in Mesen: no map names them)
-ROOF_ARC = 0xF9                 # their set 4 archive (after the Hall's $F8; 3-1's type 02 script loads it: world3.DROP_OPS)
+STAGES["sb6_3-2"] = STAGES.pop("sb6_3-2")      # (ids follow each other in this order: the Hall's $F8, then 3-2's $F9)
+ROOF_ARCS = {"sb6_3-1": 0xFA, "sb6_3-2": 0xFB}     # their set 4 archives (after the fields'; the type 02 scripts load them: world3.DROP_OPS)
 ROOF_QUAD = 32                  # roof_bg1: an 8 x 8 quadrant this many of its 64 pixels under the roof keeps the roof over a
 #                                 flame there (the others show the flame; a cell with all four keeps no flame at all)
 ROOF_PART = 1                   # pixels of an 8 x 8 tile under the roof for it to cover the bombers (any: the owner wants every
@@ -358,7 +371,7 @@ def build(rb, name, spec):
                 other = [_pic(a, r, c, wrap) for a in pics]
                 if not all((x == cell).all() for x in other):
                     ch.append((gi, other))
-            if len(ch) == 1:
+            if len(ch) == 1 and not spec.get("spread"):     # (spread: the still quadrants apart, to save tiles)
                 cell1 = ch[0]
             elif ch:                # (3-1: a core or the opening next to the moving water: an animation per quadrant)
                 qs = []
@@ -434,7 +447,8 @@ def build(rb, name, spec):
             for c in range(16):
                 cell = _pic(rf, r, c, wrap)
                 fq = fquads(r, c)
-                if fq:
+                if fq:                # (its quadrants with the float's pixels stay over a flame: world3 QUADS)
+                    qs = sum(1 << q for q, t in enumerate(_split(cell)) if q in fq and (t >= 0).sum() >= ROOF_QUAD)
                     if (c, r) not in float_ids:
                         cell = cell.copy()
                         for q in fq:
@@ -442,7 +456,7 @@ def build(rb, name, spec):
                         float_ids[(c, r)] = new_id()
                         cells.append((float_ids[(c, r)], cell, 0x80))
                         prio[float_ids[(c, r)]] = 0xF
-                    out[(c, r)] = (float_ids[(c, r)], 0)
+                    out[(c, r)] = (float_ids[(c, r)], qs)
                     continue
                 if (cell >= 0).any():
                     qs = sum(1 << q for q, t in enumerate(_split(cell)) if (t >= 0).sum() >= ROOF_QUAD)
@@ -515,7 +529,8 @@ def build(rb, name, spec):
                 if k in pairs and g not in spec.get("anim_unique", ()):
                     return pairs[k], hf, vf
         if not tiles.free:
-            raise BuildError(f"{name}: no free tile slot left for the animation")
+            raise BuildError(f"{name}: no free tile slot left for the animation {g} ({ {a: len(v) for a, v in frame1.items()} } "
+                             f"tiles so far, {len(rtiles.free)} free in the roof's archive)")
         n = tiles.free.pop()        # from the archive's end: one block of slots per animation
         tiles.data[32 * n:32 * n + 32] = encode_4bpp(idx)
         frame1.setdefault(g, {})[n] = [encode_4bpp(x) for x in others]
@@ -549,6 +564,9 @@ def build(rb, name, spec):
                         others.append(x)
                     n, hf, vf = add_pair(animated, idx, others)
                     anim_slots.setdefault(animated, []).append((i, q, n, hf, vf, p))
+                elif spec.get("spread") and i != SOFT_ID and len(rtiles.free) > spec["spread"]:
+                    n, hf, vf = rtiles.add(idx)     # (a field too big for its archive: still tiles in the roof's)
+                    n += ROOF_TILE - 0x100
                 else:
                     n, hf, vf = tiles.add(idx)
                 word = (0x100 + n) | PALS[p] << 10 | (0x4000 if hf else 0) | (0x8000 if vf else 0) | \
@@ -560,12 +578,13 @@ def build(rb, name, spec):
         x0, y0, fw, fh = 8 * fbox[0], 8 * fbox[1] - FLOAT_PAD, 8 * fbox[2], 8 * fbox[3] + 2 * FLOAT_PAD
         px = np.concatenate([rgb[y0:y0 + fh, x0:x0 + fw][a[y0:y0 + fh, x0:x0 + fw] > 0] for a, rgb in pics_])
         nfloat = fbox[2] * fbox[3]  # (its tiles: a run of the field archive's free slots, BG tiles $100+)
-        fr = sorted(tiles.free)
+        pool, at0 = (rtiles, ROOF_TILE) if spec.get("spread") else (tiles, 0x100)
+        fr = sorted(pool.free)
         start = next((fr[k] for k in range(len(fr) - nfloat + 1) if fr[k + nfloat - 1] - fr[k] == nfloat - 1), None)
         if start is None:
             raise BuildError(f"{name}: no {nfloat} free tile slots in a row for roof_float")
-        tiles.free = [n for n in tiles.free if not start <= n < start + nfloat]
-        float_tile = 0x100 + start
+        pool.free = [n for n in pool.free if not start <= n < start + nfloat]
+        float_tile = at0 + start
         pf = min(range(len(pals)), key=lambda k: sum(min(_dist(int(c), d) for d in pals[k]) for c in set(px.tolist())))
         for (c, r), i in float_ids.items():
             for q in fquads(r, c):
@@ -668,7 +687,7 @@ def build(rb, name, spec):
         used_r = ROOF_MAX - len(rtiles.free)
         ra = rb.alloc([r for r in ("free_cd_stage2", "free_cd_stage45", "free_c9_sheets", "free_c8_sheets", "obj_f9",
                                    "obj_f8", "bulk") if r in rb.regions], lz.compress(bytes(rtiles.data[:32 * used_r])),
-                      f"{name}: its roof's BG1 tiles (set 4 archive {ROOF_ARC:02X}, LZ)")
+                      f"{name}: its roof's BG1 tiles (set 4 archive {ROOF_ARCS[name]:02X}, LZ)")
         ext["roof_entry"] = struct.pack("<HH", 16 * ROOF_TILE, 32 * used_r) + ra.to_bytes(3, "little") + \
             bytes([rb.d[off(sentry) + 7]])
         print(f"{name}: roof = {len(roof_ids)} cells, {len(roof_set)} metatiles, {used_r} tiles")
@@ -914,12 +933,12 @@ def apply(rb):
                 raise BuildError(f"{name}: its archive / palette id must follow the kicked blocks' (${kicks[-1]['id'] + 1:02X})")
             kicks.append(dict(id=spec["arc"], stage=spec["stage"], arc=out[name]["ext"]["arc_entry"],
                               pal=out[name]["ext"]["pal_data"]))
-    for name, spec in STAGES.items():       # (then 3-1's roof tiles: ROOF_ARC)
+    for name, spec in STAGES.items():       # (then World 3's roof tiles: ROOF_ARCS)
         if "roof_entry" in out.get(name, {}).get("ext", {}):
             kicks = STAGES[ext]["kicks"]
-            if kicks[-1]["id"] + 1 != ROOF_ARC:
+            if kicks[-1]["id"] + 1 != ROOF_ARCS[name]:
                 raise BuildError(f"{name}: its roof archive id must be ${kicks[-1]['id'] + 1:02X}")
-            kicks.append(dict(id=ROOF_ARC, stage=spec["stage"], arc=out[name]["ext"]["roof_entry"],
+            kicks.append(dict(id=ROOF_ARCS[name], stage=spec["stage"], arc=out[name]["ext"]["roof_entry"],
                               pal=out[name]["ext"]["pal_data"]))
     out.update({name: build(rb, name, spec) for name, spec in STAGES.items() if spec.get("new_theme")})
     out["anim"] = _anim_code(rb, [(spec, a) for name, spec in STAGES.items() for a in out[name]["anim"]])
@@ -937,7 +956,7 @@ def _anim_code(rb, anims):
     from .. import asar
     rows = []                       # (each stage's pictures and flames: one allocation, in one bank; asm/stage_anim.asm
     regs = [r for r in ("free_cd_stage2", "free_cd_stage45", "obj_f9", "obj_f8", "free_c9_sheets", "free_c8_sheets",
-                        "free_c7_sheets", "bulk") if r in rb.regions]           # mvnb: up to 4 banks)
+                        "free_c7_sheets", "stream_ef", "bulk") if r in rb.regions]           # mvnb: up to 4 banks)
     for spec, a in anims:
         data = b"".join(a["frames"]) + (a.get("flames") or b"")
         at = rb.alloc(regs, data, f"World 1: animated BG tiles of stage ${spec['stage']:02X} ({len(a['frames'])} x "
@@ -957,8 +976,8 @@ def _anim_code(rb, anims):
     for st, a, o in [(st, a, o) for st, lst in by_stage.items() for a, o in lst]:
         fl = a.get("flames") or b""
         hold = a["hold"]
-        if st == world3.FIRST and not world3.WATER:      # 3-1's water: sent from ROM by the NMI (asm/w3stage.asm sea: no
-            world3.WATER.update(at=src + o, hold=hold, vram=a["vram"], size=len(a["frames"][0]), n=len(a["frames"]))
+        if st in world3.MADE and st not in world3.WATER:     # 3-1's water, 3-2's lava: sent from ROM by the NMI (asm/w3stage.asm sea: no
+            world3.WATER[st] = dict(at=src + o, hold=hold, vram=a["vram"], size=len(a["frames"][0]), n=len(a["frames"]))
             hold = 0                                     # copy to SB5's queue, and it moves on during the pause)
         table += bytes([st, hold, len(a["frames"])]) + struct.pack(
             "<HH", a["vram"], len(a["frames"][0])) + (src + o).to_bytes(3, "little") + struct.pack(

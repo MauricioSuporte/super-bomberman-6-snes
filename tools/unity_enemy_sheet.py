@@ -13,6 +13,8 @@ from PIL import Image
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 UNITY = os.path.join(os.path.expanduser("~"), "source", "repos", "Super-Bomberman-6-Unity", "Assets")
+if len(sys.argv) > 1 and os.path.isdir(sys.argv[1]):
+    UNITY = sys.argv[1]           # (the frames' rects are read from its .meta files)
 
 RED = "Sprites/Enemies/Red Mech Bomb.png"      # 16 x 24 frames (.meta Red Mech Bomb_0..12)
 RM = {0: (0, 96), 1: (16, 96), 2: (0, 72), 3: (16, 72), 4: (0, 48), 5: (16, 48), 6: (32, 48), 7: (0, 24), 8: (16, 24),
@@ -35,6 +37,9 @@ def blk(i, m=False):
 
 PIK = "Sprites/Enemies/Pikarin.png"            # 24 x 24 frames Pikarin_0..21 (rects read from its .meta)
 KUR = "Sprites/Enemies/Kuragarin.png"          # 16 x 24 frames Kuragarin_0..17
+ROK, GRE, GAS = (f"Sprites/Enemies/{n}.png" for n in ("RockunSB3", "Grein", "Gashin"))     # 16 x 22, 24 x 24, 32 x 32
+LEAP = "Sprites/StageAssets/World 3/3-2/VulcanFlame.png"                                 # 12 x 12
+CART = [f"Sprites/StageAssets/MineCart{n}.png" for n in ("Horizontal", "Vertical")]     # 20 x 22 each
 FLY = "Sprites/Enemies/Fly.png"                # 16 x 16 frames Fly_0..2 (x 1, 21, 41; y 8), shadows below
 
 
@@ -70,10 +75,32 @@ SHEETS = {
     # 3-1 (features/world3.py): Unity's Fly, its child "Movimentation" (Fly_0 / Fly_1, 0.1 s each, 0.27 unit = 4 px up),
     # over its shadow (Fly.png y 0-7, as the prefab's shadow under it) for SB5's fly (type $11, sb1_enemies.KINDS "fly")
     "sb6_fly": [("fly", i) for i in range(2)],
+    # 3-2 (features/world3.py; asm/w32.asm): Unity's RockunSB3 (closed 0, peeping 1, down 2 3 4, up 5 6 7, left 8 9 10, right
+    # 11 12 13: 3 of its 8 steps a way) in one OBJ palette with the Gashin;
+    # Unity's mine cart (across 14, up / down 15) in the Grein's (W32G)
+    "sb6_w32a": [meta(ROK, i) for i in (0, 2, 6, 8)] + [meta(ROK, 8, True)] + [meta(ROK, i) for i in (24, 26)]
+                + [meta(ROK, 26, True)] + [meta(ROK, i) for i in (15, 17, 20)] + [meta(ROK, i, True) for i in (15, 17, 20)]
+                + [("cart", i) for i in (0, 1)]
+                # the volcanoes' flame leaps (Stage32VulcanFlameLeap) 16-18
+                + [meta(LEAP, i) for i in range(3)],
+    # Grein (walk 0-3) and Gashin (up 4-6, down 7-9, left 10-12, right 13-15), two OBJ palettes (sb1_enemies "cells")
+    "sb6_w32b": [meta(GRE, i) for i in (0, 1, 2, 3)] + [meta(GAS, i) for i in range(9)]
+                + [meta(GAS, i, True) for i in (6, 7, 8)]
+                # the Gashin's eatFrames after the first (= 7): its mouth on the bomb 16-18, shut with smoke 19, 20
+                + [meta(GAS, i) for i in (10, 11, 12, 17, 18)],
+    # a Grein's copies (Unity's GreinMovementController fireSprites): coming up 0-3, their face 4 (and mirrored: _10 would not fit in its OBJ page)
+    "sb6_w32c": [meta(GRE, i) for i in (5, 6, 7, 8, 9)],
 }
 
 
-MOST = {"sb6_fly": 7}             # (3-1's fly: SB5's fly palette, 8 colors, rewritten in place: bank $81 is full)
+MOST = {"sb6_w32a": 99, "sb6_w32b": 99, "sb6_w32c": 99, "sb6_fly": 7}             # (3-1's fly: SB5's fly palette, 8 colors, rewritten in place: bank $81 is full)
+
+
+# 3-2's fire palette holds the Grein, its copies, the flame leaps and the mine cart: 15 colors (5-bit RGB), these merged by hand
+# (the Grein's rarest reds / yellows; the cart's 11 -> 5 of its own, black and white)
+W32G = {(17, 0, 0): (22, 0, 0), (31, 31, 0): (31, 25, 0), (31, 19, 0): (31, 14, 0),
+        (5, 2, 2): (0, 0, 0), (12, 4, 4): (14, 5, 4), (16, 7, 6): (14, 5, 4), (20, 9, 8): (22, 11, 9), (24, 13, 11): (22, 11, 9),
+        (28, 16, 14): (30, 19, 17), (30, 25, 24): (31, 31, 31)}
 
 
 def fit15(im, most=15):
@@ -110,6 +137,11 @@ def build(name, unity=UNITY):
             out.alpha_composite(im.crop((x, im.height - 8, x + 16, im.height)), (32 * k + 8, 24))
             out.alpha_composite(im.crop((x, im.height - 24, x + 16, im.height - 8)), (32 * k + 8, 4))
             continue
+        if cell[0] == "cart":
+            im = Image.open(os.path.join(unity, CART[cell[1]])).convert("RGBA")
+            im = im.crop(im.getbbox())
+            out.alpha_composite(im, (32 * k + 16 - im.width // 2, 31 - im.height))
+            continue
         png, (x, y, w, h), m = cell
         im = Image.open(os.path.join(unity, png)).convert("RGBA")
         f = im.crop((x, im.height - y - h, x + w, im.height - y))
@@ -117,6 +149,8 @@ def build(name, unity=UNITY):
             f = f.transpose(Image.FLIP_LEFT_RIGHT)
         out.alpha_composite(f, (32 * k + 16 - w // 2, 32 - h))
     out = fit15(out, MOST.get(name, 15))
+    if name.startswith("sb6_w32"):
+        out.putdata([(*(8 * v for v in W32G[c]), 255) if p[3] and (c := tuple(v >> 3 for v in p[:3])) in W32G else p for p in out.getdata()])
     path = os.path.join(ROOT, "assets", "enemies", name + ".png")
     out.save(path)
     print(f"{path}: {len(cells)} cells")

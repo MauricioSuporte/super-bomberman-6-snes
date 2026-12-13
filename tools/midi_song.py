@@ -472,6 +472,23 @@ TABLE["w3hm"] = dict(
             (7, *_PAD3, .020, .026)])
 # (its tracks 4, 6 and 8 are echoes of 3, 5 and 7 an eighth / 3/4 beat later: left out, one channel each saved)
 
+# 3-2 (w32m, stage-2-firestorm.mid: SB3's "Firestorm"; its Start / End markers: 8 beats of intro, 96 looped): SB6 Unity's
+# Stage_3-2Room3.wav is that song ripped from SB3 (16 kHz cutoff; loop 43.76 s -> 113.96 ms a row, written 1.3 % shorter): fitted
+# to it as 2-6's (docs/MUSIC_FIT.md; $09 and $0E left out of the search): bass 38 -> saw $05 (entry $25), leads 84 / 80 -> $04,
+# 79 ocarina -> $1B an octave lower, drums $0B / $02 (after a recording in the game: hats -4.5 dB, snare -1.7 dB, bass +1.8 dB)
+_B32, _L32, _O32 = (0x25, 48, 0), (0x04, 48, 0), (0x1B, 48, -12)
+TABLE["w32m"] = dict(
+    midi="SB6 midi/stage-2-firestorm.mid", row=112.48, level=0x148, beats=(0, 8, 104),
+    inst={0x25: (0xFD, 0xE0, 0x05), 0x04: (0xFF, 0xF2), 0x1B: (0xFF, 0xF2), 0x02: (0xFF, 0xE0), 0x0B: (0xFF, 0xE0)}, release=0xBA,
+    tracks=[((1, None, 38), *_B32, .086, .084), ((2, None, (84, 80)), *_L32, .0240, .0210),
+            ((7, 35), 0x0B, None, .36, .060, .058), ((7, 38), 0x02, None, 1.018, .072, .081),
+            ((7, 40), 0x02, None, 1.2, .063, .073), ((7, 41), 0x0B, None, .5, .0795, .0753),
+            ((7, 44), 0x02, None, 2.6, .031, .039), ((7, 42), 0x02, None, 2.42, .041, .043),
+            ((4, None, (84, 80)), *_L32, .0215, .0205), ((4, None, 79), *_O32, .0438, .0477),
+            ((3, None, (84, 80)), *_L32, .0235, .0210), ((5, None, (84, 80)), *_L32, .0245, .0205),
+            ((5, None, 79), *_O32, .0433, .044), ((7, 43), 0x0B, None, .55, .0402, .0462),
+            ((7, 65), 0x02, None, 1.9, .055, .050), ((6, None, 79), *_O32, .0502, .0471)])
+
 # The achievements scene (mode $0B, achm): original pieces (tools/compose_ach.py -> assets/sound/compose/
 # achievements_<v>.mid), calm loops of 32 bars in the mood of SB6 Unity's "Achievements Menu Music.wav", on the SB2
 # samples the stages already upload (each row written 1.3 % shorter, as 2-6's). The first piece's electric piano

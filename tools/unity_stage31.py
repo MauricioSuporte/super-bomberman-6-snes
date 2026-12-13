@@ -129,7 +129,7 @@ def merge(pics, most=MERGE_PIXELS):
     return [Image.fromarray(a.astype("uint8")) for a in arr]
 
 
-def palettes(pics, soft, roofs=(), groups=3, rounds=8):
+def palettes(pics, soft, roofs=(), groups=3, rounds=8, kind=None, quant=None):
     """The pictures' 8 x 8 tiles (a tile = its pixels in every picture: an animated tile keeps one palette) and the soft
     block's in `groups` palettes of 15 colors (sb1_stages: BG palettes 4-6): k-means over the tiles, each group's colors
     by median cut, every pixel the nearest of its group's (SNES 5-bit colors). Without it SB5's packing kept the water's
@@ -156,7 +156,7 @@ def palettes(pics, soft, roofs=(), groups=3, rounds=8):
                 rtiles.append((ty, tx))
                 units.append(np.concatenate([a[sl][m[sl]] for a, m in zip(rarr, rmask)]))
 
-    def quant(px):
+    def median(px):
         img = Image.fromarray(px.reshape(1, -1, 3).astype("uint8"))
         q = img.quantize(15, method=Image.Quantize.MEDIANCUT)
         pal = np.array(q.getpalette()[:45]).reshape(-1, 3)[:len(set(map(tuple, px)))] & 0xF8
@@ -166,9 +166,10 @@ def palettes(pics, soft, roofs=(), groups=3, rounds=8):
         d = ((px[:, None, :] - pal[None, :, :]) ** 2).sum(2)
         return d.min(1).sum(), d.argmin(1)
     # start: by hue (blue water, green grass, the rest)
-    def kind(px):
+    def hue(px):
         r, g, b = px[:, 0], px[:, 1], px[:, 2]
         return int(np.argmax([(b > g + 16).sum(), ((g > r + 8) & (g >= b)).sum(), len(px) / 3]))
+    kind, quant = kind or hue, quant or median      # (tools/unity_stage32.py has its own)
     where = [kind(u) for u in units]
     for _ in range(rounds):
         pals = []

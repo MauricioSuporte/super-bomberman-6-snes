@@ -837,12 +837,12 @@ def apply(rb):
     rb.patch(at, bytes.fromhex(old), bytes.fromhex(new), "2-5: no springs (SB5's FF F3 6 / FF E3 left out)")
     _free(rb, ("free_d0_map19", "free_c2_springs6", "free_c2_fragptrs", "free_d0_maps11"))
     # the themes past SB5's, in id order from THEME5: their tables' words in bank $D0 (asm/world2.asm w2_theme)
-    themes = [THEME5_TABLES, THEME6_TABLES, world3.THEME_TABLES, world3.HALL_TABLES]
-    if [THEME5, THEME6, world3.THEME, world3.HALL_THEME] != list(range(THEME5, THEME5 + 4)) or any(len(t) != 2 for t in themes):
+    themes = [THEME5_TABLES, THEME6_TABLES, world3.THEME_TABLES, world3.HALL_TABLES, world3.THEME32_TABLES]
+    if [THEME5, THEME6, world3.THEME, world3.HALL_THEME, world3.THEME32] != list(range(THEME5, THEME5 + 5)) or any(len(t) != 2 for t in themes):
         raise BuildError("world2: the themes past SB5's must follow each other, their tables set")
     theme_tab = rb.alloc("bulk", struct.pack(f"<{2 * len(themes)}H", *[t[0] & 0xFFFF for t in themes],
                                              *[t[1] & 0xFFFF for t in themes]),
-                         "themes past SB5's (2-5, 2-6, 3-1, the World 3 Hall): metatile / collision table words (w2_theme)")
+                         "themes past SB5's (2-5, 2-6, 3-1, the World 3 Hall, 3-2): metatile / collision table words (w2_theme)")
     reg = rb.regions["c5"]
     runs, syms = asar.assemble_into(rb.d, ASM, {
         "THEMEX": f"${THEME5:02X}", "THEMEMT": f"${THEME5_TABLES[0] & 0xFFFF:04X}", "THEMECT": f"${THEME5_TABLES[1] & 0xFFFF:04X}",

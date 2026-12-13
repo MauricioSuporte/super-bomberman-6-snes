@@ -42,6 +42,13 @@ STAGES = (0x0D, 0x11, 0x18, 0x10, 0x17) + HATCH_STAGES + CHIME_STAGES
 CRACK_STAGES, CRACK_CMD, CRACK_AT, CRACK_PRIO = (0x25,), 0x68, 0x5648, 0x06
 CRACK_ROM, CRACK_LEN = 0xD8E4A5, 26
 CRACK_SEQ = bytes.fromhex("d1 01 dd 0c d2 05 d8 0f d6 3c e3 11 c1 11 62 dc 14 d6 32 e0 02 c5 d6 19 e1 d0")
+# 3-2's mine cart rolls (group 2 $59 = Hudson SFX $6B, asm/w3stage.asm cart_tick): SB5's sound is 4 strokes of 4 ticks (64 ms), asked
+# again and again; SB6 Unity loops a 0.2 s clip of it without a gap ("Driving minecrat.wav": 3 strokes, high, low and soft, high).
+# In 3-2's ARAM those 3 strokes (Hudson note, volume), ROLL_REPS times in one request, over SB5's bytes (the zone's SFX set, asked for
+# by nothing else there); cart_tick asks again every ROLL_FRAMES frames (3 loops: in step), so it never stops on the rails
+ROLL_STAGES, ROLL_AT, ROLL_ROM = (0x2C,), 0x56B0, 0xD8E20A
+ROLL_OLD = bytes.fromhex("04b356d101dd15d80fd64fe3d202e00250d502d7f1e1d71ee00280d502d7fbe1d0")
+ROLL, ROLL_REPS, ROLL_FRAMES = ((8, 0x4F), (5, 0x40), (8, 0x4A)), 5, 35
 # 2-1's gate and 2-2's hatch (asm/world2.asm): SB6 Unity's Sounds/Gate Opening.wav is a sine playing chromatic notes of 16.7 ms (measured:
 # zero crossings), louder up to 0.4 s and quieter from 1.2 s on. Here: a 64-sample sine (36 bytes of BRR, looped), one
 # key-on, then a tied note every HATCH_STEP ticks (16 ms), the middle trill a loop (E0 n ... E1): MIDI note of each
@@ -189,6 +196,20 @@ def entries(seq_addr, bell_dir, stage=0):
             (0xFD00 + 4 * SRC, bytes(bell_dir)),
             (0xFE00 + 4 * SRC, struct.pack(">H", hatch_mult() if stage in HATCH_STAGES + CHIME_STAGES else MULT)
              + bytes([0x00, 0xCE]))]
+
+
+def roll_entries(rb):
+    """3-2's mine cart: its rolling sound a loop (ROLL_*), in place of SB5's."""
+    from ..romlib import off as _off
+    if bytes(rb.d[_off(ROLL_ROM):_off(ROLL_ROM) + len(ROLL_OLD)]) != ROLL_OLD:
+        raise BuildError("mine cart: SB5's rolling sound is not at ROLL_ROM")
+    t = bytearray.fromhex("D1 01 DD 15 D8 0F E3 D2 02") + bytes([0xE0, ROLL_REPS])
+    for note, vol in ROLL:
+        t += bytes([0xD6, vol, note << 4, 0xD5, 0x02])
+    t += bytes([0xE1, 0xD0])
+    if len(t) + 3 > len(ROLL_OLD):
+        raise BuildError("mine cart: the rolling loop is longer than SB5's sound")
+    return [(ROLL_AT, bytes([0x04]) + struct.pack("<H", ROLL_AT + 3) + bytes(t))]
 
 
 def prio():

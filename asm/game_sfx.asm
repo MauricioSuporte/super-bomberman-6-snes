@@ -49,6 +49,7 @@ org !CODE
 !gs_dwait = $000196         ; a death sound waiting for R (passes left, 0 = none)
 !gs_pend  = $00018C         ; command to send at the next main-loop pass (0 = none)
 !RESTORE_WAIT = 120
+!DUP      = $7FFC92         ; the last group 2 request: its id, $0069 then
 
 macro c0call(addr)
     phk
@@ -215,15 +216,35 @@ gs_sound:
     lda #$20
 .ask:
     jsr vs_ask              ; the stage start / clear jingles: SB6's voices (the jingle plays too)
+.no1:
     brl .no
+.yes1:
+    brl .yes
+.stream1:
+    brl .stream
 .notgroup0:
     cmp #$03
-    beq .stream
+    beq .stream1
     cmp #$02
-    bne .no
+    bne .no1
     xba
     cmp #$33                ; score of a dead enemy (~70 frames after the hit): silent like SB1,
-    bne .no                 ; gs_enemy played the death sound at the hit
+    beq .score              ; gs_enemy played the death sound at the hit
+    cmp.l !DUP              ; the same sound again in the same frame (4 bombs dropped or going off at once): one request
+    bne +                   ; plays it (each waits for the busy driver, up to 1/4 of a frame with 4 players)
+    lda.l !vs_play          ; (not while a voice plays: 1-5's "start" lost 2 passes, its ring's refills fell elsewhere)
+    cmp #$01
+    beq ++
+    lda.l $000069
+    cmp.l !DUP+1
+    beq .yes1
+++
+    lda.l !DUP
++   sta.l !DUP
+    lda.l $000069
+    sta.l !DUP+1
+    bra .no1
+.score:
     lda.l $7FFB14           ; 2: World 1's portal asks for the same id ($33 = SB5's portal sound;
     cmp #$02                ; asm/world1.asm portal_task, docs/FREE_SPACE.md): SB1's bell echo instead
     bcc +                   ; (features/portal_sfx.py), SB5's when R is not in ARAM or on World 2's stages
@@ -242,6 +263,8 @@ gs_sound:
     cmp #!GATE_STAGE6
     beq .gate
     cmp #!GATE_STAGE7
+    beq .gate
+    cmp #!GATE_STAGE8
     beq .gate
     cmp #$1C
     pla

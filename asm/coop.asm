@@ -327,6 +327,133 @@ c4_cap:
     jmp $225A
 +   jmp $2296
 
+; JSL from c5_dedupe ($C5 is full): A = object -> C set: a strip is queued for it ($1CD6, 10 entries) or no OBJ page is its
+; ($1D00), else X = its page. Unrolled: run for every walking bomber every frame.
+c4_page:
+    cmp $1CD6+9
+    beq .no
+    cmp $1CD6+8
+    beq .no
+    cmp $1CD6+7
+    beq .no
+    cmp $1CD6+6
+    beq .no
+    cmp $1CD6+5
+    beq .no
+    cmp $1CD6+4
+    beq .no
+    cmp $1CD6+3
+    beq .no
+    cmp $1CD6+2
+    beq .no
+    cmp $1CD6+1
+    beq .no
+    cmp $1CD6+0
+    beq .no
+    bra +
+.no:
+    sec
+    rtl
++
+    cmp $1D00+15
+    beq .p15
+    cmp $1D00+14
+    beq .p14
+    cmp $1D00+13
+    beq .p13
+    cmp $1D00+12
+    beq .p12
+    cmp $1D00+11
+    beq .p11
+    cmp $1D00+10
+    beq .p10
+    cmp $1D00+9
+    beq .p9
+    cmp $1D00+8
+    beq .p8
+    cmp $1D00+7
+    beq .p7
+    cmp $1D00+6
+    beq .p6
+    cmp $1D00+5
+    beq .p5
+    cmp $1D00+4
+    beq .p4
+    cmp $1D00+3
+    beq .p3
+    cmp $1D00+2
+    beq .p2
+    cmp $1D00+1
+    beq .p1
+    cmp $1D00+0
+    beq .p0
+    sec
+    rtl
+.p15:
+    ldx #15
+    clc
+    rtl
+.p14:
+    ldx #14
+    clc
+    rtl
+.p13:
+    ldx #13
+    clc
+    rtl
+.p12:
+    ldx #12
+    clc
+    rtl
+.p11:
+    ldx #11
+    clc
+    rtl
+.p10:
+    ldx #10
+    clc
+    rtl
+.p9:
+    ldx #9
+    clc
+    rtl
+.p8:
+    ldx #8
+    clc
+    rtl
+.p7:
+    ldx #7
+    clc
+    rtl
+.p6:
+    ldx #6
+    clc
+    rtl
+.p5:
+    ldx #5
+    clc
+    rtl
+.p4:
+    ldx #4
+    clc
+    rtl
+.p3:
+    ldx #3
+    clc
+    rtl
+.p2:
+    ldx #2
+    clc
+    rtl
+.p1:
+    ldx #1
+    clc
+    rtl
+.p0:
+    ldx #0
+    clc
+    rtl
+
 print "SYM end_c4 ", hex(pc())
 
 ; ===========================================================================
@@ -492,16 +619,8 @@ c5_dedupe:
     lda $A8                         ; animation 0 (asked while getting on a Louie): SB5 never serves it
     beq .queue
     tya
-    ldx #$09
--   cmp $1CD6,x
-    beq .queue                      ; one is pending: SB5 replaces it
-    dex
-    bpl -
-    ldx #$0F
--   cmp $1D00,x
-    beq .page
-    dex
-    bpl -
+    jsl c4_page
+    bcc .page                       ; (else one is pending: SB5 replaces it; or no page)
 .queue:
     rts
 .page:
@@ -1258,7 +1377,14 @@ e4_reserve:
     jsr keep3x3
 +   dex
     bpl -
-    ldx #$03
+    lda.l $7E1031                   ; 3-2: the 3x3 is a corner of two ways already; a run would open its square's
+    cmp #$2C                        ;   middle, where an enemy starts
+    bne +
+    jsr shield
+    plb
+    plp
+    rtl
++   ldx #$03
 .seat:
     jsr seat_cell
     bcc +
@@ -1447,9 +1573,14 @@ shield:
     tax
     lda.l $7E2700,x
     bmi .skip                       ; wall (or a soft block already)
-    and #$10
+    bit #$10
+    bne +
+    bit #$40                        ; 3-2: the lava (no soft block can stand on it): part of the pocket, shut in past it
     beq .edge
-    jsr .known                      ; kept clear: in the pocket (once), if not too far
+    lda.l $7E1031
+    cmp #$2C
+    bne .edge
++   jsr .known                      ; kept clear: in the pocket (once), if not too far
     beq .skip
     lda.l $7E0000|!t4
     cmp #!SHMAX

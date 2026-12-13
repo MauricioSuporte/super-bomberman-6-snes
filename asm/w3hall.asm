@@ -534,6 +534,7 @@ chip:                           ; (M/X 8-bit, the task) the parts wanted now, dr
     sep #$30
     lda #$01                    ; reverse, round the chip
     ldx #!CHIPY
+    ldy #128
     jsl !CELEB
     sep #$30
     rep #$20

@@ -652,7 +652,7 @@ def apply(rb, wav, sound_dir, cache_dir, game_sfx, first_bank=0xE5, drop_frames=
     lifeup_addr = rb.alloc(audio + list(save_regions), lifeup,
                            f"achievements: unlock sound (Unity's LifeUp.wav, {LIFEUP_RATE} Hz BRR, the stream "
                            f"driver's aux sample: {lifeup_chunks} chunks to ARAM ${AUX_BASE:04X})")
-    samples_addr = rb.alloc("bulk", l_samples, "menu SFX: upload list = 3 BRR samples (ARAM $B900), directory "
+    samples_addr = rb.alloc(["music_ff", "bulk"], l_samples, "menu SFX: upload list = 3 BRR samples (ARAM $B900), directory "
                             "and tuning entries $39-$3B")
     new_addr = rb.alloc("bulk", l_new, "menu SFX: upload list = instruments 28-30 and SB6 definitions of SFX 1, 4, 3")
     orig_addr = rb.alloc("bulk", l_orig, "menu SFX: upload list = SB5's definitions of SFX 1, 4, 3")

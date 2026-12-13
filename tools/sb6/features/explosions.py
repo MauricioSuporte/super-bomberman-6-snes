@@ -183,6 +183,14 @@ def apply(rb):
     # JSR check / BCS $1F7C (skip the cell) / BRA $1F37 (draw it) / NOPs
     rb.patch(SKIP_AT, SKIP_OLD, jsr + bytes.fromhex("B0 4F 80 08") + bytes([0xEA] * 8),
              "explosions: a burning soft block's cell gets no flame")
+    # SB5 redraws every flame, and every burning soft block, on the same pass of 4: with 4 bombs going off at once that pass
+    # took more than a frame, the other 3 were half empty. Now the odd explosions are drawn 2 passes after the even ones
+    # and the burning blocks 1 pass after them
+    at = rb.alloc("c5", bytes.fromhex("8A 29 01 0A 38 7D FC 0E 29 03 60"), "explosions: which pass redraws explosion X (bank $C5)")
+    rb.patch(0xC51E81, bytes.fromhex("BD FC 0E 1A 89 03 D0 6F 3A"), bytes([0x20, at & 0xFF, at >> 8 & 0xFF]) + bytes.fromhex("D0 72 BD FC 0E EA"),
+             "explosions: the odd ones redrawn 2 passes after the even ones")
+    rb.patch(0xC5444C, bytes.fromhex("A9 1C 9D D3 13"), bytes.fromhex("A9 1D 9D D3 13"),
+             "explosions: the burning soft blocks redrawn 1 pass after the flames (was the same pass)")
     packed = lz.compress(tiles())
     a = rb.alloc(ALLOC, packed, "explosions: SB6 flame tiles (set 0 archive $5D, LZ)")
     ent = bytes(rb.d[off(ARC_ENTRY):off(ARC_ENTRY) + 8])

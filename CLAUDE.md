@@ -45,6 +45,7 @@ Super Bomberman 6: SNES ROM hack of *Super Bomberman 5 (USA)*. See README.md
 * Shared: `rombuild.py` (patch/alloc/map), `lz.py` (SB5 compression),
   `snesgfx.py` (4bpp + palettes), `compose.py` (Unity title layout),
   `brr.py` (BRR codec), `romlib.py`.
+* Explosions are redrawn over 3 passes of 4 (`features/explosions.py`: even ones, burning blocks, odd ones): new per-flame work goes on the free one.
 * Player bomber: `assets/bombers/bomber.png` is a pose sheet (one 64x64 cell
   per pose, `tools/bomber_sheet.py export|check`); `bomber.py` cuts it into
   pieces/strips at build time. Sprite mappings and animation scripts
@@ -97,6 +98,14 @@ Super Bomberman 6: SNES ROM hack of *Super Bomberman 5 (USA)*. See README.md
   and its moving water (`sea`) run from the NMI (`w3s_rain` in `asm/w3stage.asm`), rain and water in the pause too;
   details in docs/ROM_MAP.md; `qa_check.py portal` (`w31rain`, `w31water`, `w31wet`, `w31fps` = 4 seats bombing, >= 50 fps, `w31fly`: its flies
   pass over soft blocks, `sb6_fly`).
+* 3-2 (`$2C`) = Unity's Stage_3-2 room 1 with 3-1's rule (cores, Bubble Chip pedestal in place of the room's exit; `asm/w3stage.asm` assembled
+  once a stage from `world3.SPECS`, 3-2's copy first in the hooks): SB5's mine cart (Unity's pictures) on Unity's route (`rails32`, wraps round the screen, jumps the
+  lava, burns soft blocks as a blast: `cart_burn`; its rolling sound a loop: `portal_sfx.ROLL`), flame leaps (drawn from a table by `leap_oam`, no hit, as Unity's), heat = BG1 / BG2 scrolled by HDMA 3 / 4, seats at Unity's
+  inner square (`SPAWN32`) round a Rockun, Grein (its copies hit players only, `grein_oam`) / Gashin (walks onto a bomb and eats it) outside (4 enemies, 2
+  OBJ palettes shared with the cart and the leaps, slots 3-5 only), exit portal in the enemies' tiles (`exit_kind`: no OBJ room for its own), music
+  `w32sb3` = SB3's own sequence and samples (3-1's `w31sb3` too; `sb1_music.NATIVE`: SB3's Hudson driver is nearly SB5's; the way to take SB3 songs); docs/ROM_MAP.md; `qa_check.py portal` (`w32`, `w32cart`, `w32heat`, `w32en`, `w32copy`, `w32leap`, `w32play` = 4 seats bombing + the cart, >= 50 fps).
+  The next World 3 stages: a `SPECS` entry each.
+* OAM builder (`features/oam.py` + `asm/oam.asm`): SB5's loops over objects and sprites rewritten (~40 % less time, same OAM), every stage.
 * Title menus as Unity's: `features/options.py` (menu `$1036` 0 = GAME MODES / ACHIEVEMENTS / OPTIONS, 5 = GAME
   MODES -> NORMAL GAME / BATTLE GAME, 3 = OPTIONS: DISCORD -> QR code from `assets/options/discord_qr.png`, RESET
   SAVE -> Unity's confirm box; 4 = QR / box; BG3 set 5 arrangements 6-12); new options go in OPTIONS. SB5's Options,
@@ -208,6 +217,7 @@ on flame cells. A new stage draws its flames on BG1 over the field (`$0F61`
 asked for: its roof is BG1, so its flames go on the BG2 field under the leaves, `sb1_stages` `flames_field`.)
 
 New songs (menus, scenes, stages) in the Hudson driver: follow `.claude/skills/sb6-compose-music/SKILL.md`.
+SB3's own songs (World 3's stages, the owner's preferred way): `.claude/skills/sb6-sb3-music/SKILL.md`, `tools/sb3_song.py`.
 
 New/edited characters: follow `.claude/skills/sb6-character/SKILL.md`
 (walk test: `tools/mesen/walk_capture.lua` + `tools/walk_check.py`).

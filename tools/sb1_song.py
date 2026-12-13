@@ -74,6 +74,7 @@ def main():
                     help="ms a row may last (SB2's 4-1: 150 200, its 8th note; else a 2/3 row is found)")
     ap.add_argument("--loop", type=int, help="the loop's length in ticks from the first note (no search: a log whose "
                     "repeat is too short to be found; SB2's 5-1: 10835)")
+    ap.add_argument("--loop-start", type=int, default=0, help="with --loop: the tick it starts at (SB3's Firestorm: 304)")
     a = ap.parse_args()
     notes = notes_of(a.log)
     t0 = notes[0]["t"]
@@ -86,7 +87,7 @@ def main():
     def found(n, L):
         return any(keys[(n["tt"] + L + e, n["v"], n["srcn"], n["pitch"], n["vl"], n["vr"])] for e in (-1, 0, 1))
 
-    best = (a.loop, 0) if a.loop else None
+    best = (a.loop, a.loop_start) if a.loop else None
     for L in range(a.loop_search[0], min(a.loop_search[1], last)) if not a.loop else ():
         bad = [n["tt"] for n in notes if n["tt"] + L < last - 30 and not found(n, L)]
         start = max(bad) + 1 if bad else 0

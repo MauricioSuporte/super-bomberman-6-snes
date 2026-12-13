@@ -502,7 +502,9 @@ enemy_map:
     CLC
     RTS
 +
-    LDA $079F,Y                 ; animations from !ENANIM7 / 6 / 5 / 4 / 3 / 2: the other tables (same ids)
+    LDA $079F,Y                 ; animations from !ENANIM8 / 7 / 6 / 5 / 4 / 3 / 2: the other tables (same ids)
+    CMP #!ENANIM8
+    BCS .eight
     CMP #!ENANIM7
     BCS .seven
     CMP #!ENANIM6
@@ -528,6 +530,15 @@ enemy_map:
     STA $5D
     REP #$20
     LDA #!ENMAPBASE2
+    STA $5B
+    SEP #$20
+    SEC
+    RTS
+.eight
+    LDA #!ENMAP8
+    STA $5D
+    REP #$20
+    LDA #!ENMAPBASE8
     STA $5B
     SEP #$20
     SEC

@@ -24,6 +24,13 @@
 ;   w3s_task starts it as the screen lights up; until the fight starts ($0AEE: "STAGE 3-1" is on BG3) the words on that
 ;   text, last in each frame's list, are not sent; the pause clears it, then it goes on round the
 ;   menu's panel (w3s_rainp, from asm/pause.asm's NMI part, after the menu's rows: whole lines); a forced blank (the stage being left) or another mode ends it.
+; Assembled once per stage (world3.stage_code): 3-1 (!S32 = 0: rain, wakes, water), then 3-2 (!S32 = 1, !STAGE its own
+;   tables); the hooks point at 3-2's, whose entries go on to 3-1's (!P*) on any other stage. 3-2's own (SB6 Unity's
+;   Stage_3-2 room 1): w3s_rain = its lava (lava) and the heat's clock; w3s_heat (NMI, $C0:F438, SB5's HDMA enable): the
+;   field's BG1 / BG2 scrolled -1 / 0 / 1 pixel per line by HDMA channels 3 / 4 (tables world3.heat_tables; from line
+;   !HTOP on: the HUD's lines and their IRQs stay out); cart_obj / cart_tick (SB5's mine cart task, $C5:5F35 / $C5:5DB8): its
+;   tiles and colors, the way out of the screen's bottom and in at its top, the jump over the lava; w3s_leap: the volcanoes'
+;   flame leaps between cells in one column (SB5's own, FF F7, are diagonal).
 ; State: $7F:FDB1 step, $7F:FDB2 cores gone (bits), $7F:FDB3 frames, $7F:FDB4 crash on, $7F:FDB5 its OBJ page,
 ; $7F:FDB6 its frames (word), $7F:FDB8 scratch (word), $7F:FDF8 count (word) (docs/FREE_SPACE.md).
 
@@ -58,6 +65,15 @@ org !ORG
 !RN   = $7FFDFA               ; the rain: 0 off, 1 its tiles to send, 2 on, 3-5 paused: the menu not drawn, drawn, the rain round it (w3s_rainp)
 !RF   = $7FFDFB               ; (word) its frame x 10
 !RS   = $7FFDEE               ; its frame's words sent: 0 all, 1 those off the start's text, 2 off the pause's panel
+!LP   = $7FE108               ; 3-2: the lava's picture
+!HC   = $7FE109               ;   the heat's frames in a step
+!HT   = $7FE10A               ;   (word) its table ($C0-$FF bank !HBANK)
+!LT   = $7FE110               ;   the leaps: frames to the next (word)
+!LW   = $7FE112               ;   which and its way
+!LN   = $7FE113               ;   its frame + 1 (0 none)
+!LQ   = $7FE114               ;   (scratch word)
+!LK   = $7FE116               ;   SB5's object that keeps their tiles + 1
+!RO   = $7FE11D               ;   the cart's last rolling sound ($0069 then: cart_tick)
 !WC   = $7FE107               ; the water: its frame (48 a round), scratch
 !WC2  = $7FE10C
 !RE   = $7FFDFD               ; (word) the end of its frame's ripples
@@ -67,6 +83,14 @@ org !ORG
 w3s_start:
     php
     sep #$30
+if !S32
+    lda.l $7E1031
+    cmp #!STAGE
+    beq +
+    plp
+    jml !PSTART
++
+endif
     lda #$00
     sta.l !STEP
     sta.l !GONE
@@ -77,7 +101,40 @@ w3s_start:
     sta.l !PEND
     sta.l !RN
     sta.l !WC
+if !S32
+    sta.l !LP
+    sta.l !HC
+    sta.l $7FE120               ; (a Grein's copies: asm/w24.asm !KON)
+    ldx #$0E
+-   sta.l !LT,x
+    dex
+    bpl -
+    lda #$01
+    sta.l !LT+1                 ; (the first leap ~5 s after the start)
+    rep #$20
+    lda.w #!HTAB
+    sta.l !HT
+    sep #$20
+    ldx #$00                    ; the rails ($1BB2: SB5's mine cart follows them): [cell, ways]
+-   lda.l rails,x
+    cmp #$FF
+    beq +
+    phx
+    pha
+    lda.l rails+1,x
+    plx
+    sta.l $7E1BB2,x
+    plx
+    inx
+    inx
+    bra -
++   jsl $C020A1
+    dl w3s_leap
+    db $60
+    sep #$30
+else
     jsl !WRESET                 ; (asm/w3water.asm)
+endif
     lda #!STAGE+3               ; not cleared yet: its exit's celebration, the Hall's chip part reveal (world3.PEND)
     jsl $C20372
     bcs +
@@ -253,11 +310,13 @@ w3s_task:
     sta.l !RT
     ldx #$00
     jsr roofs
+if !S32 == 0
     lda #$02                    ; the flames on the field's own layer (BG2) under it: SB5's $0F61 = layer, $1D1A bit 1
     sta.l $7E0F61               ; off = a cell's flame gone draws the field's metatile ($C5:1F71)
     lda.l $7E1D1A
     and #$FD
     sta.l $7E1D1A
+endif
 +
     lda.l !RN                   ; the rain, from the moment the screen starts to light up
     bne +
@@ -266,7 +325,7 @@ w3s_task:
     lda #$00
     sta.l !RF
     sta.l !RF+1
-    lda #$01
+    lda #$01+!S32               ; (3-2: no tiles to send)
     sta.l !RN
 +
     ldx #$00                    ; core 0
@@ -511,6 +570,14 @@ watert:
 w3s_open:
     php
     sep #$30
+if !S32
+    lda.l $7E1031
+    cmp #!STAGE
+    beq +
+    plp
+    jml !POPEN
++
+endif
     lda #$00
     sta.l !T
     jsl $C020A1
@@ -574,7 +641,9 @@ w3s_seq:
 exitw:
     lda.l $7E1CC8
     bpl .out
+if !S32 == 0
     jsl !WOFF                   ; (the windows are the celebration's)
+endif
     lda.l !PEND
     bpl .end
     lda.l !CST
@@ -593,6 +662,7 @@ exitw:
     sta.l $7E1D00,x
 +   lda #$00                    ; forward, round the chip
     ldx #!CHIPY
+    ldy #!CHIPX
     jsl !CELEB
 .end:
     lda #$04                    ; (w3s_seq blanks the chip, then ends)
@@ -628,6 +698,13 @@ roofs:
 ; JSL from $C5:1F68 (a flame gone from cell $AE where the flames have their own layer; SB5 draws metatile 0, see-through,
 ; there; M/X 8-bit): A = the roof's metatile of that cell on this stage (0 elsewhere), B = 0. Keeps X.
 w3s_none:
+if !S32
+    lda.l $7E1031
+    cmp #!STAGE
+    beq +
+    jml !PNONE
++
+endif
     lda #$00
     xba
     lda.l $7E1031
@@ -653,7 +730,13 @@ w3s_none:
 w3s_dense:
     lda.l $7E1031
     cmp #!STAGE
+if !S32
+    beq +
+    jml !PDENSE
++
+else
     bne .no
+endif
     jsr quads
     cmp #$0F
     beq +
@@ -681,6 +764,15 @@ quads:
 ; $C5:1F77 (M/X 8-bit, $AE = cell, A = metatile or flame word): SB5's JSL $C0420A (the cell's 4 words queued); on this stage
 ; the quadrants of a cell under the roof then keep its roof's words ([$99]: the theme's metatiles) over the flame
 w3s_flame:
+if !S32
+    pha
+    lda.l $7E1031
+    cmp #!STAGE
+    beq +
+    pla
+    jml !PFLAME
++   pla
+endif
     jsl $C0420A
     lda.l $7E1031
     cmp #!STAGE
@@ -745,6 +837,9 @@ w3s_flame:
 
 ; ---- the Bubble Chip's crash ----
 crash_start:                    ; (M/X 8-bit) a free OBJ page for the piece, its tiles queued
+if !S32
+    jsl !GREOFF                 ; (a Grein's copies are on one: asm/w24.asm)
+endif
     ldx #$0F
 -   lda.l $7E1D00,x
     cmp #$FF
@@ -820,8 +915,16 @@ w3s_oam:
     sep #$30
     lda.l $7E1031
     cmp #!STAGE
+if !S32
+    beq +
+    plp
+    jml !POAM
++   jsl !GREOAM                 ; a Grein's copies (asm/w24.asm)
+    jsr leap_oam                ; the volcanoes' flames
+else
     bne +
     jsl !WTICK                  ; the seats in the water (asm/w3water.asm)
+endif
 +
     lda.l !CST
     beq +
@@ -1040,6 +1143,551 @@ thrown:                         ; (M/X 16-bit) A = frame
     jsr high
     rts
 
+if !S32
+; ---- 3-2's lava and heat (NMI, every frame of the stage, the pause's too) ----
+w3s_rain:
+    php
+    sep #$30
+    lda.l $7E1031
+    cmp #!STAGE
+    beq +
+    plp
+    jml !PRAIN
++   lda.l !RN
+    beq .next
+    lda.l $7E0300               ; (INIDISP's shadow)
+    bpl +
+    lda #$00
+    sta.l !RN
+    bra .next
++   lda.l !HC                   ; the heat's wave: a line down every !HSTEP frames
+    inc a
+    cmp #!HSTEP
+    bcc +
+    rep #$20
+    lda.l !HT
+    clc
+    adc.w #!HLEN
+    cmp.w #!HTAB+!HLEN*!HN
+    bcc ++
+    lda.w #!HTAB
+++  sta.l !HT
+    sep #$20
+    lda #$00
++   sta.l !HC
+    lda.l $7E1D1D               ; (paused: the menu's first NMIs need the whole VBlank, as on 3-1)
+    beq .run
+    lda.l !RN
+    cmp #$05
+    bcs .lava
+    cmp #$02
+    bne .next
+    lda #$03
+    sta.l !RN
+    bra .next
+.run:
+    lda #$02
+    sta.l !RN
+.lava:
+    jsr lava
+.next:
+    plp
+    jml !RNEXT
+
+w3s_rainp:                      ; (JSL from asm/pause.asm pause_nmi, the menu's rows sent)
+    lda.l $7E1031
+    cmp #!STAGE
+    beq +
+    jml !PRAINP
++   lda.l !RN
+    cmp #$03
+    bcc +
+    cmp #$05
+    bcs +
+    inc a
+    sta.l !RN
++   rtl
+
+lava:                           ; (M/X 8-bit) animation 0 (sb1_stages; hold !LHOLD): a picture in 4 parts, one a frame
+    lda.l !WC
+    inc a
+    cmp #!LHOLD
+    bcc +
+    lda.l !LP
+    inc a
+    cmp #!LPICS
+    bcc ++
+    lda #$00
+++  sta.l !LP
+    lda #$00
++   sta.l !WC
+    cmp #$04
+    bcs .out
+    asl a
+    tay                         ; Y = part x 2
+    lda.l !LP
+    asl a
+    asl a
+    asl a
+    sta.l !WC2
+    tya
+    ora.l !WC2
+    tax
+    lda #$80
+    sta $2115
+    lda #!WBANK
+    sta $4304
+    rep #$20
+    lda.l wsrc,x
+    sta $4302
+    lda.w #$1801
+    sta $4300
+    tyx
+    lda.l wvr,x
+    sta $2116
+    lda.l wsz,x
+    sta $4305
+    sep #$20
+    lda #$01
+    sta $420B
+.out:
+    rts
+wsrc:
+    dw !WSRC
+wvr:
+    dw !WVR
+wsz:
+    dw !WSZ
+
+w3s_heat:                       ; (JSL in the NMI for SB5's LDA $0AEA / STA $420C; M 8-bit, DB $80)
+    lda.l $7E1031
+    cmp #!STAGE
+    bne .no
+    lda.l !RN
+    cmp #$02
+    bcc .no
+    lda $4212                   ; (past the VBlank: HDMA must not start in the middle of the screen)
+    bpl .no
+    lda #$02                    ; [lines, scroll low, high] -> BG2HOFS (channel 3), BG1HOFS (4)
+    sta $4330
+    sta $4340
+    lda #$0F
+    sta $4331
+    lda #$0D
+    sta $4341
+    lda #!HBANK
+    sta $4334
+    sta $4344
+    rep #$20
+    lda.l !HT
+    sta $4332
+    sta $4342
+    sep #$20
+    lda.l $7E0AEA
+    ora #$18
+    sta $420C
+    rtl
+.no:
+    lda.l $7E0AEA
+    sta $420C
+    rtl
+
+; ---- 3-2's mine cart: SB5's task $C5:5D06 on the rails of `rails` ----
+cart_obj:                       ; (JSL at $C5:5F35, Y = its object; M/X 8-bit) its tiles, colors, animations
+    lda $102F
+    cmp #!STAGE
+    bne .stock
+    lda #$07                    ; (an SB6 enemy sheet's: object type 7)
+    sta $04FF,y
+    lda #$08
+    sta $0AE7
+    lda #!CARTARC
+    jsl $C01F03
+    lda #$38                    ; (the enemies' slots: theirs is the same palette; P3 / P4 and the Louies keep 5-7)
+    sta $0348
+    lda #!CARTPAL
+    jsl $C01F23
+    lda #!CARTANIM
+    sta $1CB2
+    rtl
+.stock:
+    lda #$30
+    jsl $C01F03
+    lda #$C0
+    sta $0348
+    lda #$2E
+    jsl $C01F23
+    lda #$25
+    sta $1CB2
+    rtl
+
+cart_hits:                      ; (JSL at $C4:4289, each frame of a ride, X = the rider) SB5's: who is within 8 pixels of it is
+;                                 hit ($15A2 bit 6); on 3-2 every other frame (2 pixels a frame)
+    phx
+    lda $102F
+    cmp #!STAGE
+    bne +
+    lda $0069
+    lsr a
+    bcs .out
++   lda $182A,x
+    sta $B1
+    lda $1872,x
+    sta $B2
+    stx $A1
+    ldx #$17
+.one:
+    lda $15A2,x
+    and #$84
+    bne .next
+    cpx $A1
+    beq .next
+    lda $182A,x
+    clc
+    adc #$08
+    cmp $B1
+    bcc .next
+    lda $182A,x
+    sec
+    sbc #$08
+    cmp $B1
+    beq +
+    bcs .next
++   lda $1872,x
+    clc
+    adc #$08
+    cmp $B2
+    bcc .next
+    lda $1872,x
+    sec
+    sbc #$08
+    cmp $B2
+    beq +
+    bcs .next
++   cpx $1CBF
+    bcs +
+    lda $15A2,x
+    bit #$04
+    bne .next
++   lda $15A2,x
+    ora #$40
+    sta $15A2,x
+.next:
+    dex
+    bpl .one
+.out:
+    plx
+    rtl
+
+cart_burn:                      ; (JSL at $C4:4219, X = the rider's cell, a soft block's ($1052 bit 5)) on 3-2 it burns as in a blast ($C5:441D:
+;                                 its 5 pictures, then its item or the floor; C = all done here), else SB5's: gone at once, a puff
+    lda $102F
+    cmp #!STAGE
+    bne .stock
+    lda $1052,x
+    and #$10                    ; (it burns already)
+    beq +
+    txa
+    jsl $C5441D
++   sec
+    rtl
+.stock:
+    txa
+    jsl $C04352
+    lda #$00
+    sta $145A,x
+    clc
+    rtl
+
+cart_roll:                      ; (JSL at $C5:5FE3, twice a cell of its way) SB5's rolling sound $59; 3-2's is cart_tick's
+    lda $102F
+    cmp #!STAGE
+    beq .no
+    lda #$02
+    xba
+    lda #$59
+    jsl $C00CED
+.no:
+    rtl
+
+cart_tick:                      ; (JSL at $C5:5DB8, every frame of a ride; X = its task, M/X 8-bit)
+    lda $0CAF,x
+    sta $0D4F,x
+    lda $102F
+    cmp #!STAGE
+    beq +
+    rtl
++   phx
+    lda $0CD7,x                 ; its way (1 right, 2 down, 3 left, 4 up)
+    pha
+    ldy $0CFF,x                 ; the rider
+    ldx $17FA,y                 ; its object
+    lda $055F,x
+    cmp #!WRAPX
+    bne .jump
+    lda 1,s
+    cmp #$02
+    beq .down
+    cmp #$04
+    bne .jump
+    lda $05BF,x                 ; up at row 0 (before SB5 looks for a rail over it) -> row 12
+    cmp #!ROW0+5
+    bcs .jump
+    adc #192
+    sta $05BF,x
+    lda $16AA,y
+    clc
+    adc #$C0
+    sta $16AA,y
+    jmp .out
+.down:
+    lda $05BF,x                 ; down at row 12 -> row 0
+    cmp #!ROW0+192
+    bcc .jump
+    sbc #192
+    sta $05BF,x
+    lda $16AA,y
+    sec
+    sbc #$C0
+    sta $16AA,y
+    bra .out
+.jump:                          ; over the lava: 80 pixels (40 frames), up to 32 high (Unity's stage32JumpHeightTiles 2)
+    lda $05BF,x
+    cmp #!JUMPY
+    bne .ground
+    lda $055F,x
+    sec
+    sbc #!JUMPX
+    cmp #81
+    bcs .ground
+    txy
+    tax
+    lda.l jumpt,x
+    sta $0680,y
+    lda $0069                   ; (Unity's: no rolling sound in the air, at once on the rails again)
+    sec
+    sbc #!ROLLT
+    sta.l !RO
+    cpx #$02
+    beq .from
+    cpx #78
+    bne .out
+    lda 1,s
+    cmp #$03
+    beq .sound
+    bra .out
+.from:
+    lda 1,s
+    cmp #$01
+    bne .out
+.sound:
+    lda #$02
+    xba
+    lda #$23                    ; (SB5's Louie jump)
+    jsl $C00CED
+    sep #$30
+    bra .out
+.ground:
+    lda $0680,x
+    beq +
+    stz $0680,x
++   lda $0069                   ; the rolling sound ($59, one request = ROLL_REPS strokes of it, portal_sfx.py): asked again before its
+    sec                         ; end, a request each !ROLLT frames (each waits for the busy driver: ~1/4 of a frame with 4 players)
+    sbc.l !RO
+    cmp #!ROLLT
+    bcc .out
+    lda $0069
+    sta.l !RO
+    lda #$02
+    xba
+    lda #$59
+    jsl $C00CED
+    sep #$30
+.out:
+    pla
+    plx
+    rtl
+jumpt:
+    db !JUMPT
+rails:
+    db !RAILS
+    db $FF
+
+; ---- the volcanoes' flame leaps (Unity's Stage32VulcanFlameLeap: no hit, only seen): one at a time, (4, 8) - (6, 6) or (12, 6) -
+; (12, 8), either way, 4 flames 0.1 s apart, 1.2 s each, the next 0.5-4.8 s after it. leap_oam draws them from a table
+; (world3.leap_table: per way and frame [x, y, tile, flips | size bit]); SB5's leap object (kind $0C), made once and never drawn,
+; keeps their tiles and colors loaded
+w3s_leap:
+    sep #$30
+    lda.l $7E1031
+    cmp #!STAGE
+    beq +
+    jsl $C021CE
+    rtl
++   phx
+    lda.l !LK
+    bne .ready
+    lda #$18
+    sta $1995
+    lda #$0C
+    jsl $C2267D
+    sep #$30
+    bcs .out                    ; (no room: again next frame)
+    tax
+    lda $199A,x
+    tay
+    inc a
+    sta.l !LK
+    dec $1997                   ; SB5's leap over ($C2:27D6), its object ours
+    lda #$80
+    sta $19CA,x
+    lda #$18
+    sta $19B2,x
+    lda #$00
+    sta $049F,y
+    lda #$FF                    ; (its picture for ever)
+    sta $07A0,y
+    bra .out
+.ready:
+    lda.l !LN
+    beq .wait
+    inc a
+    sta.l !LN
+    cmp #!LEAPN+18+1
+    bcc .out
+    lda #$00
+    sta.l !LN
+    jsl $C01DC4
+    sep #$30
+    sta.l !LQ
+    lda #$00
+    sta.l !LQ+1
+    rep #$20
+    lda.l !LQ
+    clc
+    adc.w #30
+    sta.l !LT
+    sep #$20
+    bra .out
+.wait:
+    rep #$20
+    lda.l !LT
+    dec a
+    sta.l !LT
+    sep #$20
+    bne .out
+    jsl $C01DC4
+    sep #$30
+    and #$03
+    sta.l !LW
+    lda #$01
+    sta.l !LN
+.out:
+    plx
+    rtl
+
+leap_oam:                       ; (after SB5's OAM builder; M/X 8-bit) the flames' entries, after the last one used
+    lda.l !LN
+    bne +
+    rts
++   phb
+    lda #$7E
+    pha
+    plb
+    lda.l !LK
+    dec a
+    tax
+    lda.w $06DF,x
+    asl a
+    ora #$20
+    xba
+    lda #$00
+    rep #$20
+    sta $C3
+    lda.w $073F,x
+    and.w #$01FF
+    ora $C3
+    sta $C3                     ; their first tile, colors
+    lda.l !LW                   ; its way's table
+    and.w #$0003
+    xba
+    asl a
+    asl a                       ; x 1024
+    sta $B5
+    sep #$20
+    lda #$04
+    sta $A7
+    lda.l !LN
+    dec a
+    sta $B1
+    stz $B2
+.flame:
+    lda $57
+    beq .done
+    lda $B1
+    cmp #!LEAPN
+    bcs .next                   ; (over)
+    lda #$80
+    sec
+    sbc $57
+    dec $57
+    sta $B3                     ; the entry
+    stz $B4
+    rep #$30
+    lda $B3
+    asl a
+    asl a
+    tay
+    lda $B1
+    asl a
+    asl a
+    adc $B5
+    tax
+    lda.l leapt,x
+    sta.w $08BF,y
+    lda.l leapt+2,x
+    and.w #$C0FF
+    adc $C3
+    sta.w $08C1,y
+    sep #$20
+    lda.l leapt+3,x
+    and #$01                    ; its size
+    sep #$10
+    asl a
+    sta $AE
+    lda $B3
+    lsr a
+    lsr a
+    tay
+    lda $B3
+    and #$03
+    tax
+    lda.l .mask,x
+    and.w $0ABF,y
+    sta.w $0ABF,y
+    lda $AE
+    beq .next
+    lda.l .big,x
+    ora.w $0ABF,y
+    sta.w $0ABF,y
+.next:
+    lda $B1
+    sec
+    sbc #6
+    bcc .done                   ; (the next flames: not yet)
+    sta $B1
+    dec $A7
+    bne .flame
+.done:
+    plb
+    rts
+.mask:
+    db $FC,$F3,$CF,$3F
+.big:
+    db $02,$08,$20,$80
+leapt:
+    incbin "!LEAPT"
+else
 ; ---- the rain (NMI; DB a bank with the PPU's registers) ----
 w3s_rain:
     php
@@ -1294,6 +1942,7 @@ rain:                           ; (M/X 8-bit; leaves them 8-bit) A = !RS
 
 rzero:
     db $00
+endif
 
 roof:                           ; [cell, roof metatile] ... $FF: drawn on BG1 when the map is in
     db !ROOF
@@ -1319,5 +1968,13 @@ print "SYM w3s_oam ", hex(w3s_oam)
 print "SYM w3s_none ", hex(w3s_none)
 print "SYM w3s_dense ", hex(w3s_dense)
 print "SYM w3s_flame ", hex(w3s_flame)
+if !S32
+print "SYM w3s_heat ", hex(w3s_heat)
+print "SYM cart_obj ", hex(cart_obj)
+print "SYM cart_tick ", hex(cart_tick)
+print "SYM cart_roll ", hex(cart_roll)
+print "SYM cart_hits ", hex(cart_hits)
+print "SYM cart_burn ", hex(cart_burn)
+endif
 print "SYM end ", hex(end)
 end:

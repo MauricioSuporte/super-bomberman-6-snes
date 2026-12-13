@@ -60,7 +60,10 @@ def _bfs(start, free, limit=99):
     return dist
 
 
-def spawn_safety(res, shut=True, fixed=False):
+LAVA = (0x2C,)                        # stages whose pockets go over cells no soft block can stand on ($40: asm/coop.asm shield)
+
+
+def spawn_safety(res, shut=True, fixed=False, lava=False):
     """Problems of the seats' starts (see the module doc), [] when every seat is safe."""
     lines = {l.split(" ", 1)[0]: l.split(" ", 1)[1] for l in res.splitlines() if " " in l}
     if "map" not in lines:
@@ -92,7 +95,7 @@ def spawn_safety(res, shut=True, fixed=False):
         if not safe:
             bad.append(f"P{seat + 1} at ({c & 15},{c >> 4}) cannot bomb and hide")
         if shut and softs:                  # shut in (not the boss arenas): soft blocks all around its clear pocket
-            pocket = _bfs(c, lambda n: not m[n] & 0xB0 and (fixed or keep[n] & 0x10))
+            pocket = _bfs(c, lambda n: not m[n] & 0xB0 and (fixed or keep[n] & (0x50 if lava else 0x10)))
             edge = {p + d for p in pocket for d in STEPS if 0 <= p + d < 256} - set(pocket)
             open_ = sorted(n for n in edge if not m[n] & 0xB0)
             if open_:
@@ -103,6 +106,9 @@ def spawn_safety(res, shut=True, fixed=False):
                     bad.append(f"P{seat + 1} at ({c & 15},{c >> 4}): enemy at ({e & 15},{e >> 4}) in its pocket")
         walk = _bfs(c, lambda n: not m[n] & 0x80)
         near = [e for e in enemies if walk.get(e, 99) < MIN_ENEMY_STEPS]
+        if lava:                            # (3-2: the owner's enemy between the seats: soft blocks must keep it from them)
+            reach = _bfs(c, lambda n: not m[n] & 0xB0)
+            near = [e for e in near if not (3 <= e & 15 <= 7 and 5 <= e >> 4 <= 9) or e in reach]
         for e in near:
             bad.append(f"P{seat + 1} at ({c & 15},{c >> 4}): enemy at ({e & 15},{e >> 4}) {walk[e]} cells away")
     return bad
@@ -125,7 +131,7 @@ def run(stage):
     f = text.split()
     return stage, dict(fps=int(f[f.index("fps") + 1]), louie=int(f[f.index("louie") + 1]),
                        shared=int(f[f.index("shared") + 1]), enemies=int(f[f.index("enemies") + 1]), frames=int(f[f.index("frames") + 1]),
-                       slots=" ".join(f[f.index("slots") + 1:f.index("seconds")]), spawn=spawn_safety(text, stage in {s for s, _, _ in CHAIN} - {0x26}, stage in FIXED))
+                       slots=" ".join(f[f.index("slots") + 1:f.index("seconds")]), spawn=spawn_safety(text, stage in {s for s, _, _ in CHAIN} - {0x26}, stage in FIXED, stage in LAVA))
 
 
 def main():

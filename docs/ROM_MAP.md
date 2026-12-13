@@ -956,6 +956,13 @@ script accumulator (`61` = add).
   bit 7; a pierce bomb's flames go through soft blocks, whose cell keeps `$1052` bit `$20` while it burns
   (`$30` -> `$2n`), so on BG1 over a BG2 field (World 1) a flame covered the burning block. Now a JSR
   (bank `$C5`, `explosions.SKIP_CODE`) also leaves out cells with bit `$20`: only the block burns there.
+  Redraw pass: SB5 redraws explosion X when `($0EFC,X + 1) & 3` = 0 and a burning block (`$13D3` from `$1C` down) on the same pass:
+  4 bombs at once = one pass of 1.2 frames, three half empty. `explosions.apply`: odd explosions 2 passes later (`$C5:1E81`), burning
+  blocks 1 pass later (`$C5:444D` = `$1D`): 3-2's worst second 49 -> 54-55 fps, every stage gains.
+* `$C5:441D` (A = cell): a soft block starts to burn as in a blast (a flame's `$C5:1E67`): `$1052` bit 4 off, 28 frames of pictures,
+  then its item or the floor.
+* A group 2 sound asked again in the same frame (4 bombs dropped / going off together) is sent once (`gs_sound`, `!DUP`; not while a voice plays): each request
+  waits for the driver, 0.01 - 0.3 of a frame.
 * `$C0:420A` (A = word or metatile id, `$AE` = cell) writes a field
   metatile: at `$C0:427D` `LDA $A6 / BNE` picks `$C0:42A4` (a tile word:
   A-2..A+1 into the 4 map words) or `$C0:42C0` (a metatile id: table
@@ -1968,7 +1975,7 @@ script accumulator (`61` = add).
   (`$C0:2303`); `$7D-$7F` and up to `$10` (the pause's own) run on. 3-1's water moves on
   during the pause (Unity's) because the NMI sends it (`sea` in `asm/w3stage.asm`): straight from ROM, 4 parts of a picture in
   its first 4 frames of 8, so it also skips the copy into SB5's VRAM queue (172 bytes of MVN a frame).
-* Music: 3-1 = the owner's stage-1-swamp-attack.mid (`midi_song` `w31m`), the Hall = level-warp-screen.mid (`w3hm`), by
+* Music: 3-1 = SB3's own "Swamp Attack" (`w31sb3`, below, 3-2's music; the MIDI version `w31m` is kept unused), the Hall = level-warp-screen.mid (`w3hm`), by
   instrument on SB2's samples as 2-6's, the bass on entry `$26` (never SB2's `$09`, the owner's rule); the Hall plays no
   start jingle (`gs_sound` swallows group 0 `$20` in mode `$33`, Unity's has none); 3-1's type 01 `FF A0 08` / type 0E `42 08 00` (`$C632AE` / `$C632BA`, copied
   into the Hall's record too) -> id 6 (`sb1_music.ZONE3_SCRIPTS`), `sb1m_song` uploads the stage's own list.
@@ -1980,6 +1987,71 @@ script accumulator (`61` = add).
 * 3-1's enemies: SB5's fly (type `$11`, archive `$13`, palette `$11`) drawn as SB6 Unity's Fly (`sb1_enemies.KINDS`
   "fly": Unity's Fly prefab's child "Movimentation" (Fly_0 / Fly_1, 0.1 s each, 4 px up), type 01's walker record (SB5's fly is object type 9: its animations are not T 7's), 7 colors in SB5's 8-color
   palette `$11` (bank `$81` has no room for a new one); `tools/unity_enemy_sheet.py` `sb6_fly`, its shadow in the picture). SB5's old fly tiles stay (bank `$C5`'s archive table names the set 8 archives, as type 04's).
+* 3-2 (`$2C`, SB5's own 3-2) = SB6 Unity's Stage_3-2 room 1 with 3-1's rule (two CoreMechanisms, the Bubble Chip on its 3 x 3
+  pedestal, the ladder, the crash, the exit and its celebration): `sb1_stages` "sb6_3-2" (theme `$30`, set 4 archive / palette
+  `$F9`, roof tiles `$FB`; pictures by `tools/unity_stage32.py` from a local copy of the Unity project), the room's own exit replaced by the pedestal
+  (owner's request). `asm/w3stage.asm` is assembled once a stage (`world3.SPECS`, `!S32`); the hooks point at 3-2's copy, whose
+  entries go on to 3-1's on any other stage. Cores (13, 3) / (1, 6), door (4, 3) (`world3.SPECS`). The volcanoes, the lava and the cores move by
+  `stage_anim`; a cell can mix animations by quadrant (`spread`).
+* 3-2's exit portal is never drawn, and in the enemies' tiles and colors (`world3.exit_kind`): the real portal's 12 tiles and
+  palette found no room (both enemy sheets, the bombs, 4 players + Louies): `$C0:18F6` scanned the OBJ map again every
+  frame (30 fps for good, no way out). Same reason: the cart and the leaps ask for palette slots 3-5 (`$0348` = `$38`), where the
+  enemies' copy is, never 6 / 7 (P4's, the Louies').
+* 3-2's mine cart = SB5's own (Battle Stage 8's task `$C5:5D06`) on Unity's BattleMode9MinecartController route (`world3.rails32`,
+  written into `$1BB2`: 1 right, 2 down, 4 left, 8 up): A (12, 7) .. (13, 12), out of the bottom, in at the top, (13, 0) .. (1, 1) ..
+  (4, 11), over the lava to B (10, 11) and back. `cart_obj` (`$C5:5F35`): tiles of sheet `sb6_w32a` (Unity's MineCartHorizontal /
+  MineCartVertical, its 11 colors in 5 of its own + black + white of the Grein's palette `w32g`: `unity_enemy_sheet.W32G`; the curves show the first). `cart_tick` (`$C5:5DB8`, every frame of a ride): the wrap (object y -/+ 192; upward 5
+  pixels early: SB5 looks for a rail over row 0 there) and the 80-pixel jump (`$0680` = height, up to 32, SFX `$23`). Its
+  stations and the cells its rider gets off on never hold a soft block (`FF D6`: else SB5 bounces the rider over the walls).
+  Rolling sound `$59` (Hudson SFX `$6B`, `$56B0` in the zone's set): SB5's 4 strokes asked again every 10 frames; here, as Unity's 0.2 s
+  clip looped without a gap, a sequence of 3 strokes x 5 over SB5's bytes (`portal_sfx.ROLL`, sent with the stage's song), asked again
+  by `cart_tick` every 35 frames (before its end), silent in the jump, at once after it; `cart_roll` (`$C5:5FE3`) mutes SB5's request there.
+  `cart_burn` (`$C4:4219`): a soft block under it burns as in a blast (`$C5:441D`); SB5's frees it at once with a puff (object kind `$6F`).
+  `cart_hits` (`$C4:4289`): who the rider hits, every other frame on 3-2.
+* 3-2's flame leaps (Unity's Stage32VulcanFlameLeap: one at a time, (4, 8) - (6, 6) or (12, 6) - (12, 8), either way, 4 flames, no hit):
+  `w3s_leap` keeps the time, `leap_oam` adds the flames to the OAM after SB5's builder from `world3.leap_table` (x, y, tile, flips per
+  way and frame). SB5's own (4 objects of kind `$0C`, `FF F7`, dropped) cost 5-8 fps with 4 players; one of them is made once, never
+  drawn, to keep the tiles and colors loaded. `world3.lava_kinds`: the kind's own
+  record, read by world1's `w1_kind`.
+* 3-2's heat (Unity's heat wobble): BG2 and BG1 scrolled -1 / 0 / 1 pixel by runs of lines, HDMA channels 3 / 4 (`$210F` / `$210D`), 20 tables
+  (`world3.heat_tables`, a step every 6 frames, lines 26-223: the HUD and its IRQs stay out), set in the NMI at `$C0:F438`
+  (SB5's `$420C` write); in the pause too; nothing on another stage. Sprites do not move.
+* 3-2's enemies = Unity's room 3 (`sb1_enemies.KINDS`, `asm/w24.asm`): Rockun (walks 5 s, then a rock 2 s, no flame hurts it), Gashin
+  (a bomb next to it or put ahead of it: onto its cell, mouth shut, then Unity's 6 `eatFrames`, `!WSPD` 2 / 1) and Grein: every 5-9 s copies of it on the open cells 1 and 2 away in 4 ways (the far ones 15 frames
+  later), 165 frames; they hit the players only (`gr_touch`, one seat a frame: `$15A2` bit 6), never an enemy. The copies are no objects:
+  `gr_send` queues their 32 tiles (sheet `sb6_w32c`, 4 a frame) into a free OBJ page (15 down to 5, given back after), `grein_oam` adds
+  their pieces after SB5's builder; state `$7F:E120`. Sheets `sb6_w32a` / `sb6_w32b`, 2 palettes shared with the cart and the leaps. Four
+  enemies (`world3.ENEMIES`: a Rockun in the middle of the seats, the others outside): six and the cart took 4 bombing players to
+  ~40 fps. The sheets have `room`: more tiles for 16 x 16 pieces (half the sprites).
+* 3-2's music (`w32sb3`) = SB3's own "Firestorm" (its music id 13): what Unity's Stage_3-2Room3.wav is a recording of (two bars more of intro).
+  SB3 (J) uses an older build of SB5's Hudson driver, so its sequence is played as it is (`sb1_music.NATIVE`, `sb3_song`; ARAM image
+  `assets/sound/sb3_firestorm.bin`, header `$400E`), its ops rewritten (`sb3_track`): SB3 `D9` / `DC` and percussion volumes are S-DSP
+  values and `EE n` a volume too, SB5's an index 0-`$4F`; `E2` has 2 arguments there (the waveform is op `FE 5-7`), 3 here; pan runs
+  the other way (30 - p); song header `[mask][8 pointers]`, `01` timebase, `04 n` instruments, `03` percussion, `00`. Pitches, lengths, tuning
+  equal (checked note by note on the S-DSP log). Its 1.8 s drum loop (16 KB) is at 0.6 of its rate to fit. Mix: gains per sample from an NNLS
+  of SB3's stems against Unity's WAV (kick x 0.7, bass / hits x 1.15, organ x 0.8). The MIDI version `w32m` is kept unused (the owner: irritating).
+  `F1 n` (slide): SB3 forgets the note before it, SB5 does not, so a section's first note slid from the last section's, another instrument's
+  (0.1 s of hiss at 21 s): `sb3_track` writes `F1 n` after that note.
+* 3-1's music (`w31sb3`) = SB3's "Swamp Attack" (its music id 12), the same way (`assets/sound/sb3_swamp_attack.bin`; loop 71.4 s). It has subroutines
+  (`DF addr .. FF`: `sb3_track` / `sb3_calls`). Samples 33 -> 19 KB: `NATIVE` `slow` (hat `$16` at 0.3 of its rate: it plays at 3.8 x the S-DSP's;
+  `$11` / `$18` 0.6, `$15` 0.8: -27 dB or less cut; drum loop `$1A` 0.55); 244 bytes of ARAM left. Every gain x 1.5 (as loud as the other stages').
+  ROM: a 6 KB list + 17 KB of samples at `$C8:B800` (`RAW_TAIL`, region `free_c8_sb3`, sent raw). Finding and taking SB3's songs (`$C0:07A1`,
+  A = id): `tools/sb3_song.py`, `.claude/skills/sb6-sb3-music`.
+  Id 6 through `$C6:33A3` (`42 08 04 FF A0 08`) / `$C6:33B3`.
+* Seat starts on 3-2 = Unity's inner square, (3, 5) (7, 5) (3, 9) (7, 9) (`world3.SPAWN32`: P1 / P2 in `$C6:3462`, P3 / P4 in
+  asm/coop_e4.asm `anchors`). `e4_reserve` keeps only each seat's 3 x 3 clear there, so that the soft blocks close the middle, where
+  the Rockun starts; `coop4_check` takes an enemy inside the square only if soft blocks keep it from the seat.
+
+## SB5's OAM builder, faster (`tools/sb6/features/oam.py`, `asm/oam.asm`)
+
+* `$C0:146A` (the loop over the objects, `$049B` list) goes to `oam_loop`: blink, place, colors, mapping (`$C0:152E`), pieces
+  (`$C0:15AB` new, `$C0:1640` unchanged since last frame), the animation timer's common case (`$C0:1254`), back at `$C0:14A3`. Same OAM,
+  high bits and counters; ~40 % less time, every stage. SB5's `$C0:146F-$14A2` and `$C0:152E-$168C` no longer run (kept: they sit
+  between live routines).
+* `oam_in`: unrolled path of an object wholly on the screen (x 32-224, y 44-208, at most 16 pieces); the others = `oam_new`. The
+  "draw nothing" mappings have a first piece at x `$4000` / -250: they stay on `oam_new`. A piece's tile offset may be negative: `clc`
+  before the next one is added (else torn sprites).
+* `c4_page` (asm/coop.asm) = `c5_dedupe`'s two searches ($1CD6, $1D00), unrolled.
 
 ## SB1 2-8's clown (Super Bomberman (USA), HiROM, file offset = address & `$3FFFFF`)
 
