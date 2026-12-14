@@ -1527,11 +1527,9 @@ script accumulator (`61` = add).
   owner = its actor), `$0FA3` hidden until its cell has no flame, `$0FC7` back (animation `$0B`). `$15A2` bit 2 = no flame
   test (`$C3:4BB2`): `w2_safe` sets it at `$0F1E`, `w2_back` clears it at `$0FE0` (SB5: from the bomb to `$0FB8`, where the
   last flame of its own explosion killed it).
-* 2-1's music (`sb1_music.STAGES` `w21m`, `sb1_w21m_song.txt` made by `tools/midi_song.py` `TABLE` from
-  `assets/SB2 midi/stage-1.mid`): samples of `sb2_world_map.bin` (directory `$5800`), levels and decays fitted to SB6 Unity's
-  Stage_2-1Intro / Loop.wav (44 bars, 107.4 bpm). Its scripts load / play music id 6 instead of 7 (`ZONE2_SCRIPTS`), so that
-  `sb1m_song` uploads the list. The map driver (`world_map.sound`) reads the samples it shares from the list. Net ROM about
-  13.4 KB; the WAV streamed at 12 kHz would be 660 KB (no bar repeats in the recording) and would take the SFX driver.
+* World 2's music (`w21sb2` - `w27sb2`, since 2026-12-13) = SB2's own songs from its sequences and samples: "SB2's songs on SB5's driver" below.
+  2-1's scripts load / play music id 6 instead of 7 (`ZONE2_SCRIPTS`), so that `sb1m_song` uploads the list. The map driver
+  (`world_map.sound`) reads the samples it shares from the lists. The converted versions `w21m` - `w27m` (MIDI or DSP log) are kept unused.
 * 2-1's exit (no portal drawn): cells (6, 0)-(8, 1) are SB6 Unity's Door2-1 (`assets/world2/door.png`, palette 6, tiles after
   the magnets', theme 7 ids `$20`+, collision `$80`). The clear op starts `w2_gate` (`asm/world2.asm`): 60 frames, Exit Open,
   60 frames, half open + Gate Opening (2-2's slide sound, below), 11 frames, open and cell (7, 1) floor (EndStageGate, with the
@@ -1563,8 +1561,6 @@ script accumulator (`61` = add).
   the hatch, sliding as EndStageGateAnimated moves it (`portal.HATCH_STEPS`), once an OBJ slot is free. 9 frames later the open picture and the
   slide's sound (SFX `$62` with a tone of its own, `portal_sfx.HATCH`, in 2-1's and 2-2's songs, its bytes once in the ROM, asked as `$33` with `$7F:FB14` = 4), 120 frames later the floor.
 * SB5's Yellow Louie kicks no soft block in stages `$20-$23` (`$C4:577D`: the vents are the furnace's): kept on 2-2.
-* 2-2's music (`w22m`): the owner's stage-2.mid is SB2's own song of its furnace stage; the notes come from a DSP log of SB2
-  (`sb2_w22_song.txt`, `tools/midi_song.py` `exact`), samples of `sb2_world_map.bin`; levels x 1.3 (`gain`: as loud as 2-1's).
 * 2-3 = SB5's 2-9 (`$24`, map `$18`, theme `$0A`, set 4 archive 9; `world2._stage23`): the outer 18 springs are floor (the cells without a
   random soft block, `FF F3` list 5 at `$C2:3B7D`, shrink with them), the gate of SB6 Unity's 2-3 at (6, 0)-(8, 1) (palette 4's six
   spare colors); `w2_gate` draws three pictures, 11 frames apart, with 2-1's sounds (`gate_sound`: no new sound in the ROM).
@@ -1603,7 +1599,6 @@ script accumulator (`61` = add).
 * A bomber's place = its object's screen place (`$055F/$0560`, `$05BF/$05C0` = cell x 16 - scroll `$1D3B` / `$1D3D`); an enemy's =
   `$182A` / `$1872` (`$C3:4416`).
 * `lend_w1` (asm/coop_e4.asm) lists `$24`: no portal object there, so its free OBJ pages 12-14 go to the mounts' pool.
-* 2-3's music (`w23m`): the owner's stage-3.mid is SB2's own song of its 3-1; notes from a DSP log of SB2 (`sb2_w23_song.txt`), as 2-2's.
 * World 2's portal sound is SB5's `$33` (`gs_sound` sends SB1's bell only below stage `$1C`: it lives in the SB1 songs).
 * 2-4 = SB5's 2-12 (`$27`: type 02 `0a 1b 0b 0c 1c` = map `$1B` theme `$0B`, op `0C` map `$1C`: two arenas and a corridor,
   only this stage uses map `$1C` / theme `$0B` / set 4 archive `$0A`, which `world2._stage24` rewrites: SB5's tiles at
@@ -1635,11 +1630,8 @@ script accumulator (`61` = add).
   bomb's, through soft blocks, as Unity's): it kills other enemies too), 2 hits. Munchie: looks 10 cells each way for a bomb (stops at `$1052 & $A8`), turns to it, eats it next to it
   (`$C5:189E`). Blocker: straight on until shut, then another open way, a soft block on its own cell (`$C0:4383`; not on a
   player / item / flame) and 30 frames still. `$C0:4383` / `$C5:189E` / `$C0:1DC4` clobber X (`phx` / `plx`).
-* 2-4's music (`w24m`): the owner's stage-4.mid is SB2's own song of its 4-1; notes from a DSP log of SB2 (`sb2_w24_song.txt`,
-  `tools/mesen/sb2_song.lua` with `LOG0=1100`, cut at the song's first note; `tools/sb1_song.py --row-range 150 200`: the
-  song's row is its 8th note, a 2/3 row was found otherwise and only 943 of the MIDI's notes matched, 2288 now), as 2-2's.
-  Open issue (QA `portal`, 2026-12-03): 2-4's unlocking sound (Exit Open, voice clip 5) starts ~32 frames after its request
-  (2-1 / 2-3: 3); its ring (516 blocks, the song leaves 2 KB) is refilled on idle time, which the enemies and 4 seats leave little of.
+* 2-4's unlocking sound (Exit Open, voice clip 5) came ~32 frames late while its converted song left a ring of 516 blocks; since SB2's own song
+  (ring 1406 blocks) it waits in the ring below part B (`vs_room`), as on the other gates, once "start" is over.
 * 2-5 = SB5's 2-10 (`$25`: load script `$C6:2DC9`, type 02 `$C6:2DDB` `2a 09 27 09 0a 19 0a` -> `2a f4 27 f4 0a 19 2c`):
   SB2 5-4's open 13 x 11 drawn with SB6 Unity's `Sprites/Tiles/2-5` (`tools/unity_stage25.py` -> `assets/stages/sb6_2-5_*.png`,
   `sb1_stages.STAGES["sb6_2-5"]`). Its own theme `$2C` (SB5 has `$01-$2B`): the theme's only reader `$C0:3638` (A/X 16-bit:
@@ -1692,12 +1684,6 @@ script accumulator (`61` = add).
   Unity's "Charge" pictures = animations 4-7) = the Kuragarin while lit, the Pikarin while dark (`!LIGHT`): 4 quarter pixels a
   frame instead of 2 (the owner asked for twice, Unity's multiplier is 3). 2 hits each. Not brought: Curansee and Electro (its
   electric ability): no third OBJ palette slot for a stage's enemies (4 seats + Louies).
-* 2-5's music (`w25m`): the owner's stage-5.mid (`assets/SB2 midi/stage-5.mid`: SB2's song of its stage `$50`, 5-1; markers
-  Start 0 / End 39360 = 328 beats, 148 bpm); notes from a DSP log of SB2 5-1 (`sb2_w25_song.txt`, cut at the song's first
-  note after the 14.7 s intro; `sb1_song.py --row-range 185 210 --loop 10835`: the log repeats too little for the loop search),
-  3890 of the MIDI's 4680 notes matched. 6909 notes in 130 s: subroutines of 4 rows (`BAR_ROWS`) so that the song leaves
-  ARAM for the stage voices (ring of 216 blocks at `$D568`, with part B; "start" 12 semitones lower: `START_STEPS`, 47 -> 57 fps).
-
 * 2-6 (`$26`, SB5's 2-11; `world2.STAGE6`): SB6 Unity's Stage_2-6 top room (`tools/unity_stage26.py`, `sb1_stages` "sb6_2-6",
   theme `$2D` through `w2_theme`), a 13 x 9 field (rows 3-11). Unity's 14 gold rings = SB5's fixed soft blocks (op `FF F1`
   list 0, SB5's `$20`'s, repointed to `RINGS6`, then `FF F2`: no random scatter) holding one each of bomb, skate, fire and
@@ -1738,10 +1724,8 @@ script accumulator (`61` = add).
   each load of the stage (`w2_theme`'s 2-6 path: a round again may come without a song upload); SB5's AI writes the
   rival's pad after `intro_pads`, so `world2.ai_gate` (in SB5's freed mine setup, bank `$C4`) runs seat 4's update without
   it meanwhile. No start shield (`$C4:2B16` -> `w26_shield`; SB5's rejoin shield `$C4:28CF` stays). Checked by
-  `qa_check.py w2` (`s26_start`). Music `w26m` (the owner's boss.mid, SB2's "Boss"), v5 of 2026-12-06 fitted to Unity's
-  Stage_2-6.wav (an SNES rip of SB2's song) by `tools/music_fit.py` (docs/MUSIC_FIT.md): Unity's tempo (row 101.554 ms
-  written = tempo 147, ~102.6 ms in game), NNLS L / R gains per track line, samples searched: lead `$04`, organ `$18` (an
-  octave lower), bass `$09` +3 dB; brass `$05`, hits `$06` at their own pitch. 8-18 bytes of ARAM left.
+  `qa_check.py w2` (`s26_start`). Music `w26sb2` = SB2's own "Boss" (since 2026-12-13; see "SB2's songs on SB5's
+  driver" below).
 * 2-7 (`$6A`, `world2.STAGE7`): SB5's zone 3 boss arena record (`$C7:2066`) without its rival root and portal roots
   (`world1.chain`; `world1.DROP_OPS`: type 01's `10`, type 04's `FF F1`; SB5's boss start `FF 7B 04`, two rivals, becomes 1-7's
   `FF 7B 02`), its type 02 script `2A 12 27 13 0B 09 0C 91` = SB6 Unity's Stage_2-7 room (`tools/unity_stage27.py`,
@@ -1800,10 +1784,8 @@ script accumulator (`61` = add).
   `$0D-$66` only; `intro_which` (`asm/pause.asm`, `pause.INTRO_BOSS`) adds `$6A`, numbers table `$80:8A8A` + 2 x `$6A`
   = 2007. The task's countdown (`DEC $0CFF,X` at `$C5:0D4D`, 157 frames) goes through `intro_tick`: on 2-7 the text
   stays until the Sun Mask starts down (`!CB` phase past 0, ~176 frames) and is erased then (the owner's call; its
-  `$0AEE` is the boss record's `$80`, no pause, not the text). `qa.lua` `readvr` (VRAM words): BG3 rows 14-15. No start shield (`w26_shield`: 2-7 as 2-6, a rejoin's stays). Music `w27m` (the owner's boss-machine.mid,
-  its treble lowered next to Unity's Stage_2-7.wav; its organ = SB2's sample `$08`, a stopped pipe's hollow wave, attack
-  24 ms: `$0E` zapped like a laser, the owner's call: `midi_song.py` `_ORGAN27`; SB2's own 3-7 song from its DSP log,
-  loop only with aliased / half-rate samples to fit, was tried 2026-12-05 and rejected by the owner); "good" with the boss clear jingle
+  `$0AEE` is the boss record's `$80`, no pause, not the text). `qa.lua` `readvr` (VRAM words): BG3 rows 14-15. No start shield (`w26_shield`: 2-7 as 2-6, a rejoin's stays). Music `w27sb2` = SB2's own "Boss Machine" (see "SB2's songs on SB5's driver");
+  "good" with the boss clear jingle
   (`voice_sfx.END_STAGES`). QA: `qa_check.py boss27` (also screenshots of every frame, `tools/qa/sun_screen.py`: no
   floor through its eye holes, never eyes without the face or the face without eyes, no face gone outside its blinks,
   its heart over its face; `stick` keeps a seat at a distance for its radius, a bomb under it).
@@ -1826,9 +1808,9 @@ script accumulator (`61` = add).
   a planet whose frame changed is sent by the NMI (`z3_nmi`, one planet a frame: 4 tile rows of DMA); leaving ZONE3
   hides the slots once (SB5's builder leaves unused slots as they are). Markers = `world3.markers()`: each stage's
   flag on its planet (3-7 / 3-8 on 3-6's ship). Music: request group 0 id 4 (set `$2A` song 3) in mode 3 -> SB3's own
-  planet map song (`sb1_music.STAGES` mode 3 "w3map3": its music id 3, converted by `tools/sb1_song.py` from SB3's
-  driver, with its samples `assets/sound/sb3_world_map.bin` and its echo (`SONG_ECHO`: EVOL `$15`, EDL 3, EFB `$60`; the
-  channels from its echo voices get op `E6`); `sb1m_song` takes song 3 when `$1031` = 3; the owner rejected the
+  planet map song (`sb1_music.STAGES` mode 3 "w3map3": its music id 3, played from its own
+  sequence since 2026-12-13 (`NATIVE`, `assets/sound/sb3_planets.bin`: its pans, slides and pitch envelopes), with its echo (`SONG_ECHO`: EVOL `$15`, EDL 3, EFB `$60`; the
+  voices with op `E6`); `sb1m_song` takes song 3 when `$1031` = 3; the owner rejected the
   planet-select.mid versions `w3mapm`, kept in `midi_song`). Its samples reach `$B900-$DCFF`: ZONE3's move / accept are
   SB5's beeps (title_music `song_hook`). Its list (26 KB) is a `LATE` one in `free_c7_sheets` after 1-7's. ZONE1 /
   ZONE2 keep their drivers.
@@ -2026,7 +2008,7 @@ script accumulator (`61` = add).
 * 3-2's music (`w32sb3`) = SB3's own "Firestorm" (its music id 13): what Unity's Stage_3-2Room3.wav is a recording of (two bars more of intro).
   SB3 (J) uses an older build of SB5's Hudson driver, so its sequence is played as it is (`sb1_music.NATIVE`, `sb3_song`; ARAM image
   `assets/sound/sb3_firestorm.bin`, header `$400E`), its ops rewritten (`sb3_track`): SB3 `D9` / `DC` and percussion volumes are S-DSP
-  values and `EE n` a volume too, SB5's an index 0-`$4F`; `E2` has 2 arguments there (the waveform is op `FE 5-7`), 3 here; pan runs
+  values and `EE n` a volume too, SB5's an index 0-`$4F`; `E2` has 2 arguments there (the waveform is op `FE 5-7`), 3 here, and the speed of `E2` / `E9` the other way (`old_rate`); pan runs
   the other way (30 - p); song header `[mask][8 pointers]`, `01` timebase, `04 n` instruments, `03` percussion, `00`. Pitches, lengths, tuning
   equal (checked note by note on the S-DSP log). Its 1.8 s drum loop (16 KB) is at 0.6 of its rate to fit. Mix: gains per sample from an NNLS
   of SB3's stems against Unity's WAV (kick x 0.7, bass / hits x 1.15, organ x 0.8). The MIDI version `w32m` is kept unused (the owner: irritating).
@@ -2152,8 +2134,7 @@ script accumulator (`61` = add).
   1-1 to 1-5 play SB1's own songs converted from Mesen DSP logs of SB1 (`sb1_w<n>_song.txt`,
   `tools/sb1_song.py`; 2026-11-22: back from the MIDI versions, which stay in `sb1_w<n>m_song.txt`
   for reference); 1-7 also plays SB1's own boss song (`sb1_boss_song.txt`, the owner's choice over the
-  MIDI `sb1_bossm_song.txt`); 1-6 plays a song made from khinsider's MIDI (`tools/midi_song.py`;
-  `sb1_music.IMAGES` = the SB1 sound RAM of its samples). The boss song (1-7) and World 2's (1-2) are too long to leave the cornered
+  MIDI `sb1_bossm_song.txt`) and so does 1-6 (below). The boss song (1-7) and World 2's (1-2) are too long to leave the cornered
   sound's part B free (`NO_PART_B`): their lists take that ARAM too, which is safe because gs_song = SB1M_SONG
   never sends B (the cornered sound plays part A only there). World 2's piano (SB1 sample
   `$00`, nothing above 8 kHz) at a lower rate (`SLOW_RATE`) would free room, but re-encoding it to BRR is audible:
@@ -2161,13 +2142,12 @@ script accumulator (`61` = add).
   jingle (0/`$21`) is a World 1 stage's last sound: it replaces the song (SB5's jingle samples only) and the next stage
   uploads its own list, so 1-2's "good" streams into the piano's ARAM then (`sb1_music.GOOD_RING`).
   coop4_check with the driver songs: 1-1..1-5 at 52-55 fps, 1-7 at 54.
-  1-6's duels (`$67`/`$69`/`$6B`) play SB1's World 5 song from a MIDI (`sb1_w5m_song.txt`, made by
-  `tools/midi_song.py` from khinsider's `level.mid`: a 2-beat pickup + 20 bars looped, as the SB6 fan
-  game's; each MIDI track matched to SB1's song note by note: lead = SB1 sample 01 (MIDI note - 89),
-  bass = 02 (- 56), chords and track 6 = 07 (- 72), drums = 04 (38 at SB1's pitch `$0799`, 40 + 65 at
-  `$0993`); every pitch is one SB1's song plays; 694 notes, 940-byte sequence, 6-7 voices, same samples
-  as SB1's dump `sb1_w5_song.txt` (8 voices, a 32-bar intro and a 60-bar loop; no stage plays it now):
-  `sb1_music.IMAGES`; the converter
+  Since 2026-12-13 `tools/sb1_song.py` also takes what SB1 does to a held note (1-2's and 1-3's piano fades, 1-4's glides: the song text's
+  `units:pitch:L:R` after the voice), played as pieces tied together (bit 3 of the note byte) with `D9` / `DA` / `D2` between them; vibratos
+  under 50 cents (a few long notes of 1-1 and 1-3) are left out. Against Unity's WAVs: 2.3-2.6 dB, tempo within 0.5 %.
+  1-6's duels (`$67`/`$69`/`$6B`) play SB1's World 5 song (`sb1_w5_song.txt`, song `$14`, command `$94`: half a bar of pickup + its 20 bars
+  looped, 703 notes; `sb1_song.py --loop 2716.6667 --loop-start 60 --row-range 95 110`). Before: khinsider's `level.mid` (`sb1_w5m_song.txt`, unused),
+  which had ~90 wrong notes, the kick and the snare swapped among them (`sb1_music.IMAGES`); the converter
   also takes channels 1 and 0 when a song needs them, as SB5's own songs do; at 12 units a row, `sb1_music.SONG_UNITS`: at 24 its
   4.2 ms ticks kept Hudson's driver so busy that the CPU's handshake `$C0:0E7F` waited up to ~20 ms per
   sound command, 1-6 at 47 fps with 4 players); their type 01 scripts load and play SB5's boss music (id
@@ -2329,6 +2309,24 @@ script accumulator (`61` = add).
   Reloading Hudson's driver there instead blocks ~2 s and
   its SFX 4 does not sound before a set/song is loaded. Move stays the
   foreign driver's own SFX.
+* The map song of World 2 (SB2's set 1, song 2, played by SB2's driver) had its bass on sample `$09` too: `world_map._sb2_bass` puts it on
+  sample `$01` (`$5A36-$640D`, uploaded instead of 9), volume x 0.8, in the image before its parts are cut. Map 1 = SB1's driver, untouched.
+* SB2's songs on SB5's driver (`w21sb2` - `w27sb2`, World 2's stages; `sb1_music.SB2_NATIVE`, `sb2_song`, `sb2_track`; `tools/sb2_song.py`): the driver is an
+  older build of SB5's Hudson driver (op table `$12BC`, note format, length / tempo / pan tables, instruments, percussion and tunings
+  `$5900 + 4n` the same), so the sequences are played as they are. Differences: `E2` takes 2 arguments (SB5 3: the shape, 0);
+  the speed of `E2` (vibrato) and `E9` (pitch envelope) is counted backwards in SB5 (`$80 - v`, `old_rate`; SB5 `$254A` / `$2656`, SB2 `$196B` / `$19F7`,
+  SB3 `$1C5E` / `$1D34`): copied as they were, 2-x's, 3-1's and 3-2's vibratos ran 5-20 times too slow (found by `tools/song_check.py`); `D9` / percussion volumes are
+  linear (S-DSP VOL = volume x pan / 256; SB5 an index into a curve); header `[mask][pointers]`, `01` timebase, `02 bytes` instruments,
+  `03 bytes` percussion, `00`. Echo (EDL 3, 6 KB of ARAM) left out.
+  Sound sets: 15 lists of 3 ROM pointers at `$C3:A24F` (12 bytes each; loader `$C3:A385`, the command ring `$0900` sent by `$C3:A436`): samples
+  (the same ones for sets 0-13, all in sb2_world_map.bin), SFX `$2200`, sequences `$2E00` on (word = the list of songs; port 0 command n = song n).
+  Set 12 = "Boss" (3711 bytes), set 13 = "Boss Machine" (8589): what Unity's Stage_2-6.wav / Stage_2-7.wav are rips of (chroma 0.97 / 0.98, the
+  same tempo). Scene `$16` (1-7) loads "Boss" ~6 s in, when its fight starts; `$17` (1-8) "Boss Machine" at once.
+  Stages 2-1 to 2-5 = song 3 of sets 3, 4, 5, 6, 8 (SB2's stages `$10`-`$50`; MIDIs match 59-296 notes in a row, the next id 24 at most).
+  Sample `$09` (the "quau" the owner forbids) was 2-1's and 2-4's main bass and a part of 2-5's and 2-7's: on `$01` (the bass of the others),
+  volumes x 0.8. Channels permuted (`channels`): SB5's stage SFX cut in on 0-2, which took a third of 2-6's bass double and 72 % of its
+  brass harmony. In the game against Unity's WAVs (`music_fit.py eval`): tempo within 0.03 %, 2.2-4.1 dB. The way to do another one:
+  `.claude/skills/sb6-sb2-music`.
 
 ## Normal Game co-op (1-4 players)
 

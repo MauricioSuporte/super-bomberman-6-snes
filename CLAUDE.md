@@ -75,13 +75,14 @@ Super Bomberman 6: SNES ROM hack of *Super Bomberman 5 (USA)*. See README.md
   `!LIGHT`; dark = SB5's Battle stage 4 without its spotlights (the owner's call): color math outside window 1 = the HUD's lines,
   HDMA 7 indirect, fixed table `w25_win`),
   SB5 3-11's fragile floor (`FF FB 5`, `world2.FRAGILE5`, own metatiles through `w25_crack`, zone 3's crack SFX:
-  `portal_sfx.CRACK_*`), music `w25m` from the owner's stage-5.mid; docs/ROM_MAP.md "World 2");
+  `portal_sfx.CRACK_*`), music `w25sb2`; docs/ROM_MAP.md "World 2");
   2-6 = SB5's 2-11 `$26` as Unity's Stage_2-6 room (`sb1_stages` "sb6_2-6", theme `$2D`): gold rings = fixed soft blocks,
   Unity's Magnet Bomber = SB5's rival drawn as character 10 (`bombers.BOSS_CHARS`, 3 hits, Battle's NORMAL AI), every bomb of
   it a magnet bomb aimed at the players (`asm/magnet.asm`), seats at 1-6's spots facing up, Unity's boss intro (no "start" voice,
   music after the jingle, everyone held 1 s more, no start shield: `w26_intro`, `ai_gate`, `qa_check.py w2` `s26_start`); its
   last hit: Unity's escape (players held, nobody hit, its magnet bomb item, the gate opens, it walks into it and is gone:
-  `w26_*`, `ESC6_*`, `s26_end`), music `w26m` (boss.mid fitted to Unity's WAV by `tools/music_fit.py`: tempo, NNLS mix, samples; docs/MUSIC_FIT.md);
+  `w26_*`, `ESC6_*`, `s26_end`), music `w26sb2` = SB2's own "Boss" (its sequence and samples, `sb1_music.SB2_NATIVE`, `tools/sb2_song.py`: SB2's driver is an older build
+  of SB5's; bass = sample `$01`, never `$09`);
   2-7 = stage `$6A` (SB5's zone 3 arena, a boss record as 1-7's, op `FF 1A F6 0B`): Unity's Sun Mask on 1-7's clown engine
   (`sun_*` in `asm/sb1_enemies.asm`, `!CKIND` = 1; faces `features/sunmask.py`: 8x8 tiles, flipped ones shared; down after
   the start jingle behind an HDMA 7 window (descent and intro at half Unity's speed), no "start" voice, no start shield,
@@ -91,7 +92,7 @@ Super Bomberman 6: SNES ROM hack of *Super Bomberman 5 (USA)*. See README.md
   (a lag frame keeps both; one `!CKIND` test on other stages: the voice ring has no NMI time to spare), which also rotates
   OBJ priority (its heart over a bomber over its face); its end = the Magnet Bomber's death
   in its OBJ page: `sp_magnet`, `sunmask.magnet()`; SB5's ring of springs dropped), its
-  room `sb6_2-7` (`flames_only`), music `w27m` (boss-machine.mid, organ = sample `$08`; SB2's own 3-7 song, squeezed into the ARAM, was rejected), then World 3 (`$2B`);
+  room `sb6_2-7` (`flames_only`), music `w27sb2` = SB2's own "Boss Machine", as 2-6's, then World 3 (`$2B`);
   `qa_check.py boss27` (screenshots of every frame: `tools/qa/sun_screen.py`). SB5's
   other zone 2 stages `$1D-$22` are out (their maps freed). Its stages go through every stage suite, coop4 and flames.
 * 3-1's rain (`features/w3rain.py`, BG3, two HUD colors), wakes (BG1, under the sprites) and bodies under water (`features/w3water.py`, `asm/w3water.asm`)
@@ -217,7 +218,9 @@ on flame cells. A new stage draws its flames on BG1 over the field (`$0F61`
 asked for: its roof is BG1, so its flames go on the BG2 field under the leaves, `sb1_stages` `flames_field`.)
 
 New songs (menus, scenes, stages) in the Hudson driver: follow `.claude/skills/sb6-compose-music/SKILL.md`.
-SB3's own songs (World 3's stages, the owner's preferred way): `.claude/skills/sb6-sb3-music/SKILL.md`, `tools/sb3_song.py`.
+SB3's own songs (World 3's stages, the owner's preferred way): `.claude/skills/sb6-sb3-music/SKILL.md`, `tools/sb3_song.py`; SB2's own songs the
+same way: `.claude/skills/sb6-sb2-music/SKILL.md`, `tools/sb2_song.py` (capture / find / extract), `SB2_NATIVE` (2-1 to 2-7). Never SB2's bass `$09`. After taking a
+song, compare it note by note with the original's log: `tools/song_check.py` (notes, vibratos, slides).
 
 New/edited characters: follow `.claude/skills/sb6-character/SKILL.md`
 (walk test: `tools/mesen/walk_capture.lua` + `tools/walk_check.py`).
@@ -274,7 +277,7 @@ exec callback at `$C0:0AF9` (end of the pad reader).
   cornered sound played to its end.
 * Stage music is Hudson's (World 1 included). 1-1 to 1-5 and 1-7 play SB1's World 1-4 and 6 songs and its boss song
   converted to Hudson songs (`features/sb1_music.py` `STAGES`, from `assets/sound/sb1_w<n>_song.txt`,
-  made by `tools/sb1_song.py` from a Mesen DSP log of SB1; 1-6 plays `sb1_w5m_song.txt`, made by `tools/midi_song.py` from khinsider's MIDI, with SB1's samples; the other `*m_song.txt` MIDI versions are kept unused): `sb1m_song` in
+  made by `tools/sb1_song.py` from a Mesen DSP log of SB1; fades and glides of held notes included; 1-6 plays SB1's World 5 song the same way, `w5`; the `*m_song.txt` MIDI versions are kept unused): `sb1m_song` in
   `asm/title_music.asm` uploads it instead of SB5's ZONE1 samples while the
   stage loads (never while a stage runs: an upload freezes the game), with
   SB5's jingles kept as commands 2-4; Hudson still counts set `$2C` as loaded, so the

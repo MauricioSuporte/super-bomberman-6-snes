@@ -1,5 +1,8 @@
 # Fitting a stage song to a reference recording (`tools/music_fit.py`)
 
+**First look for the original song in its game**: SB3's (`tools/sb3_song.py`) and SB2's (`tools/sb2_song.py`) play on SB5's driver as they are,
+and beat any fit (2-6: 4.8 dB with the fit below, 1.6 dB for SB2's own "Boss", which replaced v5 on 2026-12-13; `$09`, v5's bass, is forbidden now).
+
 How 2-6's music (`w26m`, v5, 2026-12-06) was made to sound like SB6 Unity's `Stage_2-6.wav`, and what to reuse for the
 next songs: other SB1 / SB2 songs reworked, or songs for other drivers (SB3, SB4). The owner picks by ear among a few
 A/B versions recorded from the real ROM; the measures below only rank them and choose what to try.

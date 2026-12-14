@@ -377,8 +377,9 @@ TABLE = {
                 (2, 0x0E, 48, 0, .049, .012), ((10, 42), 0x02, None, 2.42, .160, .048), (13, 0x1B, 48, 0, .054, .009),
                 (12, 0x21, 48, 0, .026, .024)]),
 }
+# (UNUSED since 2026-12-13: 2-6 / 2-7 play SB2's own sequences, sb1_music.SB2_NATIVE; these two use the bass $09 the owner forbids)
 # 2-6 (w26m, boss.mid: SB2's "Boss", the Dastardly Bombers' duels) and 2-7 (w27m, boss-machine.mid: "Boss Machine"),
-# khinsider's MIDIs by Joao Buaes: no reference song (a DSP log of SB2's scenes $16 / $17 is another song), mapped by
+# khinsider's MIDIs by Joao Buaes: no reference song, mapped by
 # instrument as w21m's entries play the same General MIDI programs there: 37 / 38 bass -> $09, 57 brass and 81 saw
 # lead -> $05, 16 organ -> $0E, 5 electric piano -> $21, 12 marimba -> $0A, 55 orchestra hit -> $06, 69 English horn
 # (the lead) -> $16; drums: 38 snare -> $02, 35 kick -> $0B, hats (42 / 44 / 46) and the splash 55 -> $02 high, 28

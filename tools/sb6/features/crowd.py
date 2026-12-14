@@ -25,7 +25,7 @@ RATE = 8000                 # Hz: ~14.7 KB for the 2.8 s kept (what fits around 
 QUIET, FADE = 0.012, 0.25
 NOTE = 32                   # Hudson note; the tuning entry plays the sample at RATE
 BASE_MULT = 0x040C          # SFX tuning "04 0C 00 CE": note n = 1011 * 2^((n - 24) / 12)
-SONGS = ("w5m",)
+SONGS = ("w5",)
 HIGH_LO, HIGH_HI = 0xDD00, 0xF500   # above game_sfx's part B (SB5's echo buffer), up to the SB1 lists' echo buffer
 _memo_seconds = 0.0
 STAGE = 0x67

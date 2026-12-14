@@ -122,7 +122,8 @@ DRIVERS = [
                (0x9D00, 0xA1BC), (0xA200, 0x10000)]),
     dict(name="SB2", image="sb2_world_map.bin", extra=((0xFF00, "sb2_world_map_ff00.bin"), (0xFFC0, IPL_ROM)), entry=0x0800,
          ready=(0xAA, 0xAA), song=0x02, echo=0x80, sfx=(0x51, 0x52), dir=0x5800, samples=0x14,
-         keep=[(0x0800, 0x3E00), (0x5800, 0x5A00), (0x640E, 0xA9BC), (0xA9BC, None), (0xBC80, 0xBCB0)]),
+         # (sample 1 for 9: _sb2_bass; sample 9, $8DFF-$97A9, not played any more)
+         keep=[(0x0800, 0x3E00), (0x5800, 0x5A00), (0x5A36, 0x8DFF), (0x97AA, 0xA9BC), (0xA9BC, None), (0xBC80, 0xBCB0)]),
 ]
 DRV_ENTRY = 12            # bytes per driver in the table (asm/title_music.asm)
 
@@ -350,6 +351,46 @@ def _find_shared(rb, blob):
     return None
 
 
+def _sb2_bass(img):
+    """The map song's bass, SB2's sample $09 (the "quau" the owner forbids, as in sb1_music.SB2_NATIVE), on sample $01 x 0.8:
+    the instrument's sample and the volumes its tracks set while they play it."""
+    from . import sb1_music as M
+    w = lambda a: struct.unpack_from("<H", img, a - 0x0800)[0]
+    p = w(w(0x2E00) + 2 * (DRIVERS[1]["song"] - 1))
+    if img[p - 0x0800] != 0xFF or img[p + 17 - 0x0800] != 1:
+        raise BuildError("world map: SB2's map song is not as expected")
+    inst = p + 21                       # (after the tracks, 01 timebase, 02 size)
+    quau = {k for k in range(img[p + 20 - 0x0800] // 4) if img[inst + 4 * k - 0x0800] == 9}
+    for k in quau:
+        img[inst + 4 * k - 0x0800] = 1
+    vols, todo, seen = {}, [w(p + 1 + 2 * c) for c in range(8)], set()
+    while todo:
+        a, cur = todo.pop(), None
+        if a in seen:
+            continue
+        seen.add(a)
+        while True:
+            b = img[a - 0x0800]
+            if b < 0xD0:
+                a += 1 if b & 7 else 2
+                continue
+            if b == 0xD6:
+                cur = img[a + 1 - 0x0800]
+            elif b == 0xD9:
+                vols.setdefault(a + 1, set()).add(cur in quau)
+            elif b == 0xDF:
+                todo.append(w(a + 1))
+            if b in (0xEC, 0xFF):
+                break
+            a += 1 + M.SB2_OPS[b]
+    if not quau or any(len(v) > 1 for v in vols.values()):
+        raise BuildError("world map: SB2's map song: its bass")
+    for a, v in vols.items():
+        if True in v:
+            img[a - 0x0800] = round(img[a - 0x0800] * 0.8)
+    return bytes(img)
+
+
 def _segments(rb, drv, image, regs):
     """[(ROM address, ARAM address, triples)] uploading drv's KEEP ranges of image: pieces already in the
     ROM (SB1's samples in the World 1 songs, the accept recording) are read from there, the rest is
@@ -401,6 +442,8 @@ def sound(rb, snd_dir, regions, cache_dir):
         with open(os.path.join(snd_dir, drv["image"]), "rb") as f:
             image = f.read()
         image = (_sb1_accept if drv["name"] == "SB1" else _sb2_accept)(image, snd_dir, cache_dir)
+        if drv["name"] == "SB2":
+            image = _sb2_bass(bytearray(image))
         segs, own, shared = _segments(rb, drv, image, regs)
         blocks = [(LOADER_AT, _loader([(a, n) for _, a, n in segs], drv["entry"]))]
         blocks += [(a, f if isinstance(f, bytes) else open(os.path.join(snd_dir, f), "rb").read())

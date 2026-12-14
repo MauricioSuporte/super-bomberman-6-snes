@@ -2862,10 +2862,10 @@ def portal_scenarios(stage):
     c = PORTAL_CELL
     PORTAL_TO = HATCH_TO if stage in (HATCH_STAGE, GATE6_STAGE) else globals()["PORTAL_TO"]   # (2-6: its rival dies first)
     st = [[1, "cell", c, 0x30], [1, "poke", 0x145A + c, 0], [1, "poke", 0x1152 + c, 0],
-          [100 if stage == HATCH_STAGE else 42 if stage == GATE3_STAGE else 5, "burn", 30]]     # (2-2, 2-3: once its "start" voice is over)
+          [100 if stage == HATCH_STAGE else 42 if stage in (GATE3_STAGE, GATE4_STAGE, GATE5_STAGE) else 5, "burn", 30]]     # (2-2 to 2-5: once its "start" voice is over)
     if stage == GATE4_STAGE:             # 2-4: its enemies wait in soft blocks (asm/w24.asm): out at once, no shield, then burnt
-        st += [[k, "poke", W24_HST + a, 0] for a in range(5, 24) for k in range(1, 70)]
-        st += [[k, "poke", 0x15A2 + a, 0] for a in range(5, 24) for k in range(1, 70)] + [[36, "burn", 30]]
+        st += [[k, "poke", W24_HST + a, 0] for a in range(5, 24) for k in range(1, 107)]
+        st += [[k, "poke", 0x15A2 + a, 0] for a in range(5, 24) for k in range(1, 107)] + [[73, "burn", 30]]
     if stage == GATE3_STAGE:             # 2-3: the Poyos thrown out of the first hit burn too
         st += [[k, "burn", 30] for k in (82, 117)]
     if stage == 0x17 or stage in WORLD2: # 1-5's knights, World 2's statues...: 2 HP and frames of grace -> one burn, 1 HP

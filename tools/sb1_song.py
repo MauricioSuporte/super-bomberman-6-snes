@@ -15,7 +15,9 @@ before the next note. OUT lists:
     row <ms>         length of a row (16th note) = 24 units
     loop <unit>      the loop start; the song repeats [loop, end) forever
     end <unit>
-    <unit> <length> <srcn> <pitch> <VOL L> <VOL R> <voice>    (hex srcn/pitch/volumes, units decimal)
+    <unit> <length> <srcn> <pitch> <VOL L> <VOL R> <voice> [<units after>:<pitch>:<VOL L>:<VOL R> ...]
+                     (hex srcn/pitch/volumes, units decimal; after the voice: what the driver does to the note while it is held,
+                     fades and glides, steps under --fade-step / --glide-step left out)
 
 The loop is found as the shortest period (MIN..MAX ticks) after which every note repeats (same voice,
 sample, pitch and volumes, +-1 tick). SB1 keys notes on up to ~11 ms off its musical grid (the driver loop's
@@ -48,18 +50,45 @@ def notes_of(path):
             n = cur[vo]
             if n is not None and n["rel"] is None and r & 15 == 5 and v == 0:
                 n["rel"] = t
+            elif n is not None and n["rel"] is None and r & 15 < 4:
+                g = regs[vo]
+                n["ev"].append((t, g[2] | g[3] << 8, g[0], g[1]))
         elif r == 0x4C:
             for vo in range(8):
                 if v >> vo & 1:
                     g = regs[vo]
                     n = dict(t=t, v=vo, srcn=g[4], pitch=g[2] | g[3] << 8, vl=g[0], vr=g[1],
-                             adsr=(g[5], g[6], g[7]), rel=None)
+                             adsr=(g[5], g[6], g[7]), rel=None, ev=[])
                     out.append(n)
                     cur[vo] = n
         elif r == 0x5C:
             for vo in range(8):
                 if v >> vo & 1 and cur[vo] is not None and cur[vo]["rel"] is None:
                     cur[vo]["rel"] = t
+    return out
+
+
+def held(n, unit_ticks, d, fade, glide):
+    """The note's changes while held -> [(units after its start, pitch, VOL L, VOL R)], one per unit at most, only the audible ones."""
+    last, at = (n["pitch"], n["vl"], n["vr"]), {}
+    for t, *now in n["ev"]:
+        at[max(0, round((t - n["t"]) / unit_ticks))] = tuple(now)
+    out, tail = [], None
+    for u in sorted(at):
+        now = at[u]
+        cents = abs(1200 * math.log2(now[0] / last[0])) if now[0] and last[0] else 0
+        db = max(abs(20 * math.log10((a or .5) / (b or .5))) for a, b in zip(now[1:], last[1:]))
+        if u < d and (cents >= glide or db >= fade):
+            out.append((u, *now))
+            last = now
+        elif u < d and cents >= 10 and out and out[-1][1] != n["pitch"]:
+            tail = (u, *now)              # (where a glide ends)
+            continue
+        tail = None
+    if tail:
+        out.append(tail)
+    if out and out[0][0] == 0:            # (set right after the key-on)
+        n["pitch"], n["vl"], n["vr"] = out.pop(0)[1:]
     return out
 
 
@@ -72,9 +101,11 @@ def main():
                     help="steps a row for the key-ons of fast runs (a note that would land on the previous one of its voice)")
     ap.add_argument("--row-range", nargs=2, type=float, default=(100.0, 200.0),
                     help="ms a row may last (SB2's 4-1: 150 200, its 8th note; else a 2/3 row is found)")
-    ap.add_argument("--loop", type=int, help="the loop's length in ticks from the first note (no search: a log whose "
+    ap.add_argument("--loop", type=float, help="the loop's length in ticks from the first note (no search: a log whose "
                     "repeat is too short to be found; SB2's 5-1: 10835)")
     ap.add_argument("--loop-start", type=int, default=0, help="with --loop: the tick it starts at (SB3's Firestorm: 304)")
+    ap.add_argument("--fade-step", type=float, default=1.0, help="dB")
+    ap.add_argument("--glide-step", type=float, default=50, help="cents (a vibrato, under it, is left out)")
     a = ap.parse_args()
     notes = notes_of(a.log)
     t0 = notes[0]["t"]
@@ -166,7 +197,9 @@ def main():
         if d <= 0:
             raise SystemExit(f"notes collide on voice {n['v']} at unit {n['u']}")
         inst.setdefault(n["srcn"], n["adsr"])
-        lines.append(f"{n['u']} {d} {n['srcn']:02X} {n['pitch']:04X} {n['vl']:02X} {n['vr']:02X} {n['v']}")
+        ev = held(n, U / 12.0, d, a.fade_step, a.glide_step)
+        lines.append(f"{n['u']} {d} {n['srcn']:02X} {n['pitch']:04X} {n['vl']:02X} {n['vr']:02X} {n['v']}"
+                     + "".join(f" {u}:{p:04X}:{l:02X}:{r:02X}" for u, p, l, r in ev))
     with open(a.out, "w", encoding="utf-8") as fh:
         fh.write("# Super Bomberman (USA) song, from the S-DSP writes of its driver (tools/sb1_song.py)\n")
         for s, (a1, a2, gain) in sorted(inst.items()):

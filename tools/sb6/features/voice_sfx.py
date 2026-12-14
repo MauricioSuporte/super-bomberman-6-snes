@@ -74,7 +74,7 @@ HEAD = 64                   # blocks of a clip loaded after it is asked for (a g
 # it plays costs frames. Per stage, START_STEPS semitones lower (its own sequence's note in that stage's song): 1-3
 # so that it fits its ring whole (nothing sent while it plays); 1-1 keeps 11 kHz (its ring holds 55%: the rest
 # streams, coop4 >= 50 fps), 1-4 / 1-5 (150 blocks: part B's ARAM only) as low as it still sounds like a voice
-START_STEPS = {0x0D: 3, 0x18: 7, 0x10: 12, 0x17: 9, 0x67: 9, 0x23: 3, 0x25: 12}   # (2-5: a ring of 216 blocks)
+START_STEPS = {0x0D: 3, 0x18: 7, 0x10: 12, 0x17: 9, 0x67: 9}   # (World 2: SB2's own songs leave a big ring)
 # asm/game_sfx.asm vs_tick (blocks, scanlines): a transfer of at most CH blocks; the ring holds at least AHEAD
 # blocks past the play position (3 frames + 5) and is written only BEHIND blocks behind it (key-on latency, the
 # DSP's read-ahead); a voice is over TAIL blocks after its last; on idle time a transfer starts under line VSTART,
