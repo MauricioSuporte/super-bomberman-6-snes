@@ -437,7 +437,14 @@ w1_kind:
     lda.b #(!GATEKIND>>8)&$FF
     sta $CA
     lda.l $7E1031
-    cmp #!LAVAST                ; 3-2: in the enemies' tiles and colors (world3.exit_kind)
+    cmp #!W3FIRST               ; 3-1, 3-2: in the enemies' tiles and colors (world3.exit_kind)
+    bne ++
+    lda.b #!EXITKIND1&$FF
+    sta $C9
+    lda.b #(!EXITKIND1>>8)&$FF
+    sta $CA
+    rtl
+++  cmp #!LAVAST
     bne +
     lda.b #!EXITKIND&$FF
     sta $C9

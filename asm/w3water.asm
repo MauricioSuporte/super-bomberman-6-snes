@@ -9,6 +9,7 @@
 ; * the body under the water: the lower !WH lines of a seat's bomber = window 1 / 2 (HDMA 6, $2126-$2129): the sprites are
 ;   off the main screen there and on the subscreen, and BG2 (the water) is averaged with it: half water, half bomber, in
 ;   the sprite's own shape and whatever its palette. A window may be wider than a bomber: only sprites change in it.
+;   The Frog on the ground (asm/w24.asm sb6_toad) the same way: its 3 lowest lines (!TLH), none in the air.
 ;   No water over a seat on a Louie, on a bomb / soft block, on the opened room's ladder, dead or out (Unity's rules).
 ; w3w_off (JSL): the windows given back (the exit's celebration uses them).
 ; State in $7F:E100-$7F:E5FF (the clown's block, not on World 3's stages; docs/FREE_SPACE.md).
@@ -31,7 +32,7 @@ org !ORG
 !PTO  = $E174                   ; 4: the one it entered then
 !PX   = $E178                   ; the seat's place
 !PY   = $E179
-!SY   = $E110                   ; 6 words: the seats in the water by their first line under it, then $FF
+!SY   = $E110                   ; 6 words: the bodies (4 seats, the Frog) in the water by their first line under it, then $FF
 !SL   = $E11C                   ; their windows (left, right)
 !LN   = $E128                   ; word: the table's line
 !TY   = $E12A                   ; word: scratch
@@ -43,10 +44,16 @@ org !ORG
 !SA   = $E134                   ; word
 !WD   = $E140                   ; per wake slot: its step ($FF off)
 !WDR  = $E150                   ;   its pictures' offset (direction)
-!TAB  = $E180                   ; 2 HDMA tables of !TSZ bytes
-!TSZ  = $40
+!SN   = $E180                   ; 6 words: the line after their last one
+!TE   = $E18C                   ; word: the last of the second's group
+!BL   = $E18E                   ; `add`: left, width - 1, lines
+!BW   = $E18F
+!BH   = $E190
+!TAB  = $E400                   ; 2 HDMA tables of !TSZ bytes (5 bodies apart: 13 entries of 5, the end)
+!TSZ  = $60
 !WL   = $E200                   ; the wakes' [address, word] lists
 !STEP = $7FFDB1
+!TOAD = $EA7F                   ; asm/w24.asm: the Frog's actor
 !L    = !DB<<16
 
 w3w_reset:                      ; (JSL at the stage's start)
@@ -114,6 +121,10 @@ setup:
     bpl -
     ldx #$1F                    ; (the lists' high bytes 0)
 -   stz.w !SY,x
+    dex
+    bpl -
+    ldx #$0D
+-   stz.w !SN,x
     dex
     bpl -
     ldx #!WN-1
@@ -443,39 +454,22 @@ body:                           ; (M/X 8-bit, DB $7F)
 .seat:
     lda.w !WET,x
     beq .next
-    sty.w !NS
-    lda.l $7E1872,x
-    clc
-    adc #!WY
--   cpy #$00                    ; in the lists, by line
-    beq +
-    cmp.w !SY-2,y
-    bcs +
-    pha
-    lda.w !SY-2,y
-    sta.w !SY,y
-    lda.w !SL-2,y
-    sta.w !SL,y
-    lda.w !SL-1,y
-    sta.w !SL+1,y
-    pla
-    dey
-    dey
-    bra -
-+   sta.w !SY,y
     lda.l $7E182A,x
     clc
     adc #!WX
-    sta.w !SL,y
+    sta.w !BL
+    lda #!WW
+    sta.w !BW
+    lda #!WH
+    sta.w !BH
+    lda.l $7E1872,x
     clc
-    adc #!WW
-    sta.w !SL+1,y
-    ldy.w !NS
-    iny
-    iny
+    adc #!WY
+    jsr add
 .next:
     dex
     bpl .seat
+    jsr toad
 
     rep #$20                    ; (M 16-bit: a table entry = lines, then 2 words left | right << 8)
     lda.w #$00FF                ; (a line past any: the lists' end; high bytes 0: setup)
@@ -504,7 +498,7 @@ body:                           ; (M/X 8-bit, DB $7F)
     sta.w !LN
     bra .one
 .late:                          ; (the last group covers its first lines)
-    adc.w #!WH
+    lda.w !SN,y
     cmp.w !LN
     beq +
     bcs .one
@@ -512,9 +506,7 @@ body:                           ; (M/X 8-bit, DB $7F)
     iny
     bra .group
 .one:
-    lda.w !SY,y
-    clc
-    adc.w #!WH
+    lda.w !SN,y
     sta.w !EN                   ; its end
     lda.w !SY+2,y
     cmp.w !EN
@@ -562,12 +554,19 @@ body:                           ; (M/X 8-bit, DB $7F)
     clc
     adc.w #$0004
     sta.w !TY
+    lda.w !SN,y
+    sta.w !TE
 .more:                          ; the next ones nearly on the second's lines: window 2 over them all
     iny
     iny
     lda.w !SY,y
     cmp.w !TY
     bcs .draw
+    lda.w !SN,y
+    cmp.w !TE
+    bcc +
+    sta.w !TE
++
     sep #$20
     lda.w !SL,y
     cmp.w !TL
@@ -596,13 +595,11 @@ body:                           ; (M/X 8-bit, DB $7F)
     tax
     lda.w !EN
     sta.w !LN
-    ldy.w !GJ
-    lda.w !SY,y
-    clc
-    adc.w #!WH
+    lda.w !TE
     sec
     sbc.w !LN
     beq +
+    bcc +                       ; (the Frog's 3 lines over before the first's)
     sta.w !TAB,x                ; the second's last lines
     clc
     adc.w !LN
@@ -662,6 +659,86 @@ body:                           ; (M/X 8-bit, DB $7F)
     lda.l $7E0AEA
     ora #$40
     sta.l $7E0AEA
+    rts
+
+add:                            ; (M/X 8-bit) a body from line A, !BL / !BW / !BH; Y = 2 x those in the lists, + 2 (X kept)
+    sty.w !NS
+-   cpy #$00                    ; in the lists, by line
+    beq +
+    cmp.w !SY-2,y
+    bcs +
+    pha
+    lda.w !SY-2,y
+    sta.w !SY,y
+    lda.w !SN-2,y
+    sta.w !SN,y
+    lda.w !SL-2,y
+    sta.w !SL,y
+    lda.w !SL-1,y
+    sta.w !SL+1,y
+    pla
+    dey
+    dey
+    bra -
++   sta.w !SY,y
+    clc
+    adc.w !BH
+    sta.w !SN,y
+    lda.w !BL
+    sta.w !SL,y
+    clc
+    adc.w !BW
+    sta.w !SL+1,y
+    ldy.w !NS
+    iny
+    iny
+    rts
+
+toad:                           ; (M/X 8-bit, Y as add's) the Frog on the ground: its lowest lines, where SB5 has just drawn it
+    lda.w !TOAD
+    cmp #24
+    bcs .out
+    tax
+    lda.l $7E16C2,x
+    cmp #!TOADT
+    bne .out
+    lda.l $7E17FA,x
+    ora.l $7E15A2,x             ; (dead)
+    bmi .out
+    lda.l $7FF770,x             ; !WSPD: in the air
+    cmp #$01
+    beq .out
+    lda.l $7E16AA,x             ; the pedestal's ladder
+    cmp #!LAD0
+    beq .out
+    cmp #!LAD1
+    beq .out
+    lda.l $7E17FA,x
+    tax
+    lda.l $7E055F,x
+    sec
+    sbc #!TLX
+    sta.w !BL
+    lda #!TLW
+    sta.w !BW
+    lda #!TLH
+    sta.w !BH
+    rep #$20
+    lda.l $7E2EEA,x             ; its picture: still = one piece, the joke's others (a line lower) more
+    sta.b $B5
+    sep #$20
+    lda.l $7E2F4A,x
+    sta.b $B7
+    lda.b [$B5]
+    cmp #$02                    ; (C: + 1)
+    lda.l $7E05BF,x
+    adc.l $7E067F,x
+    sec
+    sbc.l $7E0680,x
+    sec
+    sbc #!TLY
+    jmp add
+.out:
     rts
 
 shut:                           ; (M 16-bit) A lines with both windows shut; Y kept

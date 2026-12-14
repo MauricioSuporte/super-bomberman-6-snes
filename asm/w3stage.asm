@@ -924,6 +924,7 @@ if !S32
 else
     bne +
     jsl !WTICK                  ; the seats in the water (asm/w3water.asm)
+    jsr toad_oam                ; the Frog's shadow
 endif
 +
     lda.l !CST
@@ -939,6 +940,97 @@ endif
     plb
 +   plp
     rtl
+
+if !S32 == 0
+; (after SB5's OAM builder; M/X 8-bit) the shadow of the Frog in the air (asm/w24.asm sb6_toad), on the ground, after the last
+; entry used: an 8 x 8 sprite and the same mirrored, in its tiles and colors
+toad_oam:
+    phb
+    lda #$7E
+    pha
+    plb
+    lda.l $7FEA7F               ; its actor
+    cmp #24
+    bcs .out
+    tax
+    lda.w $16C2,x
+    cmp #!TOADT
+    bne .out
+    lda.l $7FF770,x             ; !WSPD: in the air
+    cmp #$01
+    bne .out
+    ldy.w $17FA,x
+    bmi .out
+    lda.w $182A,x
+    clc
+    adc #!SHX
+    sta $B5
+    lda.w $1872,x
+    clc
+    adc #!SHY
+    sta $B6
+    lda.w $06DF,y               ; its colors
+    asl a
+    ora #$20
+    sta $C4
+    stz $C3
+    rep #$20
+    tya
+    and.w #$00FF
+    tay
+    lda.w $073F,y               ; its first tile
+    and.w #$01FF
+    ora $C3
+    clc
+    adc.w #!SHTILE
+    sta $C3
+    sep #$20
+    jsr .half
+    lda $B5
+    clc
+    adc #$08
+    sta $B5
+    lda $C4
+    ora #$40
+    sta $C4
+    jsr .half
+.out:
+    plb
+    rts
+.half:
+    lda $57
+    beq .full
+    lda #$80
+    sec
+    sbc $57
+    dec $57
+    sta $B3
+    stz $B4
+    rep #$30
+    lda $B3
+    asl a
+    asl a
+    tay
+    lda $B5
+    sta.w $08BF,y
+    lda $C3
+    sta.w $08C1,y
+    sep #$30
+    lda $B3
+    lsr a
+    lsr a
+    tay
+    lda $B3
+    and #$03
+    tax
+    lda.l .mask,x
+    and.w $0ABF,y
+    sta.w $0ABF,y
+.full:
+    rts
+.mask:
+    db $FC,$F3,$CF,$3F
+endif
 
 crash_tick:                     ; (M/X 8-bit, DB $7E)
     lda.w $1031

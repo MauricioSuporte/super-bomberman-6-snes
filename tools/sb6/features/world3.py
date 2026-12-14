@@ -25,6 +25,7 @@ MADE = {0x2B, 0x2C}                      # stages made so far: the others stay c
 OPEN_BIT = 0x6A + 3                # 2-7's clear flag ($7E:2900 bit stage + 3): World 3 open
 SOFT32 = 24                        # 3-2's random soft blocks (Unity's room has 24 destructibles, fixed)
 STATIONS32 = [(12, 7), (10, 11)]   # its mine cart's stations (Unity's BattleMode9MinecartController stage32StationA / B)
+CORETOPS32 = [(13, 2), (1, 5)]     # its cores are 24 high: no soft block on the cell above (it hid their glass)
 LAND32 = [(13, 7), (11, 11)]       # where its rider gets off (a soft block there: the rider bounces on, over the walls)
 EXIT = bytes.fromhex("FF 1A F6 0D 0F 33 00")     # a World 3 stage's exit script: back to the Hall (the stage HALL)
 CHAIN = [(0x2B, 1, 3), (0x2C, 2, 3)]             # (stage, number, next = 3: the map, i.e. the Hall: EXIT) wired by world1.chain
@@ -48,7 +49,7 @@ DROP_OPS = {0x2B: {0x06: [bytes.fromhex("FF DB"), bytes.fromhex("FF D3")], 0x03:
                    0x06: [bytes.fromhex("FF F7 53"), bytes.fromhex("FF F7 95"),
                           bytes.fromhex("FF F7 5B")],
                    0x04: [bytes.fromhex("FF 7E"), (bytes.fromhex("FF 81 08 05 01"), bytes([0xFF, 0x81, *STATIONS32[0], 3])),
-                          (bytes.fromhex("FF D6 08 05"), b"".join(bytes([0xFF, 0xD6, *c]) for c in STATIONS32 + LAND32))]}}
+                          (bytes.fromhex("FF D6 08 05"), b"".join(bytes([0xFF, 0xD6, *c]) for c in STATIONS32 + LAND32 + CORETOPS32))]}}
 THEME32, THEME32_TABLES = 0x30, []    # 3-2's
 THEME = 0x2E                       # 3-1's theme past SB5's (asm/world2.asm w2_theme), its tables set by build.py
 THEME_TABLES = []
@@ -93,7 +94,10 @@ DOOR = (7, 5)                      # the exit: the pedestal's middle once opened
 LADDER = [(7, 5), (7, 6)]          # floor once opened (the ladder down to the door)
 # stage: [(x, y, sb1_enemies.KINDS name)] (stages not listed keep SB5's); 3-2: SB6 Unity's Stage_3-2 room 3 (Rockun, Grein, Gashin);
 # 4 of them: with 6 and the cart 4 bombing players fall to ~40 fps. The Rockun between the seats, the others outside (the owner's call)
-ENEMIES = {0x2C: [(11, 5, "grein"), (5, 7, "rockun"), (12, 11, "gashin"), (1, 8, "gashin")]}
+# 3-1: Unity's room 3 (Fly, Frog, Flower, BusterSlime: one each; its Trent and LizardMan = 32 x 32 pictures, too many tiles), round the
+# pedestal (the owner's call: near the middle)
+ENEMIES = {0x2B: [(7, 3, "fly"), (9, 7, "toad"), (5, 7, "flower"), (7, 9, "slime")],
+           0x2C: [(11, 5, "grein"), (5, 7, "rockun"), (12, 11, "gashin"), (1, 8, "gashin")]}
 # 3-2's starts = Unity's PlayersSpawner overrides (x -5 / -1, y 0 / -4): the corners of the square inside the rails; P3 / P4 in
 # asm/coop_e4.asm anchors
 SPAWN32, SPAWN32_AT = ((3, 5), (7, 5), (3, 9), (7, 9)), 0xC63462
@@ -609,15 +613,14 @@ def lava_kinds(rb):
     return out
 
 
-def exit_kind(rb, gate):
-    """3-2's exit portal, never drawn: 2-1's gate's kind ($C0:`gate`) with the enemies' tiles and colors (the portal's own take
+def exit_kind(rb, gate, pal, arc, name="3-2"):
+    """3-1's / 3-2's exit portal, never drawn: 2-1's gate's kind ($C0:`gate`) with the enemies' tiles and colors (the portal's own take
     OBJ pages and a palette slot the stage has not: the Louies' colors, a retry every frame)."""
-    from . import sb1_enemies as E
     o = off(0xC00000 | gate)
     old = bytes(rb.d[o:o + 10])
     if old[:6] != bytes.fromhex("4807f8010126"):
         raise BuildError("world3: 2-1's gate is not portal.py's")
-    k = rb.alloc("c0_hi", old[:1] + bytes([8, 0x38, E.W32_PAL, E.W32A_ARC]) + old[5:], "World 3: 3-2: the exit portal (not drawn), its object kind")
+    k = rb.alloc("c0_hi", old[:1] + bytes([8, 0x38, pal, arc]) + old[5:], f"World 3: {name}: the exit portal (not drawn), its object kind")
     return f"${k & 0xFFFF:04X}"
 
 
@@ -638,6 +641,16 @@ def cart_code(rb):
              "mine cart over a soft block: on 3-2 it burns as in a blast (asm/w3stage.asm cart_burn)")
     rb.patch(0xC0F438, bytes.fromhex("AD EA 0A 8D 0C 42"), jsl(SYMS["w3s_heat"]) + b"\xEA\xEA",
              "NMI, HDMA enable: 3-2's heat with it (asm/w3stage.asm w3s_heat)")
+
+
+def toad_defs():
+    """3-1's jumping Frog's shadow (asm/w3stage.asm toad_oam): an 8 x 8 sprite and the same mirrored, on the ground."""
+    from . import sb1_enemies as E
+    m = E.SYMS["shadow_map"]
+    dx, dy, vt, at = struct.unpack_from("<hhHB", m, 1)
+    if m[0] != 2 or at & 0xC1 or struct.unpack_from("<hhHB", m, 8) != (dx + 8, dy, vt, at | 0x40):
+        raise BuildError("world3: the Frog's shadow is not an 8 x 8 sprite and its mirror")
+    return {"TOADT": f"${E.KINDS['toad']['type']:02X}", "SHX": str(OBJ_X + dx), "SHY": str(OBJ_Y + dy), "SHTILE": f"${vt:04X}"}
 
 
 def stage_code(rb, info, stage=None):
@@ -705,7 +718,7 @@ def stage_code(rb, info, stage=None):
         defs.update({k: f"${w3water.SYMS[s]:06X}" for k, s in (("WRESET", "w3w_reset"), ("WTICK", "w3w_tick"),
                                                                ("WOFF", "w3w_off"), ("WNMI", "w3w_nmi"))})
         FIRST_SYMS["rnext"] = int.from_bytes(nmi[1:], "little")
-        defs.update(w3rain.apply(rb), **wakes, RNEXT=f"${FIRST_SYMS['rnext']:06X}")
+        defs.update(w3rain.apply(rb), **wakes, **toad_defs(), RNEXT=f"${FIRST_SYMS['rnext']:06X}")
     wt, parts = WATER.get(stage), 4     # a picture goes in `parts` pieces, one a frame from its first
     if not wt or (wt["hold"] != 8 and not second) or wt["size"] % 32:
         raise BuildError(f"world3: {nm}'s water animation is not as w3stage.asm's `sea` / `lava` needs it ({wt})")

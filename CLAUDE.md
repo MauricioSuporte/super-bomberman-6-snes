@@ -97,11 +97,12 @@ Super Bomberman 6: SNES ROM hack of *Super Bomberman 5 (USA)*. See README.md
   other zone 2 stages `$1D-$22` are out (their maps freed). Its stages go through every stage suite, coop4 and flames.
 * 3-1's rain (`features/w3rain.py`, BG3, two HUD colors), wakes (BG1, under the sprites) and bodies under water (`features/w3water.py`, `asm/w3water.asm`)
   and its moving water (`sea`) run from the NMI (`w3s_rain` in `asm/w3stage.asm`), rain and water in the pause too;
-  details in docs/ROM_MAP.md; `qa_check.py portal` (`w31rain`, `w31water`, `w31wet`, `w31fps` = 4 seats bombing, >= 50 fps, `w31fly`: its flies
-  pass over soft blocks, `sb6_fly`).
+  details in docs/ROM_MAP.md; `qa_check.py portal` (`w31rain`, `w31water`, `w31wet`, `w31fps` = 4 seats bombing, >= 50 fps, `w31fly`: its Fly
+  passes over soft blocks, `sb6_fly`); its enemies = Unity's room 3, one each near the middle: Fly, Frog, Flower, BusterSlime (one 128-tile sheet, 2 palettes:
+  `sb1_enemies.W31`, `asm/w24.asm`; `w31kill`, `w31toad`).
 * 3-2 (`$2C`) = Unity's Stage_3-2 room 1 with 3-1's rule (cores, Bubble Chip pedestal in place of the room's exit; `asm/w3stage.asm` assembled
   once a stage from `world3.SPECS`, 3-2's copy first in the hooks): SB5's mine cart (Unity's pictures) on Unity's route (`rails32`, wraps round the screen, jumps the
-  lava, burns soft blocks as a blast: `cart_burn`; its rolling sound a loop: `portal_sfx.ROLL`), flame leaps (drawn from a table by `leap_oam`, no hit, as Unity's), heat = BG1 / BG2 scrolled by HDMA 3 / 4, seats at Unity's
+  lava, burns soft blocks as a blast: `cart_burn`; its rolling sound a loop: `portal_sfx.ROLL`), flame leaps (drawn from a table by `leap_oam`, no hit, as Unity's), no soft block over a core's top (`CORETOPS32`), heat = BG1 / BG2 scrolled by HDMA 3 / 4, seats at Unity's
   inner square (`SPAWN32`) round a Rockun, Grein (its copies hit players only, `grein_oam`) / Gashin (walks onto a bomb and eats it) outside (4 enemies, 2
   OBJ palettes shared with the cart and the leaps, slots 3-5 only), exit portal in the enemies' tiles (`exit_kind`: no OBJ room for its own), music
   `w32sb3` = SB3's own sequence and samples (3-1's `w31sb3` too; `sb1_music.NATIVE`: SB3's Hudson driver is nearly SB5's; the way to take SB3 songs); docs/ROM_MAP.md; `qa_check.py portal` (`w32`, `w32cart`, `w32heat`, `w32en`, `w32copy`, `w32leap`, `w32play` = 4 seats bombing + the cart, >= 50 fps).

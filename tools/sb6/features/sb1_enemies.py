@@ -35,7 +35,7 @@ CHAM_ASM = os.path.join(ROOT, "asm", "chameleon.asm")
 RECORDS = 0xC3005C
 HIT = 0xC34D41                   # enemy hit (JSL gs_enemy, features/game_sfx.py)
 BASE_TYPE = 0x01                 # records copied from type 01's
-ANIM_FIRST, MAP_FIRST = 0x50, 0xD6   # (stock T 7: animations 1-$27, mappings 1-$D5)
+ANIM_FIRST, MAP_FIRST, ANIM_END = 0x50, 0xD6, 0xF0   # (stock T 7: animations 1-$27, mappings 1-$D5)
 CW, CH, AX, AY = 32, 48, 8, 28   # sheet cell, anchor (top left of the lowest 16x16 piece)
 PIECE_X, PIECE_Y = -8, -9        # where SB5 draws a 16x16 enemy (type 05) relative to the object
 # kind: SB5 type slot, sheet, animations right / down / left / up as [(cell, frames), ...]
@@ -73,9 +73,14 @@ W32A_CELLS = [("w32", 0, 14), ("w32g", 14, 19)]                     # sheet a's 
 W32B_CELLS = [("w32g", 0, 4), ("w32", 4, 21)]                       # sheet b's cells: Grein, Gashin
 # a Grein's copies (asm/w24.asm grein_oam), no kind: drawn from an OBJ page of their own in its colors; pictures 0-3 coming up, 4 the
 # face, 5 = it mirrored (Unity's second one would not fit in the page); Unity's fireSprites order, 10 frames each
+# 3-1's (asm/w24.asm): one sheet of SB6 Unity's room 3 enemies, two palettes: Fly + BusterSlime, Frog + Flower (its shadow too)
+W31_ARC, W31S_PAL, W31F_PAL = 0x3F, 0x3D, 0x3E
+W31_CELLS = [("w31s", 0, 2), ("w31f", 2, 16), ("w31s", 16, 29), ("w31f", 29, 30)]
+W31 = dict(sheet="sb6_w31", tiles=128, room=True, cell=(32, 32, 8, 16), fit=True, page=0, hits=1, cellpal=W31_CELLS)
+W31_SHADOW = 29
 COPIES, COPY_SEQ = "sb6_w32c", (0, 1, 2, 3, 4, 5, 4, 5, 4, 5, 4, 3, 2, 1, 0)
 GROUP_SHEETS = {"w32g": [COPIES]}  # sheets of no kind whose colors count in a palette group
-NEW_PALS = (W25A_PAL, W25B_PAL, SUN_PAL, W32_PAL, W32G_PAL)
+NEW_PALS = (W25A_PAL, W25B_PAL, SUN_PAL, W32_PAL, W32G_PAL, W31S_PAL, W31F_PAL)
 EXTRA_TYPES = {}                 # type ($40 on) -> 16-byte record (relocate_types)
 W24_ASM = os.path.join(ROOT, "asm", "w24.asm")
 W24_REGION = "music_fe"
@@ -161,10 +166,17 @@ KINDS = {
                       + [[(c, 6), (c + 1, 6)] for c in (18, 12, 14, 16)]),
     # 3-1: SB6 Unity's Fly (tools/unity_enemy_sheet.py sb6_fly: its Movimentation's 2 pictures over its shadow, 0.1 s each) for
     # SB5's fly, type $11 (only in SB5's zone 3 stages): type 01's walker record as the other kinds (SB5's fly is object
-    # type 9, whose animations are not ours), its archive $13 / palette $11 rewritten (colors8: SB5's palette is 8 colors, 7 of Unity's (k-means) in place:
-    # bank $81 has no room for a new one)
-    "fly": dict(type=0x11, sheet="sb6_fly", routine="sb6_fly", cell=(32, 32, 8, 16), fit=True, page=1, colors8=True,
-                anims=[[(0, 6), (1, 6)]] * 4),
+    # type 9, whose animations are not ours). The rest of Unity's room 3, 1 hit each: Frog ("toad": still; its joke; its jump of 2
+    # cells, 1.5 s), Flower (3 x open, shuts, 3 x shut, opens: Unity's StateCycle) and BusterSlime (its 26 pictures): one animation for
+    # the 4 ways, 0.1 s a picture
+    "fly": dict(W31, type=0x11, routine="sb6_fly", use=(W31_ARC, W31S_PAL), pal="w31s", anims=[[(0, 6), (1, 6)]] * 4),
+    "toad": dict(W31, type=0x4B, routine="sb6_toad", use=(W31_ARC, W31F_PAL), pal="w31f",
+                 anims=[[(2, 120)], [(2, 6), (3, 6), (4, 6), (3, 6)],
+                        [(5, 4), (7, 4), (6, 4), (7, 4), (6, 4), (2, 40), (6, 6), (7, 6), (6, 6), (7, 6), (5, 120)]]),
+    "flower": dict(W31, type=0x4C, routine="sb6_flower", use=(W31_ARC, W31F_PAL), pal="w31f",
+                   anims=[[(c, 6) for c in (14, 15, 14, 13) * 3 + (12, 11) + (9, 8, 9, 10) * 3 + (11, 12)]]),
+    "slime": dict(W31, type=0x4D, routine="sb6_flower", use=(W31_ARC, W31S_PAL), pal="w31s",
+                  anims=[[(16 + c, 6) for c in (0, 1, 2, 3) * 4 + (0, 4, 5, 6, 7, 8, 9, 10, 11, 12)]]),
     # 2-7's boss, SB6 Unity's Sun Mask: 1-7's clown's engine (asm/sb1_enemies.asm sun_*, its faces on BG2:
     # features/sunmask.py); its OBJ effects as the clown's (tools/sun_assets.py: stars, explosions, heart, eyes)
     "sunbody": dict(type=0x45, sheet="sb6_sun_fx", routine="clown", fx=True, anims=[[(0, 60)]] * 4, page=6,
@@ -808,6 +820,9 @@ def code(rb, bg, po, mount_anims=0, sun=None):
         "AFIRST": f"${KINDS['redmech']['type']:02X}", "APIKA": f"${anims['pikarin']:02X}", "AKURA": f"${anims['kuragarin']:02X}",
         "AROK": f"${anims['rockun']:02X}", "AGRE": f"${anims['grein']:02X}", "AGAS": f"${anims['gashin']:02X}",
         "AROCK": f"${KINDS['rockun']['type']:02X}", "AGASHIN": f"${KINDS['gashin']['type']:02X}", "AGREIN": f"${KINDS['grein']['type']:02X}",
+        "ATOAD": f"${anims['toad']:02X}", "AFLO": f"${anims['flower']:02X}", "ASLI": f"${anims['slime']:02X}",
+        "TFLOWER": f"${KINDS['flower']['type']:02X}", "TSLIME": f"${KINDS['slime']['type']:02X}",
+        "TOADT": ",".join(str(v) for v in toad_tables()[0]), "TOADH": ",".join(str(v) for v in toad_tables()[1]), "TOADN": str(TOAD_AIR),
         "KTILES": f"${ktiles:06X}", "KSEQ": f"${kseq:06X}", "KPIC": f"${kpic:06X}", "LIGHT": f"${world2.LIGHT:06X}"})
     start, end = reg.cursor, wsyms["end"]
     out = bytearray(rb.d)
@@ -819,6 +834,19 @@ def code(rb, bg, po, mount_anims=0, sun=None):
     SYMS.update(wsyms, cart_anim=anims["cart"], leap_anim=anims["leap"])          # (asm/w3stage.asm: 3-2's mine cart)
     syms = dict(syms, **{k: v for k, v in wsyms.items() if k != "end"})
     return syms
+
+
+TOAD_AIR = 90                    # Unity's FrogEnemyMovementController: 1.5 s over 2 cells, 2 tiles high
+
+
+def toad_tables():
+    """(pixels forward on each frame 0-90: 32 eased out (quad), height on frames 0-45: the rest mirrored) of a Frog's jump."""
+    import math
+    at = [round(32 * (1 - (1 - f / TOAD_AIR) ** 2)) for f in range(TOAD_AIR + 1)]
+    step = [0] + [b - a for a, b in zip(at, at[1:])]
+    if sum(step) != 32 or max(step) > 1:
+        raise BuildError("a Frog's jump goes over a pixel a frame")
+    return step, [round(32 * math.sin(math.pi * f / TOAD_AIR)) for f in range(TOAD_AIR // 2 + 1)]
 
 
 def sun_defs(sun):
@@ -863,9 +891,9 @@ def _grow_set8(rb):
     if at != 0xE3BF80 or W24_ARC != SET8_ARCS + 1:
         raise BuildError("SB1 enemies: set 8's archive table is not SB5's")
     tab = bytes(rb.d[off(at):off(at) + 8 * SET8_ARCS])
-    a = rb.alloc("e3_tables", tab + tab[8 * (0x11 - 1):8 * 0x11] * 6,
-                 "set 8 archive table + 2-4's / 2-5's enemies, 2-7's Sun Mask, 3-2's enemies (ids $39-$3E)")
-    rb.patch(0xC01C96 + 2 * 8, b"\x80\xbf", rb.le16(a & 0xFFFF), "set 8 archive table: 6 more entries")
+    a = rb.alloc("e3_tables", tab + tab[8 * (0x11 - 1):8 * 0x11] * 7,
+                 "set 8 archive table + 2-4's / 2-5's enemies, 2-7's Sun Mask, 3-2's / 3-1's enemies (ids $39-$3F)")
+    rb.patch(0xC01C96 + 2 * 8, b"\x80\xbf", rb.le16(a & 0xFFFF), "set 8 archive table: 7 more entries")
 
 
 NEW_PAL_DATA = {}                # set 8 palette id (NEW_PALS) -> its entry (apply; grow_pals writes them)
@@ -949,6 +977,17 @@ def apply(rb, po, mounts):
             built = _kind(rb, name, k, first)
             if name == "leap":
                 SYMS["leap_maps"] = [built["maps"][c] for c in (16, 17, 18)]      # (asm/w3stage.asm leap_oam)
+            if name == "toad":
+                SYMS["shadow_map"] = built["maps"][W31_SHADOW]                    # (asm/w3stage.asm toad_oam)
+                im = np.asarray(Image.open(os.path.join(ASSETS, k["sheet"] + ".png")).convert("RGBA"))[..., 3]
+                SYMS["toad_ground"] = [(built["maps"][c], int(np.nonzero(im[:, c * k["cell"][0]:(c + 1) * k["cell"][0]].any(1))[0][-1])
+                                        - k["cell"][3] + PIECE_Y)
+                                       for c in (2, 3, 4)]      # pictures on the ground, their lowest lines (features/w3water.py)
+            if pal_id != p0 and k["pal"] not in groups and pal_id in NEW_PALS and pal_id not in NEW_PAL_DATA:     # its own colors
+                groups[k["pal"]] = pal_id
+                stock = 0x810000 + _w(rb, pal_tab + 2 * (0x0F - 1))
+                cols = [_w(rb, stock + 4)] + built["colors"] + [0] * (15 - len(built["colors"]))
+                NEW_PAL_DATA[pal_id] = struct.pack("<HH", _w(rb, stock), 16) + b"".join(struct.pack("<H", c) for c in cols)
             anim = ANIM_FIRST + len(all_scripts)
             new = bytes([arc_id, pal_id]) + base_rec[2:4] + bytes([anim + k.get("start", 0)]) + base_rec[5:]
             if k.get("routine") in syms:                     # own actor routine
@@ -1004,9 +1043,9 @@ def apply(rb, po, mounts):
         add_mounts()
     rec = RECORDS + 16 * (ROBODASH - 1) + 9               # 2-4's RoboDash: hidden in a block first (asm/w24.asm)
     rb.patch(rec, b"\x5a\x4b\xc3", rb.le24(syms["w24_robo"]), "2-4: RoboDash (type $0F) hidden in a soft block first")
-    print(f"SB1 enemies: animations ${ANIM_FIRST:02X}-${ANIM_FIRST + len(all_scripts) - 1:02X} (of ${MAP_FIRST - 1:02X}), "
+    print(f"SB1 enemies: animations ${ANIM_FIRST:02X}-${ANIM_FIRST + len(all_scripts) - 1:02X} (of ${ANIM_END - 1:02X}), "
           f"mappings per page {[len(m) for m in pages]} (of {0x100 - MAP_FIRST})")
-    if max(MAP_FIRST + len(m) for m in pages) > 0x100 or ANIM_FIRST + len(all_scripts) > MAP_FIRST:
+    if max(MAP_FIRST + len(m) for m in pages) > 0x100 or ANIM_FIRST + len(all_scripts) > ANIM_END:
         raise BuildError("SB1 enemies: too many mappings / animations")
     mt = _table(rb, pages[0], f"SB1 enemies: T 7 mappings from ${MAP_FIRST:02X}")
     mts = [mt] + [_table(rb, pages[n], f"SB1 enemies: T 7 mappings from ${MAP_FIRST:02X}, page {n} (animations from "

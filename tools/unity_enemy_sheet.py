@@ -40,6 +40,7 @@ KUR = "Sprites/Enemies/Kuragarin.png"          # 16 x 24 frames Kuragarin_0..17
 ROK, GRE, GAS = (f"Sprites/Enemies/{n}.png" for n in ("RockunSB3", "Grein", "Gashin"))     # 16 x 22, 24 x 24, 32 x 32
 LEAP = "Sprites/StageAssets/World 3/3-2/VulcanFlame.png"                                 # 12 x 12
 CART = [f"Sprites/StageAssets/MineCart{n}.png" for n in ("Horizontal", "Vertical")]     # 20 x 22 each
+FRO, FLO, SLI = (f"Sprites/Enemies/{n}.png" for n in ("Frog", "Flower", "BusterSlime"))     # 20 x 24, 18 x 18, 16 x 32
 FLY = "Sprites/Enemies/Fly.png"                # 16 x 16 frames Fly_0..2 (x 1, 21, 41; y 8), shadows below
 
 
@@ -72,9 +73,12 @@ SHEETS = {
     "sb6_w25b": [meta(KUR, i) for i in range(9)] + [meta(KUR, i, True) for i in (3, 4, 5)]           # 0-8, 9-11 right
                 + [meta(KUR, i) for i in (9, 10, 12, 13, 15, 16)] + [meta(KUR, i, True) for i in (12, 13)],  # charged 12-17, 18-19 right
     # (charged: 2 of Unity's 3 pictures a way, so that the sheet fits in 64 tiles)
-    # 3-1 (features/world3.py): Unity's Fly, its child "Movimentation" (Fly_0 / Fly_1, 0.1 s each, 0.27 unit = 4 px up),
-    # over its shadow (Fly.png y 0-7, as the prefab's shadow under it) for SB5's fly (type $11, sb1_enemies.KINDS "fly")
-    "sb6_fly": [("fly", i) for i in range(2)],
+    # 3-1 (features/world3.py): room 3's enemies on one sheet. Unity's Fly 0-1, its child "Movimentation" (Fly_0 / Fly_1, 0.1 s
+    # each, 0.27 unit = 4 px up), over its shadow (Fly.png y 0-7, as the prefab's shadow under it); Frog 2-7 (still 0, joke 1 2,
+    # jump 3 4 5); Flower 8-15 (shut 0 1 2, opening 3 4, open 5 6 7); BusterSlime 16-28. Fly + BusterSlime in one OBJ palette,
+    # Frog + Flower in the other (sb1_enemies.W31_CELLS); 29 = the jumping Frog's shadow (the Fly's)
+    "sb6_w31": [("fly", i) for i in range(2)] + [meta(FRO, i) for i in range(6)] + [meta(FLO, i) for i in range(8)]
+               + [meta(SLI, i) for i in range(13)] + [("shadow",)],
     # 3-2 (features/world3.py; asm/w32.asm): Unity's RockunSB3 (closed 0, peeping 1, down 2 3 4, up 5 6 7, left 8 9 10, right
     # 11 12 13: 3 of its 8 steps a way) in one OBJ palette with the Gashin;
     # Unity's mine cart (across 14, up / down 15) in the Grein's (W32G)
@@ -93,7 +97,7 @@ SHEETS = {
 }
 
 
-MOST = {"sb6_w32a": 99, "sb6_w32b": 99, "sb6_w32c": 99, "sb6_fly": 7}             # (3-1's fly: SB5's fly palette, 8 colors, rewritten in place: bank $81 is full)
+MOST = {"sb6_w31": 99, "sb6_w32a": 99, "sb6_w32b": 99, "sb6_w32c": 99}       # (two palettes: sb1_enemies merges the colors)
 
 
 # 3-2's fire palette holds the Grein, its copies, the flame leaps and the mine cart: 15 colors (5-bit RGB), these merged by hand
@@ -131,6 +135,10 @@ def build(name, unity=UNITY):
     cells = SHEETS[name]
     out = Image.new("RGBA", (32 * len(cells), 32), (0, 0, 0, 0))
     for k, cell in enumerate(cells):
+        if cell[0] == "shadow":
+            im = Image.open(os.path.join(unity, FLY)).convert("RGBA")
+            out.alpha_composite(im.crop((1, im.height - 8, 17, im.height)), (32 * k + 8, 24))
+            continue
         if cell[0] == "fly":                       # Fly_i 4 px over its shadow (both in Fly.png)
             im = Image.open(os.path.join(unity, FLY)).convert("RGBA")
             x = 1 + 20 * cell[1]

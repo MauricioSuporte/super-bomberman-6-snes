@@ -3,7 +3,7 @@ of (World3WaterRippleTrail: a U open behind it, 0.65 s, growing from 0.72 to 1.1
 water (PlayerWaterSubmersionEffect).
 
 The wakes are on BG1 under the sprites, in the rain's two colors (CGRAM 30 / 11 = BG1 palette 1 entry 14, palette 0 entry 11). The body: hardware
-translucency (the sprites' lower lines averaged with the water), no new color.
+translucency (the sprites' lower lines averaged with the water), no new color. 3-1's Frog has it too, on its 3 lowest lines.
 """
 import math
 import os
@@ -21,6 +21,7 @@ PICTURES = [(0.77, WHITE, False), (0.90, WHITE, False), (1.02, BLUE, False), (1.
 STEPS = [0, 0, 1, 2, 2, 3, 4]      # picture of each step (4 = blank): ~0.65 s
 BODY_X, BODY_W = 7, 17             # a seat's window: x, width - 1, from $182A
 BODY_Y, BODY_H = 28, 8             # its lines under the water, from $1872 (the cell's lower half)
+TOAD_LINES = 3                     # the Frog's lines under the water, its lowest ones, on the ground (the owner's call)
 TOP = 33                           # the HUD's lines (its line-31 IRQ over)
 DUMMY = R.MAP + 32 * 31            # a BG3 word never on screen
 SYMS = {}
@@ -88,6 +89,21 @@ def cells():
     return R._water() - {0x27, 0x28, 0x29}
 
 
+def toad_body():
+    """The Frog's lines under the water: from its object's place (mappings of sb1_enemies "toad"); its joke's two other pictures are one
+    line lower than the still one, as `toad` in the asm has it (it tells them by their pieces)."""
+    from . import sb1_enemies as E
+    import struct
+    box = []
+    for m, rows in E.SYMS["toad_ground"]:
+        px = [struct.unpack_from("<hhHB", m, 1 + 7 * i)[0] for i in range(m[0])]
+        box.append((m[0], min(px), rows))
+    (n0, _, b0), *rest = box
+    if n0 != 1 or any(n < 2 or b != b0 + 1 for n, _, b in rest):
+        raise BuildError(f"3-1's Frog: pictures not as asm/w3water.asm's `toad` takes them ({box})")
+    return {"TOADT": f"${E.KINDS['toad']['type']:02X}", "TLH": str(TOAD_LINES), "TLY": str(TOAD_LINES - 1 - b0), "TLX": "11", "TLW": "21"}
+
+
 def code(rb, region, ladder):
     """asm/w3water.asm in `region`; returns the defines of its tiles (w3stage.asm w3s_rain sends them after the rain's)."""
     data, words = build()
@@ -107,7 +123,7 @@ def code(rb, region, ladder):
             "WSTEPS": str(len(STEPS)), "DUMMY": f"${DUMMY:04X}", "BLANK": "$0000",
             "MAP0": f"${BG1_MAP:04X}",
             "WX": str(BODY_X), "WW": str(BODY_W), "WY": str(BODY_Y), "WH": str(BODY_H), "TOP": str(TOP),
-            "LAD0": f"${ladder[0]:02X}", "LAD1": f"${ladder[1]:02X}"}
+            "LAD0": f"${ladder[0]:02X}", "LAD1": f"${ladder[1]:02X}", **toad_body()}
     runs, syms = asar.assemble_into(rb.d, ASM, defs)
     start, end = rb.regions[region].cursor, syms["end"]
     out = bytearray(rb.d)

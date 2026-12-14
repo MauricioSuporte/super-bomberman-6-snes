@@ -1966,15 +1966,23 @@ script accumulator (`61` = add).
   `$C3:4B5A`; with a core right ahead the bit is back (Unity's CoreMechanisms are no Destructibles).
 * 3-1 at 4 players: the room's crash sound streamed at the cores' end was a third of every frame (34-41 fps for a second);
   a gate's sound that fits the voice ring below part B (`vs_room`) is now loaded on idle time after "start" and waits there.
-* 3-1's enemies: SB5's fly (type `$11`, archive `$13`, palette `$11`) drawn as SB6 Unity's Fly (`sb1_enemies.KINDS`
-  "fly": Unity's Fly prefab's child "Movimentation" (Fly_0 / Fly_1, 0.1 s each, 4 px up), type 01's walker record (SB5's fly is object type 9: its animations are not T 7's), 7 colors in SB5's 8-color
-  palette `$11` (bank `$81` has no room for a new one); `tools/unity_enemy_sheet.py` `sb6_fly`, its shadow in the picture). SB5's old fly tiles stay (bank `$C5`'s archive table names the set 8 archives, as type 04's).
+* 3-1's enemies = Unity's room 3, one each, near the middle (`world3.ENEMIES`: 4, as SB5's 4 flies before): Fly (SB5's type `$11`, object
+  type 9, now type 01's walker record), Frog (`toad`, `$4B`), Flower (`$4C`), BusterSlime (`slime`, `$4D`); Unity's Trent and LizardMan left out
+  (32 x 32 pictures: no OBJ pages). One sheet `sb6_w31` (128 tiles = 4 pages, set 8 archive `$3F`), two palettes: `$3D` Fly + BusterSlime,
+  `$3E` Frog + Flower (`sb1_enemies.W31_CELLS`), mapping page 0. `asm/w24.asm`: `sb6_flower` (Flower, BusterSlime: 1.5 cells a second, one animation
+  for the 4 ways); `sb6_toad` (0.25 s still, a jump of 2 cells in 90 frames, 32 px high (`$0680`), onto a cell without wall, bomb, soft block or core;
+  in the air `$15A2` bits 2, 3: no flame, no contact; every 3 jumps its joke); its shadow = 2 sprites after SB5's OAM
+  (`toad_oam`, asm/w3stage.asm). The exit's cleanup kills a Frog in the air as it lands. On the ground its 3 lowest lines are under the water as the
+  players' 8 (`toad` in asm/w3water.asm, a 5th body in its windows; `TOAD_LINES`). With the 4 pages no OBJ page was left for the Bubble
+  Chip's crash: the exit portal takes the enemies' tiles and colors as 3-2's (`exit_kind`, `EXITKIND1`) and 3-1 is in `lend_w1` (the 3 pages
+  kept for the portal go to the pool). 58 fps with 4 players.
 * 3-2 (`$2C`, SB5's own 3-2) = SB6 Unity's Stage_3-2 room 1 with 3-1's rule (two CoreMechanisms, the Bubble Chip on its 3 x 3
   pedestal, the ladder, the crash, the exit and its celebration): `sb1_stages` "sb6_3-2" (theme `$30`, set 4 archive / palette
   `$F9`, roof tiles `$FB`; pictures by `tools/unity_stage32.py` from a local copy of the Unity project), the room's own exit replaced by the pedestal
   (owner's request). `asm/w3stage.asm` is assembled once a stage (`world3.SPECS`, `!S32`); the hooks point at 3-2's copy, whose
   entries go on to 3-1's on any other stage. Cores (13, 3) / (1, 6), door (4, 3) (`world3.SPECS`). The volcanoes, the lava and the cores move by
   `stage_anim`; a cell can mix animations by quadrant (`spread`).
+* 3-2's cores are 24 high: no soft block on the cell above each (`FF D6`, `world3.CORETOPS32`; one hid the core's glass).
 * 3-2's exit portal is never drawn, and in the enemies' tiles and colors (`world3.exit_kind`): the real portal's 12 tiles and
   palette found no room (both enemy sheets, the bombs, 4 players + Louies): `$C0:18F6` scanned the OBJ map again every
   frame (30 fps for good, no way out). Same reason: the cart and the leaps ask for palette slots 3-5 (`$0348` = `$38`), where the

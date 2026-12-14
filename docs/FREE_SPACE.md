@@ -87,7 +87,10 @@ Not freed (2026-12-13): SB5's 3-2 resources: theme `$0D`, set 4 archive / palett
 `$30`, palette `$2E` and music id 8 are Battle Stage 8's and other stages'. SB5's OAM builder loops (`$C0:146F-$14A2`, `$C0:152E-$168C`,
 `$C4:428E-$42EB`) no longer run (`features/oam.py`, `cart_hits`) but sit between live routines, kept.
 
-Not freed (2026-12-11): SB5's fly tiles (set 8 archive `$13`, type `$11`, 3-1's enemy): the archive entry now names SB6
+Not freed (2026-12-13): set 8 archive `$13` / palette `$11` (SB5's fly, type `$11`): its record now names archive `$3F` / palette `$3D`
+(3-1's enemies); whether another table or a native caller names them was not traced (20 bytes of colors, SB5's LZ tiles).
+
+Not freed (2026-12-11, before that): SB5's fly tiles (set 8 archive `$13`, type `$11`, 3-1's enemy): the archive entry now names SB6
 Unity's Fly (`sb1_enemies.KINDS` "fly"); the old LZ data stays, as type 04's, until bank `$C5`'s archive table is proven
 not to name it.
 
@@ -178,7 +181,7 @@ leaves 25 bytes in `free_d6`). ~517 KB stays free in all regions; `free_c8_sheet
 | `$7F:FDBB-$7F:FDBF` | 3-1 (`asm/w3stage.asm`): `!RT` 0, `$FF` once its roof is drawn, `!RQ` scratch (word), `!DT` each core's death puff frames (core 0 / core 1, 0 = none). |
 | `$7F:FDF0-$7F:FDF9` | 3-1's Bubble Chip bob (`asm/w3stage.asm` `bobtick`): picture wanted (height + 2, `$80` = without the bubble, `$FF` none yet), next column to send, frame in its 96-frame cycle, scratch, scratch words (2); `$FDF8` the crash's tile copy count (word: `qent`; at `$FDBA` it overwrote `!RT`). |
 | `$7F:FDEE`, `$7F:FDFA-$7F:FDFE` | 3-1's rain (`asm/w3stage.asm` `w3s_rain`): state (0 off, 1 its tiles to send, 2 on, 3 paused: round the menu's panel), frame x 10 (word), end of the frame's ripples (word, scratch). VRAM `$5D00-$5E7F` (BG3 tiles `$1A0-$1CF`); the wakes' `$3400-$35FF` (BG1 tiles `$340` on) in 3-1. |
-| `$7F:E100-$7F:E2BF` (3-1 only) | 3-1's players in the water (`asm/w3water.asm`), in 1-7's / 2-7's clown block: state (`$E100-$E15F`: on, windows ours, table, seats' cells, the water's frame `$E107`, sorted lines, wake slots), 2 HDMA 6 tables (`$E180`, `$E1C0`), the wakes' map words (`$E200`, 192 bytes). |
+| `$7F:E100-$7F:E2BF` (3-1 only) | 3-1's players in the water (`asm/w3water.asm`), in 1-7's / 2-7's clown block: state (`$E100-$E15F`: on, windows ours, table, seats' cells, the water's frame `$E107`, sorted lines, wake slots), each body's last line + 1 and scratch (`$E180-$E190`), 2 HDMA 6 tables (`$E400`, `$E460`: to `$E4BF`), the wakes' map words (`$E200`, 192 bytes). |
 | `$7F:E107-$7F:E11E` (3-2 only) | 3-2 (`asm/w3stage.asm`, the same clown block): lava picture `$E108`, the heat's frames in a step `$E109` and HDMA table (word) `$E10A`, the flame leaps `$E110-$E116` (frames to the next (word), which and its way, its frame + 1, scratch (word), the object that keeps their tiles + 1), the cart's last rolling sound `$E11D`. HDMA channels 3 / 4 while 3-2 runs. The other `$7F:FDB1-$7F:FDFE` rows of 3-1 are 3-2's too (one of them runs at a time). |
 | `$7F:E120-$7F:E13F` (3-2 only) | The Grein's copies (`asm/w24.asm`): on `$E120`, how many `$E121`, frame `$E122`, its actor, OBJ page, upload `$E123-$E125`, scratch `$E126-$E12B`, their cells `$E130` (8), first frames `$E138` (8). |
 | `$7F:FDEF` | World 3 (`world3.PEND`): `$80` + part = the World 3 stage played was not cleared when it started (`w3s_start`): its exit's celebration, the Hall's reveal of that part (`chip_start` clears it). |
@@ -228,6 +231,7 @@ priority rotation (`sun_nmi`), `+$F4` 1 = `sun_nmi` applies `+$F5` (BG2SC `$0369
 | `$7F:FC92-$7F:FC93` | The last group 2 sound asked for (`asm/game_sfx.asm` `!DUP`): its id, `$0069` then (the same again in that frame is not sent). |
 | `$7F:FC80-$7F:FC91` | SB6 stage voices (`asm/game_sfx.asm` `vs_edge`): a ring's last two blocks with END + LOOP set, sent from here (the clips are stored as they are). |
 | `$7F:FBE8-$7F:FBF9` | SB6 stage voices (`asm/game_sfx.asm` `vs_*`, `features/voice_sfx.py`): `+$00` `$A5` = the stage was loaded with its voices (set by `vs_reset` at every song upload, else 0), `+$01` its `VOICE_TAB` record (offset / 2), `+$02` clip in the ring (0 start, 1-3 good, 4 the cornered sound's part B, `$FF` none), `+$03` its blocks sent (word), `+$05` ring block the next one goes to (word), `+$07` 1 playing / 2 nothing to do, `+$08` NMI count at the last pass, `+$09` blocks played x 256 (3 bytes), `+$0C` clip asked for (`$FF` none), `+$0D` passes it may wait, `+$0E` / `+$10` scratch words (blocks the ring may / must hold). Only read while `+$00` = `$A5`. |
+| `$7F:EA7F` | 3-1's Frog (`asm/w24.asm` `sb6_toad`): its actor, for its shadow (`toad_oam`). |
 | `$7F:EAA4-$7F:EAA7` | 2-5's light (`asm/world2.asm`): `!LIGHT` (0 dark, 1 lit; read by asm/w24.asm), a flame on the switch last frame, lit palettes kept, scratch of `w2_gate`'s 2-5 path. |
 | `$7F:EAA8-$7F:EAA9` | 2-5's enemies (`asm/w24.asm` `sb6_pika` / `sb6_kura`): scratch (energized, the kind's first animation). |
 | `$7F:EAB0-$7F:EAB5` | 2-5's darkness (`asm/world2.asm` `w25_dark` / `w25_lit`): saved `$0308`, `$0313-$0317`. |

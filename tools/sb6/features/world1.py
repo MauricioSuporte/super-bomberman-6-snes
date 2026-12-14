@@ -391,7 +391,8 @@ def code(rb, arena, anim_start=0, clown=None, portal_defs=None):
             "GATESTAGE5": f"${world2.STAGE5:02X}", "GATESTAGE6": f"${world2.STAGE6:02X}", "GATEROW6": f"${world2.GATE6[1]:02X}",
             "CLOWNHIT": f"${clown['hit']:06X}", "CLOWNHOLD": f"${clown['hold']:06X}", "CLOWN_TYPE": f"${sb1_enemies.KINDS['clownbody']['type']:02X}"}
     defs.update(portal_defs or {"PORTALKIND": "0"})
-    defs["EXITKIND"] = world3.exit_kind(rb, int(portal_defs["GATEKIND"][1:], 16)) if portal_defs else "0"
+    for d, args in (("EXITKIND", (sb1_enemies.W32_PAL, sb1_enemies.W32A_ARC)), ("EXITKIND1", (sb1_enemies.W31S_PAL, sb1_enemies.W31_ARC, "3-1"))):
+        defs[d] = world3.exit_kind(rb, int(portal_defs["GATEKIND"][1:], 16), *args) if portal_defs else "0"
     defs.update(W3PLAY=f"${world3.SYMS['w3_play']:06X}", W3EXIT=f"${world3.SYMS['w3_exit']:06X}",
                 W3FIRST=f"${world3.FIRST:02X}", W3START=f"${world3.SYMS['w3s_start']:06X}",
                 LAVAST=f"${world3.SECOND:02X}", LAVADOORX=str(world3.DOOR32[0]), LAVADOORY=str(world3.DOOR32[1]),

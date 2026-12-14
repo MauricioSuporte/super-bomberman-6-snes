@@ -212,6 +212,10 @@ w24_show:
 ; A = the kind's first walking animation: the one of its way (right, down, left, up)
 w24_wayanim:
     sta.l !WTMP
+    lda $16C2,x                 ; (3-1's Flower and BusterSlime: one animation for the 4 ways, going on round a corner)
+    cmp #!TFLOWER
+    lda.l !WTMP
+    bcs w24_show
     lda $1632,x
     dec
     and #$03
@@ -1294,6 +1298,185 @@ gas_look:
     rts
 
 ; ---------------------------------------------------------------------------
+; 3-1's Flower and BusterSlime (Unity's JunctionTurningEnemyMovementController: 1.5 cells a second). 1 hit each.
+sb6_flower:
+    jsr w24_hidden
+    bcc +
+    rtl
++   jsr w24_head
+    bcc +
+    rtl
++   jsr .anim
+    jsr w24_step
+    bcc .end
+    jsr .anim
+    jsr w24_ways
+.end:
+    jmp w24_end
+.anim:
+    lda $16C2,x
+    cmp #!TSLIME
+    beq +
+    lda #!AFLO
+    rts
++   lda #!ASLI
+    rts
+
+; 3-1's Frog (FrogEnemyMovementController): still 0.25 s, then a jump of 2 cells, 1.5 s, any open way, over whatever is
+; there (no flames, no contact in the air); every 3 jumps its joke, 1.5 s. 1 hit. Its shadow: asm/w3stage.asm toad_oam.
+; !WSPD 0 still, 1 in the air, 2 joking; !WT frames; !WSEEN jumps since its joke
+!TOAD  = $7FEA7F                ; the Frog's actor
+sb6_toad:
+    jsr w24_hidden
+    bcc +
+    rtl
++   txa
+    sta.l !TOAD
+    jsr w24_head
+    bcc +
+    rtl
++   lda.l !WT,x
+    inc
+    sta.l !WT,x
+    lda.l !WSPD,x
+    beq .still
+    dec
+    bne +
+    jmp .air
++
+    lda.l !WT,x
+    cmp #90
+    bcc .end
+    lda #$00
+    sta.l !WSPD,x
+    lda #14
+    sta.l !WT,x
+    lda #!ATOAD
+    jsr w24_show
+.end:
+    jmp w24_end
+.still:
+    lda.l !WT,x
+    cmp #15
+    bcc .end
+    lda #$00
+    sta.l !WT,x
+    lda.l !WSEEN,x
+    cmp #$03
+    bcc .leap
+    lda #$00
+    sta.l !WSEEN,x
+    lda #$02
+    sta.l !WSPD,x
+    lda #!ATOAD+1
+    jsr w24_show
+    bra .end
+.leap:
+    phx
+    jsl $C01DC4
+    sep #$30
+    plx
+    and #$03
+    inc
+    sta.l !HN
+    lda #$04
+    sta.l !WTMP
+.way:
+    lda.l !HN
+    tay
+    lda $8CCC,y                 ; (SB5's cell steps, $80:8CCC: DB = $80)
+    asl a
+    clc
+    adc $16AA,x
+    cmp #$D0                    ; (off the map)
+    bcs .next
+    phx
+    tax
+    lda $1052,x
+    plx
+    and #$F0                    ; walls, bombs, soft blocks, cores
+    beq .go
+.next:
+    lda.l !HN
+    and #$03
+    inc
+    sta.l !HN
+    lda.l !WTMP
+    dec
+    sta.l !WTMP
+    bne .way
+    bra .end
+.go:
+    lda.l !HN
+    sta $1632,x
+    lda #$01
+    sta.l !WSPD,x
+    lda.l !WSEEN,x
+    inc
+    sta.l !WSEEN,x
+    lda $15A2,x
+    ora #$0C
+    sta $15A2,x
+    lda #!ATOAD+2
+    jsr w24_show
+    jmp w24_end
+.air:
+    lda.l !WT,x
+    phx
+    tax
+    lda.l toad_step,x
+    sta.l !WTMP
+    cpx.b #!TOADN/2+1
+    bcc +
+    txa
+    eor #$FF
+    sec
+    adc #!TOADN
+    tax
++   lda.l toad_high,x
+    plx
+    ldy $17FA,x
+    bmi +
+    sta $0680,y
++   lda.l !WTMP
+    beq .on
+    lda $1632,x
+    dec
+    beq .right
+    dec
+    beq .down
+    dec
+    beq .left
+    dec $1872,x
+    bra .on
+.right:
+    inc $182A,x
+    bra .on
+.down:
+    inc $1872,x
+    bra .on
+.left:
+    dec $182A,x
+.on:
+    lda.l !WT,x
+    cmp #!TOADN
+    bcc +
+    lda #$00                    ; down
+    sta.l !WSPD,x
+    sta.l !WT,x
+    lda $15A2,x
+    and #$F3
+    sta $15A2,x
+    %c3($C344AA)
+    lda #!ATOAD
+    jsr w24_show
++   jmp w24_end
+toad_step:
+    db !TOADT
+toad_high:
+    db !TOADH
+
+; ---------------------------------------------------------------------------
 ; JSL (world1's op FF 1A F6 9): the hiding task
 hide_start:
     php
@@ -1645,6 +1828,8 @@ print "SYM sb6_rockun ", hex(sb6_rockun)
 print "SYM sb6_grein ", hex(sb6_grein)
 print "SYM grein_oam ", hex(grein_oam)
 print "SYM grein_off ", hex(grein_off)
+print "SYM sb6_toad ", hex(sb6_toad)
+print "SYM sb6_flower ", hex(sb6_flower)
 print "SYM sb6_gashin ", hex(sb6_gashin)
 print "SYM hide_start ", hex(hide_start)
 print "SYM end ", hex(end)

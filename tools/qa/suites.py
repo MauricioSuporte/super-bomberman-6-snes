@@ -2254,7 +2254,7 @@ def w31_scenarios():
           [250, "read", "gone0", 0x7FFDB2, 1], [250, "read", "en0", 0x1D50, 1]]
     st += [[k, "read", "gone", 0x7FFDB2, 1] for k in range(255, 640, 5)]
     st += [[k, "read", "en", 0x1D50, 1] for k in range(255, 640, 5)]
-    st += [[800, "read", "door", 0x1FB10, 2], [800, "read", "ladder0", 0x1052 + 16 * W31_DOOR[1] + W31_DOOR[0], 1],
+    st += [[440, "read", "pb", 0x1FDE1, 2], [800, "read", "door", 0x1FB10, 2], [800, "read", "ladder0", 0x1052 + 16 * W31_DOOR[1] + W31_DOOR[0], 1],
            [800, "read", "ladder1", 0x1052 + 16 * (W31_DOOR[1] + 1) + W31_DOOR[0], 1],
            [810, "door", 0], [1600, "read", "focus", 0x7FFDE8, 1]]
     st += [[k, "read", "m", 0x1031, 1] for k in range(800, 1600, 20)]
@@ -2285,15 +2285,63 @@ def w31_scenarios():
     for k in range(300, 520, 2):
         wa += [[k, "read", "wd", 0x1E140, 12], [k, "read", "ns", 0x1E160, 4], [k, "read", "regs", 0x0300, 0x40]]
     wa += [[k, "readvr", "map", 0x3000, 1024] for k in (336, 470)]
-    # the flies (no bombs: none dies; the seats stand still): their cells and the map, over the soft blocks and never over a core
+    # its enemies (no bombs: none dies; the seats stand still): their cells and the map; the Fly over the soft blocks, never over a core
     fl = [[1, "invincible", 1]] + [[k, "read", n, a, c] for k in range(300, 1100, 8)
                                    for n, a, c in (("ex", 0x182A, 24), ("ey", 0x1872, 24), ("et", 0x16C2, 24), ("map", 0x1052, 208))]
+    # the same enemies, a flame on the cell of all of them for 2 s
+    ki = [[1, "invincible", 1], [300, "burn", 120]] + [[k, "read", n, a, c] for k in range(200, 500)
+                                                       for n, a, c in (("et", 0x16C2, 24), ("fl", 0x15A2, 24), ("ws", 0x1F770, 24))]
+    ju = [[1, "invincible", 1]] + [[k, "read", n, a, c] for k in range(200, 1100) for n, a, c in
+                                   (("et", 0x16C2, 24), ("ws", 0x1F770, 24), ("cell", 0x16AA, 24), ("obj", 0x17FA, 24), ("h", 0x0680, 96),
+                                    ("map", 0x1052, 208), ("sy", 0x1E110, 12), ("sn", 0x1E180, 12))]
     return [Scenario("w31", 1610, steps=st), Scenario("w31rain", 701, steps=ra), Scenario("w31water", 521, steps=wa),
-            Scenario("w31fly", 1101, steps=fl)]
+            Scenario("w31fly", 1101, steps=fl), Scenario("w31kill", 501, steps=ki), Scenario("w31toad", 1101, steps=ju)]
+
+
+def w31_enemies_eval(logs, res):
+    """3-1's enemies = Unity's room 3: one each of Fly, Frog, Flower, BusterSlime, starting near the middle; each dies in a flame, the Frog
+    only on the ground; its jumps: 90 frames, 2 cells, 32 pixels high, onto open cells only."""
+    from sb6.features import sb1_enemies as E, world3
+    want = sorted(E.KINDS[k]["type"] for *_, k in world3.ENEMIES[0x2B])
+    l = logs.get("w31kill")
+    if res.ok("3-1 enemies: scenario ran", bool(l), ""):
+        v = {n: dict(l.values[n]) for n in ("et", "fl", "ws")}
+        act = {a: v["et"][200][a] for a in range(5, 24) if v["et"][200][a]}
+        res.ok("3-1 enemies: Fly, Frog, Flower, BusterSlime, one each", sorted(act.values()) == want, str(act))
+        died = {a: next((k for k in range(300, 500) if v["fl"][k][a] & 0x80 or not v["et"][k][a]), None) for a in act}
+        res.ok("3-1 enemies: a flame kills each of them", all(died.values()), str(died))
+        toad = next((a for a, t in act.items() if t == E.KINDS["toad"]["type"]), 5)
+        res.ok("3-1 Frog: no flame hurts it in the air", bool(died.get(toad)) and v["ws"][died[toad] - 1][toad] != 1, str(died))
+    l = logs.get("w31toad")
+    if not res.ok("3-1 Frog: scenario ran", bool(l), ""):
+        return
+    v = {n: dict(l.values[n]) for n in ("et", "ws", "cell", "obj", "h", "map", "sy", "sn")}
+    a = next(a for a in range(5, 24) if v["et"][200][a] == E.KINDS["toad"]["type"])
+    st = {k: v["ws"][k][a] for k in v["ws"]}
+    jumps, joke = [], any(s == 2 for s in st.values())
+    for k in range(201, 1000):
+        if st[k] == 1 and st[k - 1] != 1:
+            e = next((j for j in range(k, 1100) if st[j] != 1), None)
+            if e:
+                c0, c1 = v["cell"][k - 1][a], v["cell"][min(e + 2, 1099)][a]
+                jumps.append((e - k, c0, c1, max(v["h"][j][v["obj"][j][a]] for j in range(k, e)), v["map"][k][c1]))
+    res.ok("3-1 Frog: jumps of 90 frames, 2 cells, 32 pixels high, onto open cells; its joke between",
+           len(jumps) >= 3 and joke and all(89 <= n <= 92 and abs(c1 - c0) in (2, 32) and h == 32 and not m & 0xB0
+                                            for n, c0, c1, h, m in jumps), f"{jumps} joke {joke}")
+    from sb6.features import w3water as W          # its 3 lowest lines under the water while it stands (w3water.asm toad)
+    def lines(k):
+        sy, sn = v["sy"][k], v["sn"][k]
+        n = sy.index(0xFF) // 2 if 0xFF in sy[::2] else 0
+        return sorted(sn[2 * i] - sy[2 * i] for i in range(n))
+    calm = [k for k in range(300, 1099) if len({st[j] for j in range(k - 5, k + 1)} - {0, 2}) == 0]
+    air = [k for k in range(300, 1099) if all(st[j] == 1 for j in range(k - 5, k + 1))]
+    res.ok("3-1 Frog: its 3 lowest lines under the water on the ground, none in the air", bool(calm) and bool(air)
+           and all(W.TOAD_LINES in lines(k) for k in calm) and not any(W.TOAD_LINES in lines(k) for k in air),
+           f"ground {lines(calm[0]) if calm else None}, air {lines(air[0]) if air else None}")
 
 
 def w31_fly_eval(l, res):
-    """3-1's flies (Unity's FlyMovimentController: a ghost's): over soft blocks, not walls, bombs or the cores."""
+    """3-1's Fly (Unity's FlyMovimentController: a ghost's): over soft blocks, not walls, bombs or the cores."""
     from sb6.features import world3
     cores = {16 * y + x for (x, y), _ in world3.CORES}
     v = {n: dict(l.values.get(n, [])) for n in ("ex", "ey", "et", "map")}
@@ -2313,7 +2361,7 @@ def w31_fly_eval(l, res):
                 bad.append((k, a, hex(c), hex(m)))
             elif m & 0x30 == 0x30:
                 over.setdefault(a, set()).add(c)
-    res.ok("3-1 flies: over soft blocks", len(seen) == 4 and len(over) >= 3, f"{len(seen)} flies, blocks crossed {[len(x) for x in over.values()]}")
+    res.ok("3-1 flies: over soft blocks", len(seen) == 1 and len(over) == 1, f"{len(seen)} flies, blocks crossed {[len(x) for x in over.values()]}")
     res.ok("3-1 flies: never over a wall or a core", not bad, str(bad[:4]))
 
 
@@ -2396,12 +2444,13 @@ def w31_play_scenarios():
     way, so the opening and the crash sound play under it; w31wet = wakes and half sunk bodies with the pause opened over them."""
     ways = ("right", "left", "down", "up")
     st = [[1, "invincible", 1]]
-    st += [[k, "pad", s, ways[(k // 50 + s) % 4], 49] for k in range(260, 1380, 50) for s in range(4)]
-    st += [[k, "pad", s, "a", 3] for k in range(300, 1380, 60) for s in range(4)]
+    st += [[k, "pad", s, ways[(k // 50 + s) % 4], 49] for k in range(260, 1560, 50) for s in range(4)]
+    st += [[k, "pad", s, "a", 3] for k in range(300, 1560, 60) for s in range(4)]
     st += [[W31_CORE_AT, "blast", 0, W31_CORES[0]], [W31_CORE_AT + 2, "blast", 2, W31_CORES[1]]]
-    st += [[k, "blast", 0, c] for k, c in ((W31_CORE_AT + 100, W31_CORES[1]), (W31_CORE_AT + 160, W31_CORES[0]))]   # (again, if not)
-    st += [[k, "read", "vs", VOICE_WRAM, 18] for k in range(300, 1380, 2)]
-    st += [[k, "read", "gone", 0x7FFDB2, 1] for k in range(300, 1380, 10)]
+    st += [[W31_CORE_AT + d, "blast", s, W31_CORES[c]] for d, s, c in    # (again, if not: a seat whose bombs are all out drops none)
+           ((100, 0, 1), (160, 0, 0), (190, 1, 0), (215, 3, 0), (240, 2, 1), (265, 1, 0))]
+    st += [[k, "read", "vs", VOICE_WRAM, 18] for k in range(300, 1560, 2)]
+    st += [[k, "read", "gone", 0x7FFDB2, 1] for k in range(300, 1560, 10)]
     we = [[1, "invincible", 1], [1, "vramlate"]]
     we += [[200, "cell", c, 0] for c in (0x12, 0x13, 0x14, 0x1C, 0x1B, 0x1A, 0xB2, 0xB3, 0xB4, 0xBC, 0xBB, 0xBA)]
     for k in range(310, 470, 40):                                   # there and back again, over their own wakes
@@ -2415,7 +2464,7 @@ def w31_play_scenarios():
                                                     ("paused", 0x1D1D, 1))]
     we += [[k, "read", "regs", 0x0300, 0x40] for k in (440, 530, 555, 620)]
     we += [[k, "read", "hdma", 0x0AEA, 1] for k in (440, 530, 555, 620)]
-    return [Scenario("w31fps", 1380, steps=st), Scenario("w31wet", 641, steps=we)]
+    return [Scenario("w31fps", 1560, steps=st), Scenario("w31wet", 641, steps=we)]
 
 
 def w31_play_eval(logs, boot, tag):
@@ -2481,6 +2530,7 @@ def w31_eval(logs, boot, tag):
         w31_fly_eval(logs["w31fly"], res)
     else:
         res.ok("3-1 flies: scenario ran", False, "")
+    w31_enemies_eval(logs, res)
     if logs.get("w31water"):
         w31_water_eval(logs["w31water"], res)
     else:
@@ -2521,8 +2571,9 @@ def w31_eval(logs, boot, tag):
     vis = [dshown(k) for k in oam if on_k and on_k[0] + 2 < k < on_k[-1] - 2]
     gone = [dshown(k) for k in oam if on_k and k > on_k[-1] + 4]
     tiles = {t for v in vis if v for t in v}
-    res.ok("3-1 cores: the puff's pieces (an enemy's: sheet $23 at tile $C0 there, so $0DB-$0EB) in OAM slots 120-123 while it plays, hidden after",
-           bool(vis) and all(vis) and tiles <= set(range(0xFB - 0x20, 0x10C - 0x20)) and bool(gone) and not any(gone),
+    pb = int.from_bytes(l.value("pb") or b"\0\0", "little")
+    res.ok("3-1 cores: the puff's pieces (an enemy's: sheet $23 where the stage has it: asm/w3stage.asm pbase) in OAM slots 120-123 while it plays, hidden after",
+           bool(vis) and all(vis) and tiles <= {t + pb & 0x1FF for t in range(0xFB, 0x10C)} and bool(gone) and not any(gone),
            f"tiles {sorted(hex(t) for t in tiles)}, after {gone[:1]} (on {on_k[:1]}-{on_k[-1:]})")
     snd = [k for k, c in l.cmds if c == SFX["enemy"]] + [k for k, c in l.gsfx if c == SFX["enemy"]]
     res.ok("3-1 cores: SB1's enemy death sound when a core goes", on_k and any(on_k[0] - 4 <= k <= on_k[-1] for k in snd),
@@ -2546,8 +2597,11 @@ def w31_eval(logs, boot, tag):
     ty, dd = dict(l.values.get("etype", [])), dict(l.values.get("edead", []))
     def alive(k):
         return [a for a in range(5, 24) if ty[k][a] and not dd[k][a] & 0x80] if k in ty and k in dd else None
+    from sb6.features import sb1_enemies as EN        # (the Frog in the air: as it lands, 90 frames at most)
+    walk = lambda k: [a for a in alive(k) or [] if ty[k][a] != EN.KINDS["toad"]["type"]]
     res.ok("3-1 exit: the enemies still alive die once a seat is on the exit (Unity's EnemyCleanup)",
-           bool(alive(800)) and all(alive(k) == [] for k in ty if k >= 840), f"800: {alive(800)}, 840: {alive(840)}")
+           bool(alive(800)) and all(walk(k) == [] for k in ty if k >= 840) and all(alive(k) == [] for k in ty if k >= 910),
+           f"800: {alive(800)}, 840: {alive(840)}, 910: {alive(910)}")
     # the first clear's celebration (w3celeb): forward round the chip once a seat is on the exit, its 141 frames: color
     # math on (window 1, HDMA 7) and the stars in slots 112-121 meanwhile, everything given back after
     from sb6.features import w3celeb as WC
@@ -2622,6 +2676,7 @@ def w32_scenarios():
     st += [[1, "invincible", 1], [260, "blast", 0, W32_CORES[0]], [262, "blast", 2, W32_CORES[1]], [460, "blast", 0, W32_CORES[1]],
           [480, "blast", 0, W32_CORES[0]], [250, "read", "gone0", 0x7FFDB2, 1], [250, "read", "en0", 0x1D50, 1]]
     st += [[k, "read", nm, a, c] for k in range(255, 700, 5) for nm, a, c in (("gone", 0x7FFDB2, 1), ("en", 0x1D50, 1))]
+    st += [[k, "read", "tops", 0x1052 + 16 * r + c, 1] for k in range(60, 250, 5) for c, r in ((13, 2), (1, 5))]
     st += [[860, "read", "ladder", 0x1052 + 16 * W32_DOOR[1] + W32_DOOR[0], 17], [860, "read", "door", 0x1FB10, 2],
            [870, "door", 0], [n - 10, "read", "focus", 0x7FFDE8, 1]]
     st += [[k, "read", "m", 0x1031, 1] for k in range(860, n, 20)]
@@ -2700,6 +2755,8 @@ def w32_eval(logs, boot, tag):
     if l:
         V = l.values
         res.ok("3-2: its cores stand at the start, its enemies alive", l.value("gone0") == b"\x00" and bool(l.value("en0")) and l.value("en0")[0] > 0, "")
+        tops = [v for _, v in V.get("tops", [])]
+        res.ok("3-2: no soft block over the top of a core (the cell above it)", len(tops) > 50 and not any(t[0] & 0x30 for t in tops), f"{len(tops)} reads")
         res.ok("3-2: both cores burnt (bits 0, 1), the stage clear then though enemies are alive",
                any(v[0] == 3 for _, v in V.get("gone", [])) and any(v[0] == 0 for _, v in V.get("en", [])), "")
         lad = l.value("ladder")
