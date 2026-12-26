@@ -31,7 +31,7 @@ import numpy as np
 from PIL import Image
 
 from .. import asar
-from . import achievements, bombers, title_music
+from . import achievements, bombers, title_music, credits
 from ..rombuild import BuildError
 from ..romlib import off
 
@@ -715,7 +715,7 @@ def apply(rb, base_rom, bomber, title=None, wmap_nmi=0, wmap_op=0, w1_op=0, paus
     pose_addr = []
     for i, (nb, offs, top, bottom) in enumerate(poses):
         rec = bytes([nb]) + b"".join(struct.pack("<bb", dx, dy) for dx, dy in offs) + top + bottom
-        pose_addr.append(rb.alloc(["obj_f8", "obj_f9", "stream_ef", "obj_f1", "obj_f2", "obj_f6", "obj_f7"], rec, f"picker: pose {i} of the player row"))
+        pose_addr.append(rb.alloc(["obj_f8", "obj_f9", "stream_ef", "obj_f1", "obj_f2", "obj_f6", "obj_f7", "title_fc", "c2", "bulk"], rec, f"picker: pose {i} of the player row"))
 
     # tables (one blob, one bank)
     blob.add("pk_bgmap", bgmap)
@@ -799,6 +799,7 @@ def apply(rb, base_rom, bomber, title=None, wmap_nmi=0, wmap_op=0, w1_op=0, paus
         "PAUSE_NMI": f"${pause_nmi:06X}",
         "ACH_OP": f"${achievements.SYMS.get('ach_op', 0):06X}",
         "ACH_NMI": f"${achievements.SYMS.get('ach_nmi', 0):06X}",
+        "CRED_NMI": f"${credits.SYMS.get('cr_nmi', 0):06X}",
         "ACHFLAGS": f"${achievements.FLAGS:06X}",
         "WMAP_OP": f"${wmap_op:06X}",
         "W1_OP": f"${w1_op:06X}",

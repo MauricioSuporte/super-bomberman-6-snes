@@ -169,6 +169,18 @@ endmacro
 !SAPP  = !CB+$F4          ;   1 = sun_nmi sets the next two with the OAM it sends
 !SSC   = !CB+$F5          ;   BG2SC ($0369) for its face's buffer on the screen
 !SVIS  = !CB+$F6          ;   BG2 on ($030F bit 1)
+!VST   = !CB+$E0          ; 3-8's Freezer Venus (!CKIND = 2, v_*; the angry Sun Mask's bytes): 0 flying, 1 casting, 2 after its attack
+!VAT   = !CB+$E3          ;   attack index: tornado, ice, invocations
+!VDOLL = !CB+$E4          ; invocation volley active
+!VDAGE = !CB+$E5          ; walk then jump then charge
+!VHARD = !CB+$E6          ; L+R held during the entrance (world1 intro_pads)
+!VQUEEN = !CB+$E7         ; second form, below half HP on Hard
+!VDX   = !CB+$E8          ;   where it flies (x, y words: pixel . 1/256)
+!VDY   = !CB+$EA
+!VFRAD = !CB+$F7          ; flames: half the side of the square looked at (0 = $20, the clown's and the Sun Mask's)
+!VSDA  = !CB+$F8          ; the Sun Mask's / Freezer Venus's pictures: their data (word in bank !VSDB)
+!VSDB  = !CB+$FA
+!VFOFF = !CB+$FB          ; flames, touch: px above the center (3-8's Freezer Venus floats !VBODY px over its shadow)
 !SJW   = !CB+$CA          ;   hidden: frames since sun_start (word; its descent waits for the start jingle's end)
 !MSTEP = !CB+$CC          ;   its end: the Magnet Bomber's death step, frames left of it, picture ($FF none), 1 = on
 !MFR   = !CB+$CD
@@ -231,6 +243,8 @@ clown_task:
     beq +
     cmp #!SSTAGE
     beq +
+    cmp #!VSTAGE
+    beq +
     jsl clown_stop
     jsl $C021CE                 ; stage over: end the task
     plp
@@ -248,7 +262,11 @@ clown_task:
     and #$04
     bne .shown
     lda.l $7E1031
-    cmp #!SSTAGE
+    cmp #!VSTAGE
+    bne +
+    lda #!VNEXT                 ; 3-8: the credits (mode 7, asm/credits.asm)
+    bra ++
++   cmp #!SSTAGE
     beq +
     lda #!CNEXT
     bra ++
@@ -856,9 +874,13 @@ alive:
 
 ; SB1 $C6:370B with $2020: a flame on a cell within 32 px of the center (5 x 5 cells) -> C
 flames:
+    lda.l !VFRAD                ; (3-8's Freezer Venus: its own cell, !VFR)
+    bne +
+    lda #$20
++   sta.l !CT3
     lda.l !CXP+1
     sec
-    sbc #$20
+    sbc.l !CT3
     lsr a
     lsr a
     lsr a
@@ -866,7 +888,7 @@ flames:
     sta.l !CT0
     lda.l !CXP+1
     clc
-    adc #$20
+    adc.l !CT3
     lsr a
     lsr a
     lsr a
@@ -874,14 +896,43 @@ flames:
     sta.l !CT0+1
     lda.l !CYP+1
     sec
-    sbc #$20
+    sbc.l !VFOFF                ; (3-8: its body, above its shadow)
+    sec
+    sbc.l !CT3
     and #$F0
     sta.l !CT1
     lda.l !CYP+1
+    sec
+    sbc.l !VFOFF
     clc
-    adc #$20
+    adc.l !CT3
     and #$F0
     sta.l !CT1+1
+    ; Most checks span exactly five columns. Fold the five flags into
+    ; one test per row, retaining the variable-width path for Venus.
+    lda.l !CT0+1
+    sec
+    sbc.l !CT0
+    cmp #$04
+    bne .row
+    lda.l !CT1
+.wide:
+    ora.l !CT0
+    tax
+    lda $1052,x
+    ora $1053,x
+    ora $1054,x
+    ora $1055,x
+    ora $1056,x
+    bit #$04
+    bne .hit
+    txa
+    and #$F0
+    cmp.l !CT1+1
+    beq .none
+    clc
+    adc #$10
+    bra .wide
 .row:
     lda.l !CT0
     sta.l !CT2
@@ -926,9 +977,7 @@ touch_boss:
 ; live seats whose center is closer than !CRAD on both axes to (!CTX, !CTY) -> !CKM
 touch:
     ldx #$00
--   jsr alive
-    bcc .next
-    lda $182A,x
+-   lda $182A,x                 ; reject misses before looking up the seat object
     clc
     adc #$08
     sec
@@ -948,6 +997,8 @@ touch:
     inc a
 +   cmp.l !CRAD
     bcs .next
+    jsr alive
+    bcc .next
     lda.l !CKM
     ora.l bits,x
     sta.l !CKM
@@ -1151,6 +1202,12 @@ loadpic:
     lda.l !CKIND
     beq +
     jmp sun_loadpic
++   lda.l !CSHW
+    cmp #!CSINK
+    bcs +
+    print "SYM clown_packets ", hex(pc())
+    jsl $FFFFFF                 ; linked after the last large allocations
+    rts
 +   phb
     pea.w (!CBANK<<8)|!CBANK
     plb
@@ -1531,7 +1588,11 @@ setpal:
     ldy.w #$0000
     lda.l !CKIND
     and.w #$00FF
+    beq +
+    cmp.w #$0002
     bne .sun
+    jmp .ven
++
 -   lda.l !CPAL,x
     sta.w $2910+32*!CPAL1+2,y
     lda.l !CPAL+30,x
@@ -1561,6 +1622,22 @@ setpal:
     cpy.w #30
     bne .sun
     bra .done
+.ven:                           ; (3-8's Freezer Venus: its 15 colors, palette !CPAL1 only)
+    lda.l !VQUEEN
+    and.w #$00FF
+    beq +
+    lda.l !QLONG+!SCOLS,x
+    bra ++
++   lda.l !VLONG+!SCOLS,x
+++
+    sta.w $2910+32*!CPAL1+2,y
+    inx
+    inx
+    iny
+    iny
+    cpy.w #30
+    bne .ven
+    jmp .done
 
 ; below half its hits: SB1's red flash colors for good (setpal 1), else its own
 hp_pal:
@@ -2029,7 +2106,9 @@ shot_vy:
 shots:
     ldx #$07
 .l: lda.l !SHA,x
-    beq .next
+    bne +
+    jmp .next
++
     inc a
     cmp #$09
     bcc +
@@ -2059,9 +2138,28 @@ shots:
     cmp #$D4
     bcs .off
     sta.l !CTY
-    lda #$08
-    sta.l !CRAD
-    jsr touch
+    lda.l !CKIND                ; 3-8's ice: gone on a hard block (Unity's: off the floor)
+    cmp #$02
+    bne +
+    lda.l !CTY
+    and #$F0
+    sta.l !CT0
+    lda.l !CTX
+    lsr a
+    lsr a
+    lsr a
+    lsr a
+    ora.l !CT0
+    tay
+    lda $1052,y
+    bmi .off
+    lda.l !VDOLL
+    beq +
+    lda $1052,y
+    bit #$04
+    bne .off
++
+    jsr shot_touch
     plx
     bra .next
 .off:
@@ -2070,7 +2168,47 @@ shots:
     sta.l !SHA,x
 .next:
     dex
-    bpl .l
+    bmi +
+    jmp .l
++   rts
+
+; Same exclusive 8px radius as touch, unrolled for the eight-shot bursts.
+; Carry after subtraction distinguishes misses on either side without
+; taking an absolute value. A negative difference must be -7 .. -1.
+shot_touch:
+    !seat = 0
+    while !seat < 4
+        lda.w $182A+!seat
+        clc
+        adc #$08
+        sec
+        sbc.l !CTX
+        bcc +
+        cmp #$08
+        bcs +++
+        bra ++
++       cmp #$F9
+        bcc +++
+++      lda.w $1872+!seat
+        clc
+        adc #$08
+        sec
+        sbc.l !CTY
+        bcc +
+        cmp #$08
+        bcs +++
+        bra ++
++       cmp #$F9
+        bcc +++
+++      ldx #!seat
+        jsr alive
+        bcc +++
+        lda.l !CKM
+        ora.b #1<<!seat
+        sta.l !CKM
++++
+        !seat #= !seat+1
+    endif
     rts
 
 ; explosions: 13 frames each
@@ -2152,12 +2290,14 @@ clown_oam:
     beq +
     cmp #!SSTAGE
     beq +
+    cmp #!VSTAGE
+    beq +
     cmp #$03                    ; the world map (ZONE3's planets) and 3-1 (its Bubble Chip's crash): asm/world_map.asm
     beq .ext                    ; wmap_oam (this JSL's address is patched by tools/sb6/features/world_map.py)
-    cmp #!W3STAGE
-    beq .ext
-    cmp #!W3STAGE+1             ; (3-2's)
-    beq .ext
+    sec                         ; (World 3's stages, world3.STAGES)
+    sbc #!W3STAGE
+    cmp #$08
+    bcc .ext
     brl .out
 .ext:
     print "SYM clown_ext ", hex(pc())
@@ -2172,22 +2312,18 @@ clown_oam:
     plb
     plb
     rep #$30
-    ldx.w #104*4                ; slots 104-127: hidden, 16x16
--   lda.w #$E000
-    sta.w $08BF,x
-    inx
-    inx
-    inx
-    inx
-    cpx.w #128*4
-    bne -
+    lda.w #$E000                ; slots 104-127: hidden, 16x16
+    !slot = 104
+    while !slot < 128
+        sta.w $08BF+(!slot*4)
+        !slot #= !slot+1
+    endif
     sep #$30
-    lda #$AA
-    ldx #$05
--   sta.w $0ABF+26,x
-    dex
-    bpl -
     rep #$20
+    lda.w #$AAAA
+    sta.w $0ABF+26
+    sta.w $0ABF+28
+    sta.w $0ABF+30
     lda.w #104*4
     sta.l !OSL
     sep #$20
@@ -2204,7 +2340,23 @@ clown_oam:
     lda.l !SHA,x
     beq .nshot
     tax
+    lda.l !CKIND
+    cmp #$02
+    bne .ordinary
+    lda.l !VDOLL
+    bne +
+    lda #$00                   ; ice cell 3 is reserved for the crown
+    bra .pic
++
+    lda.l !VDAGE
+    and #$08
+    lsr a
+    lsr a
+    ora #$2C                    ; invocation frames 14/15
+    bra .pic
+.ordinary:
     lda.l shot_pic-1,x
+.pic:
     sta.l !OTL
     lda #$00
     sta.l !OTL+1
@@ -2395,10 +2547,40 @@ sun_start:
     jsl clown_start
     php
     sep #$30
+    lda.l $7E1031
+    cmp #!VSTAGE
+    bne .sun
+    lda #$02                    ; 3-8: the Freezer Venus
+    sta.l !CKIND
+    lda #!VHP
+    sta.l !CHITS
+    lda #!VFR
+    sta.l !VFRAD
+    lda #!VBODY
+    sta.l !VFOFF
+    lda #!VBANK
+    sta.l !VSDB
+    rep #$20
+    lda.w #!VDATA
+    sta.l !VSDA
+    lda.w #!SX0<<8
+    sta.l !VDX
+    lda.w #!SY0<<8
+    sta.l !VDY
+    sep #$20
+    bra .both
+.sun:
     lda #$01
     sta.l !CKIND
     lda #!SHP
     sta.l !CHITS
+    lda #!SBANK
+    sta.l !VSDB
+    rep #$20
+    lda.w #!SDATA
+    sta.l !VSDA
+    sep #$20
+.both:
     lda #!SJINGLE               ; (its descent: SJINGLE frames after the start jingle's request, sp_wait)
     sta.l !CTIM
     lda #$00
@@ -2427,7 +2609,15 @@ sun_start:
     sta.l !COXV
     lda.w #!SOY
     sta.l !COYV
-    lda.w #!SEVERY
+    lda.l !CKIND
+    and.w #$00FF
+    cmp.w #$0002
+    bne +
+    lda.w #!VOX
+    sta.l !COXV
+    lda.w #!VOY
+    sta.l !COYV
++   lda.w #!SEVERY
     sta.l !SATK
     lda.w #$0000
     sta.l !SANG
@@ -2445,8 +2635,17 @@ sun_body:
     lda.l !CPH
     asl a
     tax
+    lda.l !CKIND
+    cmp #$02
+    beq +
     jsr (.phases,x)
-    jsr shots
+    bra ++
++   jsr (.vphases,x)
+++  lda.l !CKIND
+    cmp #$02
+    bne +
+    jsr v_doll_tick
++   jsr shots
     jsr booms
     jsr heart
     lda.l !CKM
@@ -2459,6 +2658,8 @@ sun_body:
     rtl
 .phases:
     dw sp_wait, sp_down, sp_intro, sp_fight, sp_hurt, sp_dying, sp_blink, sp_magnet, ph_sunk
+.vphases:                       ; 3-8's Freezer Venus: its fight, no Magnet Bomber at its end
+    dw sp_wait, sp_down, sp_intro, vp_fight, sp_hurt, sp_dying, vp_blink, sp_magnet, ph_sunk
 
 ; hidden until the start jingle is over: !SJINGLE frames after its request (SB5 asks for the music then; Unity's boss
 ; comes down once its intro jingle has played), or !SJMAX frames after sun_start without one
@@ -2568,8 +2769,10 @@ sp_intro:
 
 sp_fight:
     jsr sun_inv
+    lda.l !SBC                  ; refresh gaze once per three ticks, away from the bomb scan
+    bne +
     jsr sun_look
-    lda.l !CINV                 ; invulnerable after a hit: no flame counts
++   lda.l !CINV                 ; invulnerable after a hit: no flame counts
     bne +
     jsr flames
     bcs .hit
@@ -2670,7 +2873,7 @@ sp_fight:
 ; hurt: still with its damaged face and eyes (Unity's hurtStopDuration), blinking
 sp_hurt:
     jsr sun_inv
-    jsr sun_touch
+    jsr k_touch
     jsr tick
     bne +
     lda #$00
@@ -2679,6 +2882,13 @@ sp_hurt:
     sta.l !CWANT
     lda #$03
     sta.l !CPH
+    lda.l !CKIND                ; 3-8: after a hit, to a new place (its timer is spent: no wait / cast left half done)
+    cmp #$02
+    bne +
+    lda #$00
+    sta.l !VST
+    jsr v_form
+    jsr v_dest
 +   rts
 
 sp_dying:
@@ -3081,6 +3291,528 @@ sun_nmi:
     sta.l $002103
 +   rtl
 
+; ---- 3-8's boss: SB6 Unity's Freezer Venus (FreezerVenusBoss.cs), !CKIND = 2: 2-7's engine, its pictures (features/sunmask.py
+; VENUS: idle, hurt, ice, tornado, their casts, opening, closed in the Sun Mask's picture numbers), its center = its shadow (the
+; ground point: its flames, its touch). Unity's fight: it flies to a place (both axes at once, then the longer one), there it casts,
+; in turns, its tornado (after the nearest player, 6 s; a flame ends it: the heart's code) or its ice (a fan of 6 round down, gone
+; on a hard block: the stars' code), then flies to the next place: above the nearest player when one is above it, else 2-5
+; columns away, 4 times out of 5 in the upper half. The third attack calls four dolls down the open lanes.
+; Hard: retire active projectiles, invalidate both BG2 pose caches,
+; switch the picture bank and restore the queen's own colors.
+v_form:
+    lda.l !VHARD
+    beq .out
+    lda.l !VQUEEN
+    bne .out
+    lda.l !CHITS
+    cmp #7
+    bcs .out
+    lda #1
+    sta.l !VQUEEN
+    lda #0
+    sta.l !HA
+    sta.l !VAT
+    sta.l !VDOLL
+    ldx #7
+-   sta.l !SHA,x
+    dex
+    bpl -
+    rep #$20
+    lda.w #$FFFF
+    sta.l !CPIC
+    lda.w #!QLONG&$FFFF
+    sta.l !VSDA
+    sep #$20
+    lda.b #!QLONG>>16
+    sta.l !VSDB
+    lda #$FF
+    sta.l !CFL
+    lda #0
+    jsr setpal
+.out:
+    rts
+
+vp_fight:
+    jsr sun_inv
+    lda.l !CINV
+    bne +
+    jsr flames
+    bcc +
+    jmp sp_fight_hit
++   jsr v_touch
+    lda.l !VST
+    bne +
+    jmp vp_move
++   cmp #$01
+    beq vp_cast
+    jsr tick                    ; 2: after its attack
+    bne +
+    lda #!PWALK
+    sta.l !CWANT
+    jsr v_dest
+    lda #$00
+    sta.l !VST
++   rts
+
+vp_cast:
+    jsr tick
+    beq +
+    rts
++   lda.l !VQUEEN
+    beq .venus
+    lda.l !VAT
+    beq .ice
+    lda #!PKISS
+    sta.l !CWANT
+    jsr sun_heart
+    rep #$20
+    lda.w #108
+    sta.l !HT
+    lda.w #96
+    bra .next
+.venus:
+    lda.l !VAT
+    cmp #$02
+    beq .dolls
+    cmp #$00
+    bne .ice
+    lda #!PKISS                 ; its tornado (Cast4), at its ground point, the heart's slot
+    sta.l !CWANT
+    jsr sun_heart
+    rep #$20
+    lda.w #!VTWAIT
+    bra .next
+.dolls:
+    lda #!PWINK
+    sta.l !CWANT
+    jsr v_dolls
+    rep #$20
+    lda.w #90
+    bra .next
+.ice:
+    lda #!PWINK                 ; its ice (DollCast4)
+    sta.l !CWANT
+    lda #$00
+    sta.l !VDOLL
+    jsr v_ice
+    rep #$20
+    lda.w #!VIWAIT
+.next:
+    sta.l !CTIM
+    sep #$20
+    lda.l !VAT
+    inc a
+    cmp #$03
+    bcc +
+    lda #$00
++   sta.l !VAT
+    lda #$02
+    sta.l !VST
+.rts:
+    rts
+
+vp_move:
+    ldx #$00
+    jsr .axis
+    ldx #$02
+    jsr .axis
+    rep #$20
+    lda.l !CXP
+    cmp.l !VDX
+    bne .no
+    lda.l !CYP
+    cmp.l !VDY
+    bne .no
+    sep #$20
+    lda.l !VAT                  ; there: its cast
+    bne .ice
+    lda #!PANGRY                ; (picture 4: Cast0)
+    sta.l !CWANT
+    rep #$20
+    lda.w #!VTCAST
+    bra .go
+.ice:
+    lda #!PANGRY+1              ; (picture 5: DollCast2)
+    sta.l !CWANT
+    rep #$20
+    lda.w #!VICAST
+.go:
+    sta.l !CTIM
+    sep #$20
+    lda #$01
+    sta.l !VST
+    rts
+.no:
+    sep #$20
+    rts
+.axis:                          ; X = 0 x, 2 y: !VSPD toward it, not past it
+    rep #$20
+    lda.l !VDX,x
+    sec
+    sbc.l !CXP,x
+    beq .done
+    bpl .plus
+    cmp.w #-!VSPD
+    bcs .snap
+    lda.l !CXP,x
+    sec
+    sbc.w #!VSPD
+    bra .set
+.plus:
+    cmp.w #!VSPD
+    bcc .snap
+    lda.l !CXP,x
+    clc
+    adc.w #!VSPD
+    bra .set
+.snap:
+    lda.l !VDX,x
+.set:
+    sta.l !CXP,x
+.done:
+    sep #$20
+    rts
+
+; its next place (!VDX, !VDY): the nearest seat's cell when that seat is above it (Unity's TryChasePlayerAbove), else a
+; column 2-5 away (inside 1-13) and a row of 1-4 (about 4 times out of 5: Unity's upper half) or 1-11; a pillar's cell
+; (even, even) -> the row below
+v_dest:
+    jsr target
+    cpy #$FF
+    beq .free
+    lda $1872,y
+    clc
+    adc #$08
+    cmp.l !CYP+1
+    bcs .free
+    lda $182A,y                 ; (the seat's cell)
+    clc
+    adc #$08
+    lsr a
+    lsr a
+    lsr a
+    lsr a
+    sta.l !CT2
+    lda $1872,y
+    clc
+    adc #$08
+    lsr a
+    lsr a
+    lsr a
+    lsr a
+    sta.l !CT2+1
+    jmp .set
+.free:
+    jsl $C01DC4
+    sep #$30
+    sta.l !CT3
+    and #$03
+    clc
+    adc #$02                    ; 2-5 columns
+    sta.l !CT2
+    lda.l !CXP+1
+    lsr a
+    lsr a
+    lsr a
+    lsr a
+    sta.l !CT2+1                ; (its column now)
+    lda.l !CT3
+    bmi .left
+    lda.l !CT2+1                ; right, else left
+    clc
+    adc.l !CT2
+    cmp #14
+    bcc .col
+    lda.l !CT2+1
+    sec
+    sbc.l !CT2
+    bra .col
+.left:
+    lda.l !CT2+1                ; left, else right
+    sec
+    sbc.l !CT2
+    beq +
+    bpl .col
++   lda.l !CT2+1
+    clc
+    adc.l !CT2
+.col:
+    cmp #$01
+    bcs +
+    lda #$01
++   cmp #14
+    bcc +
+    lda #13
++   sta.l !CT2
+    jsl $C01DC4
+    sep #$30
+    sta.l !CT3
+    and #$0F
+    cmp #$0D                    ; 13-15 of 16: the whole field
+    bcs .all
+    lda.l !CT3
+    lsr a
+    lsr a
+    lsr a
+    lsr a
+    and #$03
+    clc
+    adc #!VROW0                 ; rows 5-8 (its picture rises 84 px over its ground point: higher, the HUD hides it)
+    bra .row
+.all:
+    lda.l !CT3
+    lsr a
+    lsr a
+    lsr a
+    lsr a
+    cmp #11
+    bcc +
+    sbc #$05
++   clc
+    adc #$01                    ; 1-11
+.row:
+    sta.l !CT2+1
+.set:
+    lda.l !CT2+1                ; (no higher than row !VROW0: a seat up there is chased from below)
+    cmp #!VROW0
+    bcs +
+    lda #!VROW0
+    sta.l !CT2+1
++   lda.l !CT2                  ; (a pillar: the row below)
+    ora.l !CT2+1
+    lsr a
+    bcs +
+    lda.l !CT2+1
+    inc a
+    sta.l !CT2+1
++   lda.l !CT2
+    asl a
+    asl a
+    asl a
+    asl a
+    clc
+    adc #$08
+    sta.l !VDX+1
+    lda.l !CT2+1
+    cmp #12
+    bcc +
+    lda #11
++   asl a
+    asl a
+    asl a
+    asl a
+    clc
+    adc #$08
+    sta.l !VDY+1
+    lda #$00
+    sta.l !VDX
+    sta.l !VDY
+    rts
+
+ ; Four closest odd columns (continuous corridors), ties toward the left.
+v_dolls:
+    lda #$01
+    sta.l !VDOLL
+    lda #$00
+    sta.l !VDAGE
+    ldx #$07
+-   sta.l !SHA,x
+    dex
+    bpl -
+    lda.l !CXP+1
+    dec a
+    and #$E0
+    sec
+    sbc #$30
+    bpl +
+    lda #$10
++   cmp #$71
+    bcc +
+    lda #$70
++   sta.l !CT0
+    ldx #$06
+-   lda.l !CT0
+    sta.l !SHX+1,x
+    clc
+    adc #$20
+    sta.l !CT0
+    lda.l !CYP+1
+    sta.l !SHY+1,x
+    rep #$20
+    lda.w #$0000
+    sta.l !SHVX,x
+    lda.w #150                  ; 2.2 cells/s
+    sta.l !SHVY,x
+    sep #$20
+    lda #$00
+    sta.l !SHX,x
+    sta.l !SHY,x
+    dex
+    dex
+    bpl -
+    lda #$01
+    ldx #$03
+-   sta.l !SHA,x
+    dex
+    bpl -
+    rts
+
+v_doll_tick:
+    lda.l !VDOLL
+    beq .out
+    lda.l !VDAGE
+    inc a
+    sta.l !VDAGE
+    cmp #28
+    beq .jump
+    cmp #40
+    bne .out
+    rep #$20
+    lda.w #451                  ; charge at triple speed after 0.2 s
+    bra .set
+.jump:
+    rep #$20
+    lda.w #0
+.set:
+    sta.l !SHVY
+    sta.l !SHVY+2
+    sta.l !SHVY+4
+    sta.l !SHVY+6
+    sep #$20
+.out:
+    rts
+
+; its ice: 6 at its ground point (Unity's fan, -65 .. 65 degrees round down)
+v_ice:
+    rep #$30
+    ldx.w #10
+-   lda.l !CXP
+    sta.l !SHX,x
+    lda.l !CYP
+    sta.l !SHY,x
+    lda.l .vx,x
+    sta.l !SHVX,x
+    lda.l .vy,x
+    sta.l !SHVY,x
+    dex
+    dex
+    bpl -
+    sep #$30
+    ldx #$05
+    lda #$01
+-   sta.l !SHA,x
+    dex
+    bpl -
+    lda #$00
+    sta.l !SHA+6
+    sta.l !SHA+7
+    rts
+.vx:
+    dw !VIVX
+.vy:
+    dw !VIVY
+
+; its touch (a box of 2 x !VRAD at its ground point) -> !CKM; the Sun Mask's own (sun_touch) on 2-7
+k_touch:
+    lda.l !CKIND
+    cmp #$02
+    beq v_touch
+    jmp sun_touch
+v_touch:
+    lda.l !CXP+1
+    sta.l !CTX
+    lda.l !CYP+1
+    sec
+    sbc #!VBODY
+    sta.l !CTY
+    lda #!VRAD
+    sta.l !CRAD
+    jmp touch
+
+; blinking out, then its end (ph_sunk) at once: no Magnet Bomber
+vp_blink:
+    jsr tick
+    beq .gone
+    and #$04
+    beq +
+    lda #$01
++   sta.l !CVIS
+    rts
+.gone:
+    lda #$00
+    sta.l !CVIS
+    sta.l !HA
+    sta.l !MON
+    lda #$10
+    sta.l !CTIM
+    lda #$00
+    sta.l !CTIM+1
+    lda #$08
+    sta.l !CPH
+    rts
+
+; its tornado (from sun_hoam, DB = $7E, M/X 8-bit): two 16 x 16 halves (cells 9 / 10 and 12 / 13: its two pictures; 11 its end)
+v_hoam:
+    lda.l !VQUEEN
+    beq .twister
+    lda #$06
+    sta.l !CT3
+    lda #$00
+    sta.l !CT3+1
+    bra .draw
+.twister:
+    lda.l !HA
+    cmp #$01
+    beq +
+    lda #!THEART+4
+    sta.l !CT3
+    lda #$00
+    sta.l !CT3+1                ; (no upper half)
+    bra ++
++   lda.l !HT
+    and #$04
+    lsr a
+    clc
+    adc #!THEART
+    sta.l !CT3
+    clc
+    adc #$06
+    sta.l !CT3+1
+++
+.draw:
+    lda #$00
+    sta.l !OTL+1
+    sta.l !OFL
+    lda.l !CT3
+    sta.l !OTL
+    rep #$20
+    lda.l !HX
+    xba
+    and.w #$00FF
+    sec
+    sbc.w #8
+    sta.l !OFX
+    lda.l !HY
+    xba
+    and.w #$00FF
+    sec
+    sbc.w #8
+    sta.l !OFY
+    sep #$20
+    jsr spr
+    lda.l !CT3+1
+    beq .rts
+    sta.l !OTL
+    rep #$20
+    lda.l !OFY
+    sec
+    sbc.w #16
+    sta.l !OFY
+    sep #$20
+    jsr spr
+.rts:
+    rts
+
 sun_inv:
     lda.l !CINV
     beq +
@@ -3094,8 +3826,6 @@ sun_inv:
 sun_touch:
     ldx #$00
 .seat:
-    jsr alive
-    bcc .next
     lda $182A,x
     clc
     adc #$08
@@ -3114,6 +3844,8 @@ sun_touch:
     cmp #!SRAD
     bcs .next
     sta.l !CT1+1
+    jsr alive
+    bcc .next
     jsr dist2
     cmp.w #!SRAD*!SRAD
     sep #$20
@@ -3869,6 +4601,16 @@ heart:
     lda #$00
     sta.l !HA
     rts
++   lda.l !CKIND                ; 3-8's tornado: it kills (Unity's FreezerVenusProjectile)
+    cmp #$02
+    bne +
+    lda.l !HX+1
+    sta.l !CTX
+    lda.l !HY+1
+    sta.l !CTY
+    lda #!VRAD
+    sta.l !CRAD
+    jsr touch
 +   lda.l !HY+1
     cmp #$D0
     bcs .move
@@ -3899,7 +4641,11 @@ heart:
 .burnt:
     lda #$02
     sta.l !HA
-    lda.l !CPH                  ; angry in its fight, also when the same flame hurt it (hurt, then angry)
+    lda.l !CKIND                ; (3-8's tornado: only gone)
+    cmp #$02
+    bne +
+    rts
++   lda.l !CPH                  ; angry in its fight, also when the same flame hurt it (hurt, then angry)
     cmp #$03
     beq ++
     cmp #$04
@@ -3943,6 +4689,13 @@ heart:
     lda.l !CT0+1
     beq +
     ldx #$02
++   lda.l !CKIND                ; (3-8's tornado: its own speed)
+    cmp #$02
+    bne +
+    inx
+    inx
+    inx
+    inx
 +   rep #$20
     lda.l .speed,x
     sta.l !CT1
@@ -3977,7 +4730,7 @@ heart:
     lda #$00
     rts
 .speed:
-    dw !SHV, !SHVD
+    dw !SHV, !SHVD, !VTV, !VTVD
 .cx:
     db -6, 6, -6, 6
 .cy:
@@ -3989,7 +4742,11 @@ sun_oam:
     sta.l !SROT
     jsr sun_hoam                ; (OAM order: its heart over its eyes)
     jsr sun_moam
+    lda.l !CKIND                ; (3-8's Freezer Venus: no eyes)
+    cmp #$02
+    beq +
     jsr sun_eyes
++
     lda.l !CPH                  ; then its BG2 buffer and BG2 on / off from the same state as the eyes, for sun_nmi
     cmp #$08                    ; to set in the NMI that sends this OAM (SB5's line IRQ sends $0369 / $030F every
     bcs .rts                    ; frame, its NMI the OAM only after a whole main loop: set here, a lag frame showed
@@ -4118,6 +4875,12 @@ sun_eyes:
 sun_hoam:
     lda.l !HA
     beq .rts
+    lda.l !CKIND
+    cmp #$02
+    bne .heart
+    jmp v_hoam
+.heart:
+    lda.l !HA
     cmp #$01
     beq +
     lda #!THEART+4              ; breaking
@@ -4154,8 +4917,8 @@ sun_hoam:
 ; words (+ the buffer's first tile); the rest of the 32 x 32 map stays blank (clown_start). M/X 8-bit.
 sun_loadpic:
     phb
-    pea.w (!SBANK<<8)|!SBANK
-    plb
+    lda.l !VSDB                 ; (the Sun Mask's or the Freezer Venus's pictures)
+    pha
     plb
     rep #$30
     lda.l !CT3
@@ -4173,10 +4936,12 @@ sun_loadpic:
     lda.l !CSHW
     and.w #$00FF
     asl a
-    tax
-    lda.w !SDATA,x
     clc
-    adc.w #!SDATA
+    adc.l !VSDA
+    tax
+    lda.w $0000,x
+    clc
+    adc.l !VSDA
     tay
     lda.w $0000,y
     and.w #$00FF
@@ -4221,7 +4986,7 @@ sun_loadpic:
     sta.l !CMP
     lda.w $0000,y
     clc
-    adc.w #!SDATA
+    adc.l !VSDA
     tay
 !i = 0
 while !i < 32

@@ -868,6 +868,12 @@ ach_op:
     sep #$20
     jsr init
     pla
+if !CRED_OP
+    cmp #$30                        ; $30-: the credits (asm/credits.asm)
+    bcc +
+    jml !CRED_OP
++
+endif
     cmp #$10
     bne +
     jmp scene_setup

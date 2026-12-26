@@ -85,6 +85,16 @@ if !BOSSCH
     SEC
     RTS
 .notboss
+if !BOSSCH2
+    CMP #!BOSSST2                   ; 3-7 / 3-8: the Pretty Bomber (character 11)
+    BEQ +
+    CMP #!BOSSST3
+    BNE .notboss2
++   LDX.b #3*!BOSSCH2
+    SEC
+    RTS
+.notboss2
+endif
     LDA #!BOSSRIV
 .char
 endif
@@ -496,6 +506,37 @@ enemy_map:
     BEQ .type7
     JMP .egg
 .type7
+if !LOCN != 0
+; World 3's room stages from 3-3 (features/sb1_enemies.py LOCAL): an animation from !ENANIMFIRST is one of the stage's own
+; kinds, its mapping (from 1) in the stage's own table (!LOCTAB: 6 bytes a stage from !LOCST, bank 0 = none)
+    LDA $049F,Y
+    BEQ .glob
+    LDA $079F,Y
+    CMP #!ENANIMFIRST
+    BCC .glob
+    LDA.l $7E1031
+    SEC
+    SBC #!LOCST
+    CMP #!LOCN
+    BCS .glob
+    PHX
+    PHP
+    JSR enemy_loc
+    LDA.l !LOCTAB,X
+    BEQ .none
+    STA $5D
+    REP #$20
+    LDA.l !LOCTAB+1,X
+    STA $5B
+    PLP
+    PLX
+    SEC
+    RTS
+.none
+    PLP
+    PLX
+.glob
+endif
     LDA $049F,Y
     CMP #!ENMAPFIRST
     BCS +
@@ -629,6 +670,21 @@ endif
     CLC
     RTS
 
+if !LOCN != 0
+enemy_loc:                      ; A = stage - !LOCST -> X = its !LOCTAB offset; M 8-bit, X 16-bit after (the caller's PLP puts them back)
+    REP #$30
+    AND #$00FF
+    ASL
+    PHA
+    ASL
+    CLC
+    ADC 1,S
+    TAX
+    PLA
+    SEP #$20
+    RTS
+endif
+
 ; (bomber_anim: the table's bank is at 3,S under this call's return address)
 enemy_anim:
     LDA $04FF,Y
@@ -637,6 +693,32 @@ enemy_anim:
     LDA $079F,Y
     CMP #!ENANIMFIRST
     BCC .no
+if !LOCN != 0
+    LDA.l $7E1031               ; (a stage's own kinds: enemy_map)
+    SEC
+    SBC #!LOCST
+    CMP #!LOCN
+    BCS .glob
+    PHX
+    PHP
+    JSR enemy_loc
+    LDA.l !LOCTAB+3,X
+    BEQ .none
+    REP #$20
+    LDA.l !LOCTAB+4,X
+    STA $5B
+    SEP #$20
+    LDA.l !LOCTAB+3,X
+    PLP
+    PLX
+    STA 3,S
+    SEC
+    RTS
+.none
+    PLP
+    PLX
+.glob
+endif
     LDA #!ENANIM
     STA 3,S
     REP #$20
@@ -779,16 +861,55 @@ pal_lookup:
 if !W1PAL                           ; set 4 ids $F0+: World 1's own stage palettes (features/sb1_stages.py ext)
     CMP #$04
     BNE .notw1
-    CPY #$EF
+    CPY #$DF
     BCC .notw1
     REP #$20
     LDA.w #(!W1PAL-2*$EF)&$FFFF
+    CPY #$EF
+    BCS .w1hi
+    LDA.w #(!W1PAL-2*$CF)&$FFFF     ; ids $E0-$EF: entries 16-31 (features/sb1_stages.py next_id)
+.w1hi
     STA $A8
     SEP #$20
     LDA.b #!W1PAL>>16
     STA $AA
-    BRA +
+if !LOCN != 0
+    BRA .done30
+else
+    REP #$30
+    RTL
+endif
 .notw1
+endif
+if !LOCN != 0                       ; set 8 ids !LPAL / + 1 on a stage with kinds of its own (features/sb1_enemies.py LOCAL):
+    CMP #$08                        ; that stage's colors (!LPALTAB: its table's base, a word a stage from !LOCST, 0 = none)
+    BNE .notloc
+    CPY.b #!LPAL-1
+    BCC .notloc
+    CPY.b #!LPAL+1
+    BCS .notloc
+    LDA.l $7E1031
+    SEC
+    SBC #!LOCST
+    CMP #!LOCN
+    BCS .loc8
+    ASL
+    TAX
+    REP #$20
+    LDA.l !LPALTAB,X
+    BEQ .loc16
+    STA $A8
+    SEP #$20
+    LDA.b #!LPALTAB>>16
+    STA $AA
+.done30
+    REP #$30
+    RTL
+.loc16
+    SEP #$20
+.loc8
+    LDA #$08
+.notloc
 endif
 if !BGTAB
     CMP #$03

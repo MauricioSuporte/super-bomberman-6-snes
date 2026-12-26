@@ -24,7 +24,7 @@
 ;   w3s_task starts it as the screen lights up; until the fight starts ($0AEE: "STAGE 3-1" is on BG3) the words on that
 ;   text, last in each frame's list, are not sent; the pause clears it, then it goes on round the
 ;   menu's panel (w3s_rainp, from asm/pause.asm's NMI part, after the menu's rows: whole lines); a forced blank (the stage being left) or another mode ends it.
-; Assembled once per stage (world3.stage_code): 3-1 (!S32 = 0: rain, wakes, water), then 3-2 (!S32 = 1, !STAGE its own
+; Assembled once per stage (world3.stage_code): 3-1 (!KIND = 0: rain, wakes, water), then 3-2 (!KIND = 1, !STAGE its own
 ;   tables); the hooks point at 3-2's, whose entries go on to 3-1's (!P*) on any other stage. 3-2's own (SB6 Unity's
 ;   Stage_3-2 room 1): w3s_rain = its lava (lava) and the heat's clock; w3s_heat (NMI, $C0:F438, SB5's HDMA enable): the
 ;   field's BG1 / BG2 scrolled -1 / 0 / 1 pixel per line by HDMA channels 3 / 4 (tables world3.heat_tables; from line
@@ -74,6 +74,11 @@ org !ORG
 !LQ   = $7FE114               ;   (scratch word)
 !LK   = $7FE116               ;   SB5's object that keeps their tiles + 1
 !RO   = $7FE11D               ;   the cart's last rolling sound ($0069 then: cart_tick)
+!XS   = $7FE1B0               ; 3-4 / 3-5's sand / snow (!WX): its chunks sent (!XN = all)
+!XR   = $7FE1B1               ;   frames before the map is sent again (after a pause)
+!XH   = $7FE1B2               ;   (word) BG3 H scroll . 1/256
+!XV   = $7FE1B4               ;   (word) its V phase . 1/256 (0 - !XPER)
+!XT   = $7FE1B6               ;   its HDMA 3 table (12 bytes)
 !WC   = $7FE107               ; the water: its frame (48 a round), scratch
 !WC2  = $7FE10C
 !RE   = $7FFDFD               ; (word) the end of its frame's ripples
@@ -83,7 +88,7 @@ org !ORG
 w3s_start:
     php
     sep #$30
-if !S32
+if !CHAIN
     lda.l $7E1031
     cmp #!STAGE
     beq +
@@ -101,9 +106,20 @@ endif
     sta.l !PEND
     sta.l !RN
     sta.l !WC
-if !S32
+if !KIND
     sta.l !LP
     sta.l !HC
+if !HEAT
+    rep #$20
+    lda.w #!HTAB
+    sta.l !HT
+    sep #$20
+endif
+endif
+if !KIND == 2
+    jsr gim_start               ; (the stage's gimmicks: asm/w3gim.asm)
+endif
+if !KIND == 1
     sta.l $7FE120               ; (a Grein's copies: asm/w24.asm !KON)
     ldx #$0E
 -   sta.l !LT,x
@@ -111,10 +127,6 @@ if !S32
     bpl -
     lda #$01
     sta.l !LT+1                 ; (the first leap ~5 s after the start)
-    rep #$20
-    lda.w #!HTAB
-    sta.l !HT
-    sep #$20
     ldx #$00                    ; the rails ($1BB2: SB5's mine cart follows them): [cell, ways]
 -   lda.l rails,x
     cmp #$FF
@@ -132,7 +144,7 @@ if !S32
     dl w3s_leap
     db $60
     sep #$30
-else
+elseif !KIND == 0
     jsl !WRESET                 ; (asm/w3water.asm)
 endif
     lda #!STAGE+3               ; not cleared yet: its exit's celebration, the Hall's chip part reveal (world3.PEND)
@@ -297,6 +309,9 @@ w3s_task:
     clc
     adc #!BIAS
     sta $1D50
+if !KIND == 2
+    jsr gim_map                 ; (asm/w3gim.asm)
+endif
     lda #$01
     sta.l !STEP
     brl .out
@@ -310,7 +325,7 @@ w3s_task:
     sta.l !RT
     ldx #$00
     jsr roofs
-if !S32 == 0
+if !KIND == 0
     lda #$02                    ; the flames on the field's own layer (BG2) under it: SB5's $0F61 = layer, $1D1A bit 1
     sta.l $7E0F61               ; off = a cell's flame gone draws the field's metatile ($C5:1F71)
     lda.l $7E1D1A
@@ -325,7 +340,7 @@ endif
     lda #$00
     sta.l !RF
     sta.l !RF+1
-    lda #$01+!S32               ; (3-2: no tiles to send)
+    lda #$01+!CHAIN               ; (3-2 on: no tiles to send)
     sta.l !RN
 +
     ldx #$00                    ; core 0
@@ -570,7 +585,7 @@ watert:
 w3s_open:
     php
     sep #$30
-if !S32
+if !CHAIN
     lda.l $7E1031
     cmp #!STAGE
     beq +
@@ -641,7 +656,7 @@ w3s_seq:
 exitw:
     lda.l $7E1CC8
     bpl .out
-if !S32 == 0
+if !KIND == 0
     jsl !WOFF                   ; (the windows are the celebration's)
 endif
     lda.l !PEND
@@ -698,8 +713,22 @@ roofs:
 ; JSL from $C5:1F68 (a flame gone from cell $AE where the flames have their own layer; SB5 draws metatile 0, see-through,
 ; there; M/X 8-bit): A = the roof's metatile of that cell on this stage (0 elsewhere), B = 0. Keeps X.
 w3s_none:
-if !S32
+if !CHAIN
     lda.l $7E1031
+if !LAST
+    ; Only the six core rooms use these hooks. Skip the chain on every other stage.
+    cmp #$2B
+    bcc .outside
+    cmp #!STAGE
+    bcc .room
+    beq .room
+.outside:
+    lda #$00
+    xba
+    lda #$00
+    rtl
+.room:
+endif
     cmp #!STAGE
     beq +
     jml !PNONE
@@ -712,6 +741,14 @@ endif
     bne .zero
     phx
     ldx $AE
+if !IGLU
+    jsr iglu_cell
+    bcc +
+    plx
+    lda #$00
+    rtl
++
+endif
     lda.l !STEP
     cmp #$02                    ; (2-4: opened)
     bcs +
@@ -729,8 +766,20 @@ endif
 ; stage a cell all under the roof (its four quadrants keep the roof: quads); keeps X
 w3s_dense:
     lda.l $7E1031
+if !LAST
+    ; Only the six core rooms use these hooks. Skip the chain on every other stage.
+    cmp #$2B
+    bcc .outside
     cmp #!STAGE
-if !S32
+    bcc .room
+    beq .room
+.outside:
+    clc
+    rtl
+.room:
+endif
+    cmp #!STAGE
+if !CHAIN
     beq +
     jml !PDENSE
 +
@@ -748,6 +797,13 @@ endif
 
 ; A = the quadrants of cell X (8-bit) that keep the roof over a flame (bits 0-3: TL TR BL BR), before / after the room opens
 quads:
+if !IGLU
+    jsr iglu_cell               ; (an igloo's roof away: asm/w3gim.asm)
+    bcc +
+    lda #$00
+    rts
++
+endif
     lda.l !STEP
     cmp #$02                    ; (2-4: opened)
     bcs +
@@ -764,9 +820,21 @@ quads:
 ; $C5:1F77 (M/X 8-bit, $AE = cell, A = metatile or flame word): SB5's JSL $C0420A (the cell's 4 words queued); on this stage
 ; the quadrants of a cell under the roof then keep its roof's words ([$99]: the theme's metatiles) over the flame
 w3s_flame:
-if !S32
+if !CHAIN
     pha
     lda.l $7E1031
+if !LAST
+    ; Only the six core rooms use these hooks. Skip the chain on every other stage.
+    cmp #$2B
+    bcc .outside
+    cmp #!STAGE
+    bcc .room
+    beq .room
+.outside:
+    pla
+    jml $C0420A
+.room:
+endif
     cmp #!STAGE
     beq +
     pla
@@ -837,8 +905,11 @@ endif
 
 ; ---- the Bubble Chip's crash ----
 crash_start:                    ; (M/X 8-bit) a free OBJ page for the piece, its tiles queued
-if !S32
+if !KIND == 1
     jsl !GREOFF                 ; (a Grein's copies are on one: asm/w24.asm)
+endif
+if !KIND == 2 && !ELEC
+    jsr elec_off                ; (3-6's electricity: over, its page given back, asm/w3gim.asm)
 endif
     ldx #$0F
 -   lda.l $7E1D00,x
@@ -914,13 +985,30 @@ w3s_oam:
     php
     sep #$30
     lda.l $7E1031
+if !LAST
+    ; Only the six core rooms use these hooks. Skip the chain on every other stage.
+    cmp #$2B
+    bcc .outside
     cmp #!STAGE
-if !S32
+    bcc .room
+    beq .room
+.outside:
+    plp
+    rtl
+.room:
+endif
+    cmp #!STAGE
+if !CHAIN
     beq +
     plp
     jml !POAM
-+   jsl !GREOAM                 ; a Grein's copies (asm/w24.asm)
++
+endif
+if !KIND == 1
+    jsl !GREOAM                 ; a Grein's copies (asm/w24.asm)
     jsr leap_oam                ; the volcanoes' flames
+elseif !KIND == 2
+    jsr gim_oam                 ; (the stage's gimmicks)
 else
     bne +
     jsl !WTICK                  ; the seats in the water (asm/w3water.asm)
@@ -941,7 +1029,7 @@ endif
 +   plp
     rtl
 
-if !S32 == 0
+if !KIND == 0
 ; (after SB5's OAM builder; M/X 8-bit) the shadow of the Frog in the air (asm/w24.asm sb6_toad), on the ground, after the last
 ; entry used: an 8 x 8 sprite and the same mirrored, in its tiles and colors
 toad_oam:
@@ -1201,13 +1289,20 @@ thrown:                         ; (M/X 16-bit) A = frame
     clc
     adc #!CRX-8
     sta.w $08BF+4*!SLOT,y
-    lda.l !CRL|!CRPATH+1,x
-    cmp #$80                    ; (over the HUD: hidden)
-    bne +
-    lda #$E0
-    bra ++
-+   clc
+    lda.l !CRL|!CRPATH+1,x      ; (its top over the HUD, line < 24: hidden; dy signed)
+    bmi .up
+    clc
     adc #!CRY-8
+    bra .top
+.up:
+    clc
+    adc #!CRY-8
+    bcc .hid
+.top:
+    cmp #24
+    bcs ++
+.hid:
+    lda #$E0
 ++  sta.w $08C0+4*!SLOT,y
     lda.l !VRW
     sta.w $08C1+4*!SLOT,y
@@ -1235,12 +1330,24 @@ thrown:                         ; (M/X 16-bit) A = frame
     jsr high
     rts
 
-if !S32
+if !KIND
 ; ---- 3-2's lava and heat (NMI, every frame of the stage, the pause's too) ----
 w3s_rain:
     php
     sep #$30
     lda.l $7E1031
+if !LAST
+    ; Only the six core rooms use these hooks. Skip the chain on every other stage.
+    cmp #$2B
+    bcc .outside
+    cmp #!STAGE
+    bcc .room
+    beq .room
+.outside:
+    plp
+    jml !RNEXT
+.room:
+endif
     cmp #!STAGE
     beq +
     plp
@@ -1252,7 +1359,12 @@ w3s_rain:
     lda #$00
     sta.l !RN
     bra .next
-+   lda.l !HC                   ; the heat's wave: a line down every !HSTEP frames
++
+if !WX
+    jsr wx_nmi                  ; the sand / snow layer's data, its scroll
+endif
+if !HEAT
+    lda.l !HC                   ; the heat's wave: a line down every !HSTEP frames
     inc a
     cmp #!HSTEP
     bcc +
@@ -1267,6 +1379,7 @@ w3s_rain:
     sep #$20
     lda #$00
 +   sta.l !HC
+endif
     lda.l $7E1D1D               ; (paused: the menu's first NMIs need the whole VBlank, as on 3-1)
     beq .run
     lda.l !RN
@@ -1285,6 +1398,72 @@ w3s_rain:
 .next:
     plp
     jml !RNEXT
+
+if !WX
+; ---- 3-4's sand / 3-5's snow (features/w3weather.py): BG3 map rows 28-55 under the HUD, shown by HDMA 3 (w3s_heat) ----
+wx_nmi:                         ; (NMI, M/X 8-bit) a chunk of its tiles / map a frame, then its scroll moves on
+    lda.l $7E1D1D               ; paused: SB5's resume clears BG3 rows 3-31: the map again, 20 frames after it
+    beq +
+    lda #20
+    sta.l !XR
+    lda.l !XS
+    cmp #!XMAP0
+    bcc ++
+    lda #!XMAP0
+    sta.l !XS
+++  rts
++   lda.l !XR
+    beq +
+    dec a
+    sta.l !XR
+    rts
++   lda.l !XS
+    cmp #!XN
+    bcs .move
+    asl a
+    tax
+    rep #$20
+    lda.l xsrc,x
+    sta $4302
+    lda.l xvr,x
+    sta $2116
+    lda.l xsz,x
+    sta $4305
+    lda.w #$1801
+    sta $4300
+    sep #$20
+    lda #!XBANK
+    sta $4304
+    lda #$80
+    sta $2115
+    lda #$01
+    sta $420B
+    lda.l !XS
+    inc a
+    sta.l !XS
+    rts
+.move:
+    rep #$20
+    lda.l !XH
+    clc
+    adc.w #!XHS
+    sta.l !XH
+    lda.l !XV
+    sec
+    sbc.w #!XVS
+    bpl +
+    clc
+    adc.w #256*!XPER
++   sta.l !XV
+    sep #$20
+    rts
+xsrc:
+    dw !XSRC
+xvr:
+    dw !XVR
+xsz:
+    dw !XSZ
+endif
 
 w3s_rainp:                      ; (JSL from asm/pause.asm pause_nmi, the menu's rows sent)
     lda.l $7E1031
@@ -1353,8 +1532,28 @@ wsz:
 
 w3s_heat:                       ; (JSL in the NMI for SB5's LDA $0AEA / STA $420C; M 8-bit, DB $80)
     lda.l $7E1031
+if !LAST
+    ; Only the six core rooms use these hooks. Skip the chain on every other stage.
+    cmp #$2B
+    bcc .outside
     cmp #!STAGE
+    bcc .room
+    beq .room
+.outside:
+    lda.l $7E0AEA
+    sta $420C
+    rtl
+.room:
+endif
+    cmp #!STAGE
+if !PHEAT
+    beq +
+    jml !PHEAT                  ; (the copy before's)
++
+else
     bne .no
+endif
+if !HEAT
     lda.l !RN
     cmp #$02
     bcc .no
@@ -1379,11 +1578,63 @@ w3s_heat:                       ; (JSL in the NMI for SB5's LDA $0AEA / STA $420
     ora #$18
     sta $420C
     rtl
+endif
+if !WX
+    lda.l !XS                   ; the layer: all sent, the fight on, not paused
+    cmp #!XN
+    bcc .no
+    lda.l !XR
+    bne .no
+    lda.l $7E1D1D
+    bne .no
+    lda.l !RN
+    cmp #$02
+    bcc .no
+    lda.l $7E0AEE               ; (0: the start's "STAGE 3-n" on BG3's rows 14-15)
+    and #$7F
+    beq .no
+    lda $4212
+    bpl .no
+    rep #$20                    ; [40 lines: the HUD's line 0 (H 0, V $FFFC)] [1: H, V from line 40] [end]
+    lda.w #$0028
+    sta.l !XT
+    lda.w #$FC00
+    sta.l !XT+2
+    lda.w #$01FF
+    sta.l !XT+4
+    lda.l !XH
+    xba
+    and.w #$00FF
+    sta.l !XT+6
+    lda.l !XV
+    xba
+    and.w #$00FF
+    clc
+    adc.w #!XBASE
+    sta.l !XT+8
+    lda.w #$0000
+    sta.l !XT+10
+    lda.w #!XT
+    sta $4332
+    sep #$20
+    lda #$03                    ; (BG3HOFS twice, BG3VOFS twice)
+    sta $4330
+    lda #$11
+    sta $4331
+    lda.b #!XT>>16
+    sta $4334
+    lda.l $7E0AEA
+    ora #$08
+    sta $420C
+    rtl
+endif
 .no:
     lda.l $7E0AEA
     sta $420C
     rtl
+endif
 
+if !KIND == 1
 ; ---- 3-2's mine cart: SB5's task $C5:5D06 on the rails of `rails` ----
 cart_obj:                       ; (JSL at $C5:5F35, Y = its object; M/X 8-bit) its tiles, colors, animations
     lda $102F
@@ -1779,7 +2030,9 @@ leap_oam:                       ; (after SB5's OAM builder; M/X 8-bit) the flame
     db $02,$08,$20,$80
 leapt:
     incbin "!LEAPT"
-else
+endif
+
+if !KIND == 0
 ; ---- the rain (NMI; DB a bank with the PPU's registers) ----
 w3s_rain:
     php
@@ -2036,6 +2289,10 @@ rzero:
     db $00
 endif
 
+if !KIND == 2
+incsrc "w3gim.asm"              ; 3-3 on: their gimmicks (gim_start, gim_oam, per !STAGE)
+endif
+
 roof:                           ; [cell, roof metatile] ... $FF: drawn on BG1 when the map is in
     db !ROOF
     db $FF
@@ -2060,8 +2317,16 @@ print "SYM w3s_oam ", hex(w3s_oam)
 print "SYM w3s_none ", hex(w3s_none)
 print "SYM w3s_dense ", hex(w3s_dense)
 print "SYM w3s_flame ", hex(w3s_flame)
-if !S32
+if !KIND
 print "SYM w3s_heat ", hex(w3s_heat)
+endif
+if !KIND == 2
+if !PUSH
+print "SYM gim_pads ", hex(gim_pads)
+print "SYM gim_old ", hex(gim_old)
+endif
+endif
+if !KIND == 1
 print "SYM cart_obj ", hex(cart_obj)
 print "SYM cart_tick ", hex(cart_tick)
 print "SYM cart_roll ", hex(cart_roll)

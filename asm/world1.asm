@@ -66,8 +66,9 @@ w1_op:
     bne +
     jmp .queue
 +   dec a
-    beq .touch
-    dec a
+    bne +
+    jmp .touch
++   dec a
     dec a
     bne +
     jsr stand_start             ; 4: the stands blink (1-6's Golden Bomber)
@@ -124,7 +125,19 @@ endif
     beq .w3start
     cmp #15-10
     beq .w3hall
+    cmp #16-10
+    beq .w3boss
     brl .forget
+.w3boss:
+    rep #$20                    ; 16: 3-7 / 3-8 clear (its rival dead): boss_end, then the Hall
+    lda.w #$0000
+    sta.l !CNT
+    sep #$20
+    jsl $C020A1
+    dl boss_end
+    db $60
+    plp
+    rtl
 .w3hall:
     jsl !W3HALLSTART            ; 15: the World 3 Hall (asm/w3hall.asm)
     plp
@@ -225,18 +238,20 @@ center:
     lda.l $7E1031
     jsr w3st
     bcs +
-    lda.l $7E1031
-    cmp #!LAVAST
-    beq .lava
-    lda #!W3DOORY               ; World 3: the pedestal's middle (world3.DOOR)
-    sta.l !DY
-    rts
-.lava:
-    lda #!LAVADOORX             ; 3-2's (world3.DOOR32)
+    lda.l $7E1031               ; World 3: the pedestal's middle (world3.SPECS door), per stage
+    sec
+    sbc #!W3FIRST
+    phx
+    asl a
+    tax
+    lda.l w3doors,x
     sta.l !DX
-    lda #!LAVADOORY
+    lda.l w3doors+1,x
     sta.l !DY
+    plx
     rts
+w3doors:
+    db !W3DOORS
 +   lda.l $7E1031               ; 2-1, 2-2: their gate's opening (a wall until it opens)
     cmp #!GATESTAGE4
     bne +
@@ -295,9 +310,12 @@ portal_task:
     and #$C0
     bne .wait
 .slots:
-    lda.l $7E1031               ; (3-2: in the enemies' palette; every slot may be taken)
-    cmp #!LAVAST
-    beq .make
+    lda.l $7E1031               ; (3-2 on: in the enemies' palette; every slot may be taken)
+    cmp #!W3FIRST
+    beq +
+    jsr w3st
+    bcc .make
++
     ldx #$03                    ; a free palette slot 3-7 (else SB5's failure path would move P3/P4)
 -   lda.l $7E2B10,x
     beq +
@@ -436,20 +454,17 @@ w1_kind:
     sta $C9
     lda.b #(!GATEKIND>>8)&$FF
     sta $CA
-    lda.l $7E1031
-    cmp #!W3FIRST               ; 3-1, 3-2: in the enemies' tiles and colors (world3.exit_kind)
-    bne ++
-    lda.b #!EXITKIND1&$FF
+    lda.l $7E1031               ; World 3: in each stage's enemies' tiles and colors (world3.exit_kind)
+    jsr w3st
+    bcs +
+    phx
+    asl a
+    tax
+    lda.l w3exits,x
     sta $C9
-    lda.b #(!EXITKIND1>>8)&$FF
+    lda.l w3exits+1,x
     sta $CA
-    rtl
-++  cmp #!LAVAST
-    bne +
-    lda.b #!EXITKIND&$FF
-    sta $C9
-    lda.b #(!EXITKIND>>8)&$FF
-    sta $CA
+    plx
     rtl
 +   lda.l $7E1031
     cmp #!GATESTAGE2
@@ -460,6 +475,9 @@ w1_kind:
     sta $CA
 ++  rtl
 endif
+
+w3exits:                        ; (world3.exit_kind: kind words of bank $C0, per World 3 stage)
+    dw !W3EXITS
 
 ; A = stage: C clear = a World 3 stage ($2B-$32, world3.STAGES)
 w3st:
@@ -632,6 +650,8 @@ knight_hit:
     cmp #!CLOWN_TYPE
     beq ++
     cmp #!SUN_TYPE
+    beq ++
+    cmp #!VEN_TYPE              ; (3-8's Freezer Venus: the same engine)
     bne +
 ++  jsl !CLOWNHIT
     bcc .none
@@ -711,11 +731,20 @@ arc_entry:
     bne .orig
     tya
     cmp #$EF
-    bcc .orig
+    bcc .lo
     lda.b #(!W1ARC-8*$EF)>>16
     sta $C8
     rep #$20
     lda.w #(!W1ARC-8*$EF)&$FFFF
+    sta $C6
+    rtl
+.lo:                            ; ids $E0-$EF: entries 16-31 (after $FF's; features/sb1_stages.py next_id)
+    cmp #$DF
+    bcc .orig
+    lda.b #(!W1ARC-8*$CF)>>16
+    sta $C8
+    rep #$20
+    lda.w #(!W1ARC-8*$CF)&$FFFF
     sta $C6
     rtl
 .orig:
@@ -734,7 +763,7 @@ rival_pal:
     bne .stock
     phx
     jsr duel
-    ldx #$03
+    ldx #$05
 -   cmp.l .stages,x
     beq .ours
     dex
@@ -754,9 +783,9 @@ rival_pal:
     plx
     rtl
 .stages:
-    db !RIVAL1, !RIVAL2, !RIVAL3, !RIVAL4
+    db !RIVAL1, !RIVAL2, !RIVAL3, !RIVAL4, !RIVAL5, !RIVAL6
 .ids:
-    db !PAL1, !PAL2, !PAL3, !PAL4
+    db !PAL1, !PAL2, !PAL3, !PAL4, !PAL5, !PAL6
 
 !DST = $7FFBFD                  ; the duel being fought (its stage id: !RIVAL1/2/3; 1-6 is all stage !RIVAL1)
 !RESP = $7FFBFE                 ; 1 while next_rival creates the rival (rival_pal / rival_stats read !DST)
@@ -784,7 +813,7 @@ rival_stats:
     bne .out
     phx
     jsr duel
-    ldx #$03
+    ldx #$05
 -   cmp.l .stages,x
     beq .found
     dex
@@ -810,21 +839,21 @@ rival_stats:
     plx
     rtl
 .stages:
-    db !RIVAL1, !RIVAL2, !RIVAL3, !RIVAL4
+    db !RIVAL1, !RIVAL2, !RIVAL3, !RIVAL4, !RIVAL5, !RIVAL6
 .hp:
-    db !HP1, !HP2, !HP3, !HP4
+    db !HP1, !HP2, !HP3, !HP4, !HP5, !HP6
 .fire:
-    db !FIRE1, !FIRE2, !FIRE3, !FIRE4
+    db !FIRE1, !FIRE2, !FIRE3, !FIRE4, !FIRE5, !FIRE6
 .bombs:
-    db !BOMBS1, !BOMBS2, !BOMBS3, !BOMBS4
+    db !BOMBS1, !BOMBS2, !BOMBS3, !BOMBS4, !BOMBS5, !BOMBS6
 .abil:
-    db !ABIL1, !ABIL2, !ABIL3, !ABIL4
+    db !ABIL1, !ABIL2, !ABIL3, !ABIL4, !ABIL5, !ABIL6
 .level:
-    db !LEVEL1, !LEVEL2, !LEVEL3, !LEVEL4
+    db !LEVEL1, !LEVEL2, !LEVEL3, !LEVEL4, !LEVEL5, !LEVEL6
 .speed:
-    db !SPEED1&$FF, !SPEED2&$FF, !SPEED3&$FF, !SPEED4&$FF
+    db !SPEED1&$FF, !SPEED2&$FF, !SPEED3&$FF, !SPEED4&$FF, !SPEED5&$FF, !SPEED6&$FF
 .speedhi:
-    db !SPEED1>>8, !SPEED2>>8, !SPEED3>>8, !SPEED4>>8
+    db !SPEED1>>8, !SPEED2>>8, !SPEED3>>8, !SPEED4>>8, !SPEED5>>8, !SPEED6>>8
 
 ; $C4:3A31 (a seat's animation strip: X = seat, DB $80, M / X 8-bit): [sheet, row] of animation $A8 - $1692,X from the
 ; character's table ($80:BB66 + 2 * $16C2,X) into $AB / $AC, as SB5; the rival of !RIVAL4 (2-6's Magnet Bomber) reads the
@@ -845,6 +874,10 @@ boss_row:
     cpx #$04
     bne .stock
     lda.l $7E1031
+    cmp #!RIVAL5                ; 3-7 / 3-8: the Pretty Bomber's table
+    beq .two
+    cmp #!RIVAL6
+    beq .two
     cmp #!RIVAL4
     bne .stock
     phx
@@ -852,6 +885,15 @@ boss_row:
     lda.l !BOSSTAB,x
     sta $AB
     lda.l !BOSSTAB+1,x
+    sta $AC
+    plx
+    rtl
+.two:
+    phx
+    tyx
+    lda.l !BOSSTAB2,x
+    sta $AB
+    lda.l !BOSSTAB2+1,x
     sta $AC
     plx
     rtl
@@ -1014,6 +1056,10 @@ exit_task:
 rival_item:
     lda.l $7E1031
     cmp #!RIVAL4                ; 2-6's Magnet Bomber: nothing (its gate opens)
+    beq .none
+    cmp #!RIVAL5                ; 3-7 / 3-8: nothing either
+    beq .none
+    cmp #!RIVAL6
     beq .none
     cmp #!RIVAL1
     bne .sb5
@@ -1227,6 +1273,8 @@ start_up:
     cmp #$68
     beq +
     cmp #!SUN_STAGE
+    beq +
+    cmp #!VEN_STAGE
     bne .rts
 +
     lda.l !CLOWNHOLD
@@ -1421,7 +1469,21 @@ intro_pads:
     cmp #$68
     beq +
     cmp #!SUN_STAGE
+    beq +
+    cmp #!VEN_STAGE
     bne .rival
+    ; No campaign difficulty menu yet. P1 can request Hard during the descent.
+    lda $2C
+    and #$30
+    cmp #$30
+    bne +
+    lda.l !CLOWNHOLD-$19
+    cmp #$03
+    bcs +
+    lda #$01
+    sta.l $7FE0E6
+    lda #14
+    sta.l $7FE008
 +   ldx #$03
 -   stz $2C,x
     stz $31,x
@@ -1888,6 +1950,47 @@ print "SYM rival_pal ", hex(rival_pal)
 print "SYM rival_stats ", hex(rival_stats)
 print "SYM intro_pads ", hex(intro_pads)
 print "SYM mount_stand ", hex(mount_stand)
+; Task (16, type 04 of 3-7 / 3-8): once the rival (seat 4) is dead and its object gone, $1D50 = 0 (SB5's clear: its jingle,
+; $1D1A bit 6 = the stage's clear flag at its end), then !BOSSEND frames (Unity's 1 s and fade), then what a World 3 stage's
+; exit script does (w3_exit: the Hall chooses this stage; op 0F $33: $1031 = the Hall, $1D1E = 4). !CNT = frames since.
+boss_end:
+    php
+    sep #$30
+    lda.l $7E1031
+    cmp #!RIVAL5
+    beq +
+    cmp #!RIVAL6
+    bne .end
++   lda.l $7E1D1E               ; another end on (a game over, the pause's way out)
+    and #$06
+    bne .end
+    lda.l $7E15A2+4             ; the rival: bit 7 = dead
+    bpl .out
+    lda.l $7E17FA+4             ; its object gone (death animation over)
+    cmp #$FF
+    bne .out
+    lda.l $7E1D50
+    beq +
+    lda #$00                    ; the clear
+    sta.l $7E1D50
++   rep #$20
+    lda.l !CNT
+    inc a
+    sta.l !CNT
+    cmp.w #!BOSSEND
+    sep #$20
+    bcc .out
+    jsl !W3EXIT
+    lda #!W3HALL
+    sta.l $7E1031
+    lda #$04                    ; (op 0F's own: $1D1E = 4)
+    sta.l $7E1D1E
+.end:
+    jsl $C021CE
+.out:
+    plp
+    rtl
+
 print "SYM w1_op ", hex(w1_op)
 print "SYM knight_hit ", hex(knight_hit)
 print "SYM rival_item ", hex(rival_item)

@@ -67,6 +67,8 @@ SET8_PALS = 0x37                 # SB5's set 8 palette table: ids 1-$37 ($81:886
 # 2-5's sheets (Pikarin, Kuragarin): set 8 archives and palettes of their own (both tables grow: _grow_set8)
 W25A_ARC, W25B_ARC, W25A_PAL, W25B_PAL = 0x3A, 0x3B, 0x38, 0x39
 SUN_ARC, SUN_PAL = 0x3C, 0x3A    # 2-7's Sun Mask: its eyes, stars, heart, explosions (features/sunmask.py)
+VEN_ARC = 0x48                   # 3-8's Freezer Venus: its ice, tornado, explosions (after World 3's local ids); its colors =
+                                 # the stage-local palette LOC_PAL on its stage (pal_stage: bank $81 is full)
 # 3-2's (asm/w32.asm): the Rockun and Unity's mine cart (a), Grein and Gashin (b); palettes: Rockun + Gashin, Grein + leaps + cart
 W32A_ARC, W32B_ARC, W32_PAL, W32G_PAL = 0x3D, 0x3E, 0x3B, 0x3C
 W32A_CELLS = [("w32", 0, 14), ("w32g", 14, 19)]                     # sheet a's cells: Rockun, the cart, the flame leaps
@@ -80,10 +82,11 @@ W31 = dict(sheet="sb6_w31", tiles=128, room=True, cell=(32, 32, 8, 16), fit=True
 W31_SHADOW = 29
 COPIES, COPY_SEQ = "sb6_w32c", (0, 1, 2, 3, 4, 5, 4, 5, 4, 5, 4, 3, 2, 1, 0)
 GROUP_SHEETS = {"w32g": [COPIES]}  # sheets of no kind whose colors count in a palette group
-NEW_PALS = (W25A_PAL, W25B_PAL, SUN_PAL, W32_PAL, W32G_PAL, W31S_PAL, W31F_PAL)
+NEW_PALS = (W25A_PAL, W25B_PAL, SUN_PAL, W32_PAL, W32G_PAL, W31S_PAL, W31F_PAL, 0x3F, 0x40)   # (the last two: every stage-local
+LOC_PAL = 0x3F                   # kind's, sheet a / b: its stage's colors through LOCAL_PAL_DATA)   # (the last ones: LOC_PALS)
 EXTRA_TYPES = {}                 # type ($40 on) -> 16-byte record (relocate_types)
 W24_ASM = os.path.join(ROOT, "asm", "w24.asm")
-W24_REGION = "music_fe"
+W24_REGION = "music_ff"
 ROBODASH = 0x0F
 SYMS = {}
 KINDS = {
@@ -181,6 +184,10 @@ KINDS = {
     # features/sunmask.py); its OBJ effects as the clown's (tools/sun_assets.py: stars, explosions, heart, eyes)
     "sunbody": dict(type=0x45, sheet="sb6_sun_fx", routine="clown", fx=True, anims=[[(0, 60)]] * 4, page=6,
                     use=(SUN_ARC, SUN_PAL)),
+    # 3-8's boss, SB6 Unity's Freezer Venus: the same engine (!CKIND = 2, its pictures on BG2: features/sunmask.py VENUS); its OBJ
+    # effects in the Sun Mask's cells (tools/venus_assets.py: ice, explosions, tornado)
+    "venusbody": dict(type=0x5F, sheet="sb6_venus_fx", routine="clown", fx=True, anims=[[(0, 60)]] * 4, page=6,
+                      use=(VEN_ARC, 0x3F), pal_stage=0x6C),
     # 3-2: SB6 Unity's room 3 of Stage_3-2: Rockun (SB3's: walks, 5 s later shut as a rock for 2 s, the stage's soft block:
     # no flame hurts it), Grein (SB3's: every 5-10 s it stops and copies of it come up 1 and 2 cells away), Gashin (eats bombs);
     # "cart" = Unity's mine cart (no enemy: type $47 is placed by no stage; asm/w3stage.asm gives its tiles, palette and
@@ -206,7 +213,86 @@ KINDS = {
                  use=(W32A_ARC, W32G_PAL), pal="w32g", cellpal=W32A_CELLS,
                  anims=[[(16, 6), (17, 6), (18, 6), (17, 6)]]),
 }
-ORDER = sorted(KINDS, key=lambda n: KINDS[n].get("page", 0))   # page 0 kinds first (stable)
+
+
+def _ways(cells, n):
+    """4 animations (right, down, left, up) from 4 lists of cells, n frames each."""
+    return [[(c, n) for c in cs] for cs in cells]
+
+
+# World 3's room stages from 3-3 on: their kinds are stage-local (`local` = the stage): animations from ANIM_FIRST and mappings
+# from LOC_MAP_FIRST again, in tables of their own that asm/bombers.asm reads on that stage only (enemy_map / enemy_anim: an
+# animation from ANIM_FIRST on a stage of LOC_STAGES); one routine for them all, asm/w3en.asm sb6_w3e, its numbers in `abil`:
+# (kind: 0 none, 1 dive (invulnerable, no contact, walking), 2 hop over a cell, 3 strike the cell ahead, 4 shock the 4 around;
+# frames to its first use, frames between uses, frames of its parts 1 / 2 / 3; a dive's $15A2 bits while under: $0C, or the 7th)
+W33 = dict(tiles=96, room=True, cell=(32, 32, 8, 16), fit=True, local=0x2D, hits=1, routine="sb6_w3e")
+W34 = dict(W33, local=0x2E)
+W35 = dict(W33, local=0x2F)
+W36 = dict(W33, local=0x30)
+# 3-3 (Unity's Stage_3-3 room 3; tools/unity_enemy_sheet.py sb6_w33a / b): Goga (sees nothing: it dives every 10 s, 8 s under
+# water), Biiron (hops 2 cells every 3-6 s), Isoginchakku (strikes the cell ahead every 8 s, 1 s), FishMan (2 hits),
+# JellyFishSB3 (walks 10 s, shocks the 4 cells round it 5 s)
+LOCAL_KINDS = {
+    "goga": dict(W33, type=0x4E, sheet="sb6_w33a", use=(0x40, 0x3F), pal="w33a", abil=(1, 300, 600, 18, 480, 18),
+                 anims=_ways([(5, 6), (0, 1, 2, 1), (3, 4), (7, 8)], 8)
+                 + [[(9, 9), (10, 200)]] + _ways([(11,)] * 4, 200) + [[(10, 9), (9, 9), (0, 200)]]),
+    "biiron": dict(W33, type=0x4F, sheet="sb6_w33a", use=(0x40, 0x3F), pal="w33a", abil=(2, 180, 240, 30, 0, 0),
+                   anims=_ways([(12, 13, 14, 15)] * 4, 9) + [[(a, 60)] for a in (19, 17, 18, 16)]),
+    "isogin": dict(W33, type=0x50, sheet="sb6_w33b", use=(0x41, 0x40), pal="w33b", abil=(3, 360, 480, 60, 0, 0),
+                   anims=_ways([(0, 1, 2, 3)] * 4, 7)
+                   + [[(a, 7), (a + 1, 7), (a + 2, 7), (a + 1, 7), (a + 2, 7), (a + 1, 7), (a, 7), (0, 200)] for a in (10, 4, 13, 7)]),
+    "fishman": dict(W33, type=0x51, sheet="sb6_w33b", use=(0x41, 0x40), pal="w33b", hits=2, abil=(0, 0, 0, 0, 0, 0),
+                    anims=[[(c, 9) for c in (a, a + 1, a + 2, a + 1)] for a in (25, 16, 22, 19)]),
+    "jelly": dict(W33, type=0x52, sheet="sb6_w33a", use=(0x40, 0x3F), pal="w33a", abil=(4, 600, 600, 300, 0, 0),
+                  anims=_ways([(22, 20, 22, 21)] * 4, 7) + [[(23, 6), (24, 6)]]),
+    # 3-4 (Unity's Stage_3-4 room 3; sb6_w34a / b): Sandi (Goga's dive, under the sand), Despider (its web round it every
+    # 5-8 s, 2 s), Faroh (walks; its Hurricane and Matango left out: world3.ENEMIES), Crawler (gets ready 0.5 s, then rolls 3 s: no flame hurts it, it still
+    # hurts; Unity's scrolling burst)
+    "sandi": dict(W34, type=0x53, sheet="sb6_w34a", use=(0x42, 0x3F), pal="w34a", abil=(1, 360, 600, 18, 480, 18),
+                  anims=_ways([(0, 1, 2, 3, 2, 1)] * 4, 9)
+                  + [[(4, 9), (5, 200)]] + _ways([(6, 7)] * 4, 6) + [[(5, 9), (4, 9), (0, 200)]]),
+    "despider": dict(W34, type=0x54, sheet="sb6_w34a", use=(0x42, 0x3F), pal="w34a", abil=(4, 300, 390, 120, 0, 0),
+                     anims=_ways([(10, 11), (14, 15), (8, 9), (12, 13)], 12) + [[(16, 15), (17, 200)]]),
+    "faroh": dict(W34, type=0x55, sheet="sb6_w34b", use=(0x43, 0x40), pal="w34b", abil=(0, 0, 0, 0, 0, 0),
+                  anims=_ways([(4, 5), (6, 7), (2, 3), (0, 1)], 15)),
+    "crawler": dict(W34, type=0x56, sheet="sb6_w34b", use=(0x43, 0x40), pal="w34b", abil=(1, 240, 300, 30, 180, 1, 0x04),
+                    anims=_ways([(10, 11), (12, 13), (8, 9), (14, 15)], 15)
+                    + [[(18, 200)]] + _ways([(17,), (18,), (16,), (18,)], 200) + [[(12, 200)]]),
+    # 3-5 (Unity's Stage_3-5 room 3; sb6_w35a / b): IceTower (goes under the snow every 10 s, 8 s, as the Goga), Pengo (walks),
+    # Korobokkuru (hops 2 cells every 3-5 s), Pygmin (strikes the cell ahead every 6 s); Unity's Todora and SnowMan left out (fps)
+    "icetower": dict(W35, type=0x57, sheet="sb6_w35a", use=(0x44, 0x3F), pal="w35a", abil=(1, 300, 600, 24, 480, 24),
+                     anims=_ways([(0, 1, 2, 3)] * 4, 12) + [[(4, 12), (5, 200)]] + _ways([(6, 7)] * 4, 12)
+                     + [[(5, 12), (4, 12), (0, 200)]]),
+    "pengo": dict(W35, type=0x58, sheet="sb6_w35a", use=(0x44, 0x3F), pal="w35a", abil=(0, 0, 0, 0, 0, 0),
+                  anims=_ways([(12, 13), (8, 9), (10, 11), (14, 15)], 15)),
+    "korobok": dict(W35, type=0x59, sheet="sb6_w35b", use=(0x45, 0x40), pal="w35b", abil=(2, 180, 240, 30, 0, 0),
+                    anims=_ways([(0, 1, 2, 3), (0, 1, 2, 3), (0, 1, 2, 3), (4, 5, 6, 7)], 9) + [[(8, 9), (9, 60)]] * 4),
+    "pygmin": dict(W35, type=0x5A, sheet="sb6_w35b", use=(0x45, 0x40), pal="w35b", abil=(3, 300, 360, 60, 0, 0),
+                   anims=_ways([(12, 13), (14, 15), (10, 11), (16, 17)], 15)
+                   + [[(a, 12), (a + 1, 12), (a, 12), (a + 1, 12), (a, 200)] for a in (20, 22, 18, 24)]),
+    # 3-6 (Unity's Stage_3-6 room 3; sb6_w36a / b): MechaBombSB3 (its fuse lit every 8-10 s, 2 s: Unity's cross blast = the 4
+    # cells round it), Gurun (on the ground; Unity's rocket = a strike on the cell ahead), Machinda (hops a cell, Unity's
+    # hops), Dash (walks)
+    "mechab": dict(W36, type=0x5B, sheet="sb6_w36a", use=(0x46, 0x3F), pal="w36a", abil=(4, 480, 600, 120, 0, 0),
+                   anims=_ways([(9, 10, 11, 10), (0, 1, 2, 1), (6, 7, 8, 7), (3, 4, 5, 4)], 15) + [[(12, 3), (13, 3), (14, 3)]]),
+    "gurun": dict(W36, type=0x5C, sheet="sb6_w36a", use=(0x46, 0x3F), pal="w36a", abil=(3, 300, 420, 60, 0, 0),
+                  anims=_ways([(15, 16, 17, 16)] * 4, 12)
+                  + [[(18, 8), (19, 8), (20, 8), (19, 8), (20, 8), (19, 8), (18, 200)]] * 4),
+    "machinda": dict(W36, type=0x5D, sheet="sb6_w36b", use=(0x47, 0x40), pal="w36b", abil=(2, 180, 300, 30, 0, 0),
+                     anims=_ways([(15, 14, 13, 12, 13, 14), (3, 2, 1, 0, 1, 2), (7, 6, 5, 4, 5, 6), (11, 10, 9, 8, 9, 10)], 9)
+                     + [[(a, 9), (a + 1, 60)] for a in (12, 0, 4, 8)]),
+    "dash": dict(W36, type=0x5E, sheet="sb6_w36b", use=(0x47, 0x40), pal="w36b", abil=(0, 0, 0, 0, 0, 0),
+                 anims=_ways([(21, 20, 19, 20), (24, 23, 22, 23), (18, 17, 16, 17), (27, 26, 25, 26)], 6)),
+}
+KINDS.update(LOCAL_KINDS)
+LOCAL = {}                       # stage -> its local kinds, in type order
+for _n in sorted(LOCAL_KINDS, key=lambda n: LOCAL_KINDS[n]["type"]):
+    LOCAL.setdefault(LOCAL_KINDS[_n]["local"], []).append(_n)
+LOC_MAP_FIRST = 1                # (mapping 0: not drawn)
+W3E_FIRST = min(k["type"] for k in LOCAL_KINDS.values())
+LOC_ARCS = sorted({k["use"][0] for k in LOCAL_KINDS.values()})
+LOC_PALS = sorted({k["use"][1] for k in LOCAL_KINDS.values()})
+ORDER = sorted((n for n in KINDS if not KINDS[n].get("local")), key=lambda n: KINDS[n].get("page", 0))   # page 0 kinds first (stable)
 PAGES = 8                        # (page 4: the mounts, features/poyo.py; their animations before page 5's)
 MOUNT_PAGE = 4
 # 1-7's boss = SB1 2-8's clown mask (tools/sb1_clown_frames.py): CLOWN_PICS pictures of CLOWN_W x CLOWN_H (row 0;
@@ -220,6 +306,7 @@ CLOWN_TILES = 64                 # tiles per picture (one VRAM buffer)
 CLOWN_RED = 0.4                  # below half its hits: this much of SB1's red flash over its own colors (1 = SB1's)
 CLOWN_DATA = "free_c8_sheets"    # its pictures (one bank: free once bombers.free_stock_sheets ran, clown_alloc)
 CLOWN_AT = 0xC80000              # (the first thing put there: the code is assembled before, with this address)
+VEN_REGION = ["free_de_battle1", "c0_pad", "music_fe", "music_ff", "bulk"]   # (one bank: read with DB = its bank)
 SUN_REGION = "music_fe"          # the Sun Mask's faces (one bank, read with DB = its bank)
 CODE_REGION = "music_fe"         # asm/sb1_enemies.asm (bank $E4 is full; free_d6 held it until the Sun Mask: 9.9 KB)
 # Starts closer than 6 cells to a seat (4 players: lower corners too) are moved to the nearest cell that is not,
@@ -238,7 +325,7 @@ STAGE_ENEMIES = {0x11: [(5, 6, "pot"), (5, 3, "pot"), (1, 8, "clown"), (4, 5, "c
                         (7, 3, "horn"), (9, 9, "horn")],
                  # (SB1 (3, 9), (11, 11): next to P3/P4)
                  # 1-7 (stage $68, boss): the clown instead of SB5's rival
-                 0x68: [(7, 4, "clownbody")], 0x6A: [(7, 4, "sunbody")]}
+                 0x68: [(7, 4, "clownbody")], 0x6A: [(7, 4, "sunbody")], 0x6C: [(7, 4, "venusbody")]}
 
 
 def _w(rb, a):
@@ -342,12 +429,14 @@ def _cover(cell, lut, known):
     least 2 of its four blocks are drawn (each piece costs SB5's OAM builder $C0:152E the same, and one of 128
     sprites; _kind_big turns the ones that do not fit back into 8x8 pieces)."""
     def flips(idx):
-        return [encode_4bpp(idx[::-1 if vf else 1, ::-1 if hf else 1]) for hf in (False, True) for vf in (False, True)]
+        # These are equality keys only. A raw 8x8 index matrix and its
+        # planar encoding identify the same pixels. Encode the winners later.
+        return [idx[::-1 if vf else 1, ::-1 if hf else 1].tobytes() for hf in (False, True) for vf in (False, True)]
     best = None
     for oy in range(8):
         for ox in range(8):
             g = _blocks(cell, ox, oy, lut)
-            new = {min(flips(i)) for *_, i in g if not any(f in known for f in flips(i))}
+            new = {min(variants) for *_, i in g if known.isdisjoint(variants := flips(i))}
             if best is None or (len(new), len(g)) < best[0]:
                 best = ((len(new), len(g)), g, ox, oy)
     _, g, ox, oy = best
@@ -766,6 +855,51 @@ def _clown_check(pics, data, pool, blanks):
             raise BuildError(f"clown: picture {n} is not drawn as the sheet")
 
 
+def clown_packets(rb, clown):
+    """Bake both VRAM buffers for fighting poses. Keep the moving sink on the old decoder."""
+    from .. import asar
+    bg = clown["bg"]
+    packets = {}
+    for pose in range(CLOWN_SINK):
+        cells = clown_draw(bg["data"], bg["tiles"] - CLOWN_AT, pose)
+        for buf in range(2):
+            base = 0x3400 + buf * 0x400
+            slots, rows = {}, []
+            for y in range(CLOWN_ROWS):
+                row = [0] * CLOWN_HALF
+                for x in range(CLOWN_HALF):
+                    if (x, y) in cells:
+                        pal, px = cells[x, y]
+                        tile = encode_4bpp(np.asarray(px, np.uint8).reshape(8, 8))
+                        slot = slots.setdefault(bytes(tile), len(slots))
+                        row[x] = 0x2000 | CLOWN_PALS[pal] << 10 | (base // 16 + slot)
+                rows.append(struct.pack("<16H", *row, *(v ^ 0x4000 for v in reversed(row))))
+            tiles = b"".join(slots)
+            if len(slots) > CLOWN_TILES:
+                raise BuildError("clown packet exceeds a VRAM buffer")
+            def entry(addr, raw):
+                return struct.pack("<HHH", 0x84, len(raw), addr) + raw
+            payload = b"".join(entry(base+i//2, tiles[i:i+256]) for i in range(0, len(tiles), 256))
+            payload += b"".join(entry(0x4800 + buf*0x400 + y*32, row) for y, row in enumerate(rows))
+            packets[2*pose + buf] = payload + bytes(4)
+    defs = {}
+    for i, data in sorted(packets.items(), key=lambda pair: -len(pair[1])):
+        names = sorted(rb.regions, key=lambda k: rb.regions[k].free())
+        addr = rb.alloc(names, data, f"1-7: pose {i//2} VRAM queue, buffer {i%2}")
+        defs[f"P{i}"] = f"${addr:06X}"
+    name = max(rb.regions, key=lambda k: rb.regions[k].free())
+    start = rb.regions[name].cursor
+    runs, syms = asar.assemble_into(rb.d, os.path.join(os.path.dirname(ASM), "clown_packets.asm"),
+                                    dict(defs, ORG=f"${start:06X}"))
+    out = bytearray(rb.d)
+    for pos, data in runs:
+        if not off(start) <= pos < pos + len(data) <= off(syms["end"]):
+            raise BuildError("clown packet code outside its section")
+        out[pos:pos+len(data)] = data
+    rb.alloc(name, out[off(start):off(syms["end"])], "1-7: copy precomputed packets into the VRAM queue")
+    rb.patch(clown["packets"], b"\x22\xff\xff\xff", b"\x22" + rb.le24(start), "1-7: link fast pose loader")
+
+
 def clown_alloc(rb, bg):
     """The clown's pictures, once free_c8_sheets exists (build.py, right after bombers.free_stock_sheets)."""
     a = rb.alloc(CLOWN_DATA, bg["data"], f"SB1 clown (1-7's boss): {CLOWN_PICS} BG2 pictures (half faces, shared tiles), palettes")
@@ -785,6 +919,11 @@ def code(rb, bg, po, mount_anims=0, sun=None):
             mount_anims = None
         anims[name] = aid
         aid += len(k["anims"])
+    for st, names in LOCAL.items():                      # (stage-local kinds: from ANIM_FIRST again)
+        aid = ANIM_FIRST
+        for name in names:
+            anims[name] = aid
+            aid += len(KINDS[name]["anims"])
     runs, syms = asar.assemble_into(rb.d, ASM, {"ORG": f"${region.cursor:06X}",
                                                 "ASPRING": f"${anims['spring']:02X}", "APOT": f"${anims['pot']:02X}",
                                                 "AFACE": f"${anims['clown']:02X}",
@@ -811,7 +950,7 @@ def code(rb, bg, po, mount_anims=0, sun=None):
     rb.alloc(CODE_REGION, bytes(out[off(start):off(end)]), "SB1 enemies: routines, 1-7's clown (asm/sb1_enemies.asm)")
     from . import world2
     reg = rb.regions[W24_REGION]
-    ktiles, kseq, kpic = (rb.alloc(W24_REGION, d, f"3-2: a Grein's copies: {n}")
+    ktiles, kseq, kpic = (rb.alloc(["c0_pad", "free_c7_sheets", W24_REGION], d, f"3-2: a Grein's copies: {n}")   # (read long)
                           for d, n in zip(copies_data(), ("their OBJ page", "a picture a frame", "pictures")))
     runs, wsyms = asar.assemble_into(rb.d, W24_ASM, {
         "ORG": f"${reg.cursor:06X}", "ARED": f"${anims['redmech']:02X}", "AMUN": f"${anims['munchie']:02X}",
@@ -823,7 +962,8 @@ def code(rb, bg, po, mount_anims=0, sun=None):
         "ATOAD": f"${anims['toad']:02X}", "AFLO": f"${anims['flower']:02X}", "ASLI": f"${anims['slime']:02X}",
         "TFLOWER": f"${KINDS['flower']['type']:02X}", "TSLIME": f"${KINDS['slime']['type']:02X}",
         "TOADT": ",".join(str(v) for v in toad_tables()[0]), "TOADH": ",".join(str(v) for v in toad_tables()[1]), "TOADN": str(TOAD_AIR),
-        "KTILES": f"${ktiles:06X}", "KSEQ": f"${kseq:06X}", "KPIC": f"${kpic:06X}", "LIGHT": f"${world2.LIGHT:06X}"})
+        "KTILES": f"${ktiles:06X}", "KSEQ": f"${kseq:06X}", "KPIC": f"${kpic:06X}", "LIGHT": f"${world2.LIGHT:06X}",
+        **w3e_defs(anims)})
     start, end = reg.cursor, wsyms["end"]
     out = bytearray(rb.d)
     for o, d in runs:
@@ -834,6 +974,33 @@ def code(rb, bg, po, mount_anims=0, sun=None):
     SYMS.update(wsyms, cart_anim=anims["cart"], leap_anim=anims["leap"])          # (asm/w3stage.asm: 3-2's mine cart)
     syms = dict(syms, **{k: v for k, v in wsyms.items() if k != "end"})
     return syms
+
+
+HOP_AIR = 30                     # Unity's BiironMovementController: a jump of 0.5 s, 0.75 tiles high, over 2 cells
+
+
+def w3e_defs(anims):
+    """asm/w3en.asm's tables, a byte per stage-local type from W3E_FIRST (LOCAL_KINDS `abil`: frames -> 4-frame steps)."""
+    import math
+    by = {k["type"]: (n, k) for n, k in LOCAL_KINDS.items()}
+    if sorted(by) != list(range(W3E_FIRST, W3E_FIRST + len(by))):
+        raise BuildError("SB1 enemies: the stage-local types must follow each other")
+    rows = [by[t] for t in sorted(by)]
+
+    def col(f):
+        vals = [f(n, k) for n, k in rows]
+        if not all(0 <= v < 256 for v in vals):
+            raise BuildError(f"SB1 enemies: w3en.asm table out of a byte: {vals}")
+        return ",".join(str(v) for v in vals)
+    at = [round(32 * f / HOP_AIR) for f in range(HOP_AIR + 1)]
+    return {"TW3": f"${W3E_FIRST:02X}", "W3EAB": col(lambda n, k: k["abil"][0]),
+            "W3EP0": col(lambda n, k: max(1, k["abil"][1] // 4)), "W3EP": col(lambda n, k: max(1, k["abil"][2] // 4)),
+            "W3EL1": col(lambda n, k: k["abil"][3] & 0xFF), "W3EL1H": col(lambda n, k: k["abil"][3] >> 8),
+            "W3EL2": col(lambda n, k: k["abil"][4] // 4), "W3EL3": col(lambda n, k: k["abil"][5]),
+            "W3EFL": col(lambda n, k: (k["abil"] + (0x0C,))[6]),
+            "W3EWALK": col(lambda n, k: anims[n]), "HOPN": str(HOP_AIR),
+            "HOPT": ",".join(str(v) for v in [0] + [b - a for a, b in zip(at, at[1:])]),
+            "HOPH": ",".join(str(round(12 * math.sin(math.pi * f / HOP_AIR))) for f in range(HOP_AIR + 1))}
 
 
 TOAD_AIR = 90                    # Unity's FrogEnemyMovementController: 1.5 s over 2 cells, 2 tiles high
@@ -873,8 +1040,16 @@ def sun_defs(sun):
              PWALK=sunmask.WALK, PHURT=sunmask.HURT, PWINK=sunmask.WINK, PKISS=sunmask.KISS, PANGRY=sunmask.ANGRY, PCLOSED=sunmask.CLOSED, SCOLS=2 * sunmask.FACES,
              SOX=sunmask.CENTER[0], SOY=sunmask.CENTER[1],
              SJINGLE=world2.START6_MUSIC, SJMAX=400,   # its descent: when the start jingle is over (SB5's music request)
-             MAGT=sun["mag"], MAGC=sun["mag"] + 2048, MAGS=sun["mag"] + 2048 + 30, MAGW=sun["magwait"])
-    return {k: (f"${v:X}" if k in ("SDATA", "SBANK", "SLONG", "SSTAGE", "SNEXT", "W3ENTER", "SDOWN", "MAGT", "MAGC", "MAGS") else str(v))
+             MAGT=sun["mag"], MAGC=sun["mag"] + 2048, MAGS=sun["mag"] + 2048 + 30, MAGW=sun["magwait"],
+             # 3-8's Freezer Venus (FreezerVenusBoss.cs; 1 unit = 16 px): life 10, 2.1 units / s (0.56 px a frame), its tornado
+             # (a cell a 0.2 s: 1.33 px a frame, after the nearest player) 6 s, its ice 7.6 units / s (2 px a frame) in a fan of 6
+             # (-65 .. 65 deg round down); casts: tornado 2.3 s + its last picture, then 2.5 s; ice 1.1 s, then 1.1 s
+             VSTAGE=world3.VENUS["stage"], VNEXT=world3.VENUS["next"], VDATA=sun["ven"] & 0xFFFF, VBANK=sun["ven"] >> 16,
+             VLONG=sun["ven"], QLONG=sun["queen"], VHP=10, VROW0=5, VOX=sunmask.VENUS_CENTER[0], VOY=sunmask.VENUS_CENTER[1], VSPD=0x8F,
+             VTCAST=138, VTFIRE=12, VTWAIT=150, VICAST=66, VIWAIT=66, VTLIFE=360, VTV=0x155, VTVD=0xF1, VRAD=12, VFR=8, VBODY=28,  # (its body: Unity's 1.75 units over its shadow)
+             VIVX="-464,-322,-115,115,322,464", VIVY="216,398,499,499,398,216")
+    return {k: (f"${v:X}" if k in ("SDATA", "SBANK", "SLONG", "SSTAGE", "SNEXT", "W3ENTER", "SDOWN", "MAGT", "MAGC", "MAGS", "VSTAGE", "VNEXT",
+                                              "VDATA", "VBANK", "VLONG", "QLONG", "VSPD", "VTV", "VTVD") else str(v))
             for k, v in d.items()}
 
 
@@ -891,12 +1066,16 @@ def _grow_set8(rb):
     if at != 0xE3BF80 or W24_ARC != SET8_ARCS + 1:
         raise BuildError("SB1 enemies: set 8's archive table is not SB5's")
     tab = bytes(rb.d[off(at):off(at) + 8 * SET8_ARCS])
-    a = rb.alloc("e3_tables", tab + tab[8 * (0x11 - 1):8 * 0x11] * 7,
-                 "set 8 archive table + 2-4's / 2-5's enemies, 2-7's Sun Mask, 3-2's / 3-1's enemies (ids $39-$3F)")
-    rb.patch(0xC01C96 + 2 * 8, b"\x80\xbf", rb.le16(a & 0xFFFF), "set 8 archive table: 7 more entries")
+    more = 7 + len(LOC_ARCS) + 1                  # (+ the Freezer Venus's, VEN_ARC)
+    if LOC_ARCS != list(range(0x40, 0x40 + len(LOC_ARCS))) or VEN_ARC != 0x40 + len(LOC_ARCS):
+        raise BuildError("SB1 enemies: the stage-local archives must follow $3F")
+    a = rb.alloc("e3_tables", tab + tab[8 * (0x11 - 1):8 * 0x11] * more,
+                 f"set 8 archive table + 2-4's / 2-5's enemies, 2-7's Sun Mask, 3-2's / 3-1's / World 3's enemies, 3-8's boss (ids $39-${0x38 + more:02X})")
+    rb.patch(0xC01C96 + 2 * 8, b"\x80\xbf", rb.le16(a & 0xFFFF), f"set 8 archive table: {more} more entries")
 
 
 NEW_PAL_DATA = {}                # set 8 palette id (NEW_PALS) -> its entry (apply; grow_pals writes them)
+LOCAL_PAL_DATA = {}              # (stage, set 8 palette id) -> a stage-local kind's colors (apply)
 PAL_REGIONS = ["free_81_stage2", "free_81_stage45", "free_81", "free_81_tankpal", "bank81"]
 
 
@@ -915,7 +1094,7 @@ def grow_pals(rb):
     # SB5's table: read only through that pointer (its entries as this build left them: the copy has them)
     rb.free_old("free_81_set8pal", pt, len(tab), zlib.crc32(tab), "freed SB5 set 8 palette table (copied with 2-5's)")
     for k, i in enumerate(sorted(NEW_PAL_DATA)):        # (3-2's in the rooms left: free_81 keeps 196 bytes for 2-4's)
-        e = rb.alloc(["free_81_stage2", "free_81_set8pal"] if i >= W32_PAL else PAL_REGIONS[1:], NEW_PAL_DATA[i], f"2-5's enemies / 2-7's boss: OBJ palette (set 8 palette ${i:02X})")
+        e = rb.alloc(["free_81_stage2", "free_81_set8pal", "free_81_pal0c"] if i >= W32_PAL else PAL_REGIONS[1:], NEW_PAL_DATA[i], f"2-5's enemies / 2-7's boss: OBJ palette (set 8 palette ${i:02X})")
         rb.d[off(a) + 2 * SET8_PALS + 2 * k:off(a) + 2 * SET8_PALS + 2 * k + 2] = rb.le16(e & 0xFFFF)
 
 
@@ -941,6 +1120,13 @@ def apply(rb, po, mounts):
     sun["at"] = rb.alloc(SUN_REGION, sun["data"], f"2-7's Sun Mask: {sunmask.FACES} BG2 faces ({sun['tiles']} tiles 8 x 8, "
                          f"flipped ones shared), colors")
     print(f"Sun Mask: {sun['tiles']} tiles, per face {sun['per_face']}, colors {sun['colors']}, merged {len(sun['merged'])}")
+    ven = sunmask.sun_bg(sunmask.VENUS, sunmask.VENUS_TILES)
+    sun["ven"] = rb.alloc([r for r in VEN_REGION if r in rb.regions], ven["data"], f"3-8's Freezer Venus: {sunmask.FACES} BG2 pictures ({ven['tiles']} tiles 8 x 8, "
+                          f"flipped ones shared), colors")
+    print(f"Freezer Venus: {ven['tiles']} tiles, per picture {ven['per_face']}, colors {ven['colors']}, merged {len(ven['merged'])}")
+    queen = sunmask.sun_bg("sb6_queen", 150)
+    sun["queen"] = rb.alloc([r for r in ("free_d6", "objmap2", "c9", "c2", "sb1_f4", "music_fd") if r in rb.regions],
+                            queen["data"], "3-8 Hard: Queen Oyobee BG2 pictures and palette")
     mag = sunmask.magnet()
     sun["mag"], sun["magwait"] = rb.alloc(SUN_REGION, mag["data"], "2-7's end: the Magnet Bomber's death (64 OBJ tiles, "
                                           "its colors, its steps)"), mag["wait"]
@@ -960,13 +1146,7 @@ def apply(rb, po, mounts):
         anim_page[MOUNT_PAGE] = ANIM_FIRST + len(all_scripts)
         poyo.anims(rb, anim_page[MOUNT_PAGE], po)
         all_scripts.extend(b"".join(bytes([MAP_FIRST + m, n]) for m, n in a) + b"\x00\x00" for a in mounts["scripts"])
-    for name in ORDER:
-        k = KINDS[name]
-        if k.get("page", 0) > MOUNT_PAGE and anim_page[MOUNT_PAGE] is None:
-            add_mounts()
-        all_maps = pages[k.get("page", 0)]
-        if anim_page[k.get("page", 0)] is None:
-            anim_page[k.get("page", 0)] = ANIM_FIRST + len(all_scripts)
+    def put(name, k, all_maps, scripts, mfirst):
         rec = RECORDS + 16 * (k["type"] - 1)
         old = base_rec if k["type"] >= 0x40 else bytes(rb.d[off(rec):off(rec) + 15])
         arc_id, pal_id = k.get("use", (old[0], old[1]))
@@ -988,24 +1168,25 @@ def apply(rb, po, mounts):
                 stock = 0x810000 + _w(rb, pal_tab + 2 * (0x0F - 1))
                 cols = [_w(rb, stock + 4)] + built["colors"] + [0] * (15 - len(built["colors"]))
                 NEW_PAL_DATA[pal_id] = struct.pack("<HH", _w(rb, stock), 16) + b"".join(struct.pack("<H", c) for c in cols)
-            anim = ANIM_FIRST + len(all_scripts)
+            anim = ANIM_FIRST + len(scripts)
             new = bytes([arc_id, pal_id]) + base_rec[2:4] + bytes([anim + k.get("start", 0)]) + base_rec[5:]
             if k.get("routine") in syms:                     # own actor routine
                 r = syms[k["routine"]]
                 new = new[:9] + bytes([r & 0xFF, r >> 8 & 0xFF, r >> 16]) + new[12:]
             new = new[:14] + bytes([k.get("hits", new[14])])
             _record(rb, k["type"], old, new, f"SB1 enemy {name}: type ${k['type']:02X} record (type 01's walk, {k['sheet']})")
-            all_scripts += built["scripts"]
+            scripts += built["scripts"]
             info[name] = dict(type=k["type"], tiles=built["tiles"], frames=0, colors=len(built["colors"]))
-            continue
-        sheets[k["sheet"]] = (MAP_FIRST + len(all_maps), arc_id, pal_id)
-        built = _kind(rb, name, k, MAP_FIRST + len(all_maps))
+            return
+        sheets[k["sheet"]] = (mfirst + len(all_maps), arc_id, pal_id)
+        built = _kind(rb, name, k, mfirst + len(all_maps))
         own_pal = k.get("pal") not in groups
         if k.get("pal"):
             pal_id = groups.setdefault(k["pal"], pal_id)
         # archive (set 8): same VRAM / flags, new size and source
         e = arc_tab + 8 * (arc_id - 1)
-        a = rb.alloc([n for n, *_ in OLD_DATA if n.startswith("free_cb")] + ["stream_ee", "bulk"], lz.compress(built["arc"]),
+        a = rb.alloc((["stream_ec", "stream_ed", "music_fd"] if k.get("local") else [])        # (World 3's own: banks with room)
+                     + [n for n, *_ in OLD_DATA if n.startswith("free_cb")] + ["stream_ee", "bulk"], lz.compress(built["arc"]),
                      f"SB1 enemy {name}: OBJ tiles (set 8 archive {arc_id}, LZ)")
         rb.patch(e + 2, bytes(rb.d[off(e + 2):off(e + 7)]), struct.pack("<H", len(built["arc"])) + a.to_bytes(3, "little"),
                  f"SB1 enemy {name}: set 8 archive {arc_id}")
@@ -1019,7 +1200,12 @@ def apply(rb, po, mounts):
         data = struct.pack("<HH", _w(rb, stock), size) + b"".join(struct.pack("<H", c) for c in cols)
         if _w(rb, stock + 2) != size:
             raise BuildError(f"SB1 enemy {name}: set 8 palette {pal_id} is not a {size}-color entry")
-        if pal_id in NEW_PALS:                        # (the table grows later: grow_pals)
+        if k.get("local"):                            # (a stage's own colors: asm/bombers.asm pal_lookup reads them on that stage;
+            LOCAL_PAL_DATA[(k["local"], pal_id)] = data   # the table entry keeps the first stage's)
+            NEW_PAL_DATA.setdefault(pal_id, data)
+        elif k.get("pal_stage"):                      # (3-8's boss: a stage-local palette too, its mappings the common ones)
+            LOCAL_PAL_DATA[(k["pal_stage"], pal_id)] = data
+        elif pal_id in NEW_PALS:                      # (the table grows later: grow_pals)
             NEW_PAL_DATA[pal_id] = data
         elif own_pal and pal_id == W24_PAL:              # (its old data is freed by world2: new data)
             a = rb.alloc(["free_81_tankpal", "bank81"], data, f"SB1 enemy {name}: OBJ palette (set 8 palette {pal_id})")
@@ -1028,7 +1214,7 @@ def apply(rb, po, mounts):
             rb.patch(stock, bytes(rb.d[off(stock):off(stock) + len(data)]), data,
                      f"SB1 enemy {name}: OBJ palette (set 8 palette {pal_id}, in place)")
         # record: type 01's, with this kind's archive, palette, animations (shown from its creation: `start`)
-        anim = ANIM_FIRST + len(all_scripts)
+        anim = ANIM_FIRST + len(scripts)
         new = bytes([arc_id, pal_id]) + base_rec[2:4] + bytes([anim + k.get("start", 0)]) + base_rec[5:]
         if k.get("routine") in syms:                         # own actor routine (it runs $C3:4B5A itself)
             r = syms[k["routine"]]
@@ -1036,11 +1222,30 @@ def apply(rb, po, mounts):
         new = new[:14] + bytes([k.get("hits", new[14])])
         _record(rb, k["type"], old, new, f"SB1 enemy {name}: type ${k['type']:02X} record (type 01's walk, own pictures)")
         all_maps += built["maps"]
-        all_scripts += built["scripts"]
+        scripts += built["scripts"]
         info[name] = dict(type=k["type"], tiles=built["tiles"], frames=len(built["maps"]), colors=len(built["colors"]),
                           rec=rec)
+
+    for name in ORDER:
+        k = KINDS[name]
+        if k.get("page", 0) > MOUNT_PAGE and anim_page[MOUNT_PAGE] is None:
+            add_mounts()
+        all_maps = pages[k.get("page", 0)]
+        if anim_page[k.get("page", 0)] is None:
+            anim_page[k.get("page", 0)] = ANIM_FIRST + len(all_scripts)
+        put(name, k, all_maps, all_scripts, MAP_FIRST)
     if anim_page[MOUNT_PAGE] is None:
         add_mounts()
+    local = {}                                           # stage -> its own mappings and animations
+    for st in sorted(LOCAL):
+        maps, scripts = [], []
+        for name in LOCAL[st]:
+            put(name, KINDS[name], maps, scripts, LOC_MAP_FIRST)
+        if LOC_MAP_FIRST + len(maps) > 0x100 or ANIM_FIRST + len(scripts) > ANIM_END:
+            raise BuildError(f"SB1 enemies: stage ${st:02X}: too many mappings / animations")
+        local[st] = (_table(rb, maps, f"stage ${st:02X}'s own enemies: T 7 mappings from ${LOC_MAP_FIRST:02X}"),
+                     _table(rb, scripts, f"stage ${st:02X}'s own enemies: T 7 animations from ${ANIM_FIRST:02X}"))
+        print(f"SB1 enemies, stage ${st:02X}: {len(maps)} mappings, {len(scripts)} animations of its own")
     rec = RECORDS + 16 * (ROBODASH - 1) + 9               # 2-4's RoboDash: hidden in a block first (asm/w24.asm)
     rb.patch(rec, b"\x5a\x4b\xc3", rb.le24(syms["w24_robo"]), "2-4: RoboDash (type $0F) hidden in a soft block first")
     print(f"SB1 enemies: animations ${ANIM_FIRST:02X}-${ANIM_FIRST + len(all_scripts) - 1:02X} (of ${ANIM_END - 1:02X}), "
@@ -1058,6 +1263,27 @@ def apply(rb, po, mounts):
                 (f"ENMAP{n + 1}", f"${mts[n] >> 16:02X}"),
                 (f"ENMAPBASE{n + 1}", f"${(mts[n] - 2 * (MAP_FIRST - 1)) & 0xFFFF:04X}"),
                 (f"ENANIM{n + 1}", f"${anim_page[n]:02X}"))}}
+    # stage-local tables: 6 bytes a stage from LOCST (mapping table bank, base; animation table bank, base; bank 0 = none)
+    pstages = set(local) | {k["pal_stage"] for k in KINDS.values() if k.get("pal_stage")}     # (+ 3-8: its boss's colors)
+    lo, hi = min(pstages), max(pstages)
+    tab = b"".join(struct.pack("<BHBH", m >> 16, (m - 2 * (LOC_MAP_FIRST - 1)) & 0xFFFF, a >> 16, (a - 2 * (ANIM_FIRST - 1)) & 0xFFFF)
+                   if (m, a) != (0, 0) else bytes(6) for m, a in (local.get(st, (0, 0)) for st in range(lo, hi + 1)))
+    lt = rb.alloc([W24_REGION, "bulk"], tab, "stage-local enemies: their tables, a stage each (asm/bombers.asm enemy_map)")
+    # their colors (asm/bombers.asm pal_lookup, set 8 ids LOC_PAL / + 1 on their stage): a word a stage (0 = none), then each
+    # stage's 2-word palette table and the colors, in one bank
+    n = hi - lo + 1
+    parts = {st: [LOCAL_PAL_DATA.get((st, LOC_PAL + j), NEW_PAL_DATA[LOC_PAL + j]) for j in (0, 1)] for st in pstages}
+    size = 2 * n + sum(4 + len(a) + len(b) for a, b in parts.values())
+    pa = rb.alloc([W24_REGION, "bulk"], bytes(size), "stage-local enemies: their OBJ palettes, a stage each (asm/bombers.asm pal_lookup)")
+    blob, at = bytearray(2 * n), pa + 2 * n
+    for st in range(lo, hi + 1):
+        if st in parts:
+            a, b = parts[st]
+            blob[2 * (st - lo):2 * (st - lo) + 2] = struct.pack("<H", (at - 2 * (LOC_PAL - 1)) & 0xFFFF)
+            blob += struct.pack("<HH", (at + 4) & 0xFFFF, (at + 4 + len(a)) & 0xFFFF) + a + b
+            at += 4 + len(a) + len(b)
+    rb.d[off(pa):off(pa) + size] = blob
+    defs.update(LOCST=f"${lo:02X}", LOCN=str(n), LOCTAB=f"${lt:06X}", LPAL=f"${LOC_PAL:02X}", LPALTAB=f"${pa:06X}")
     print(f"SB1 clown: routine ${syms['clown']:06X}, start ${syms['clown_start']:06X}, contact kill "
           f"${syms['clown_killseats']:06X}, OAM ${syms['clown_oam']:06X}")
     o = syms["clown_oam"]
@@ -1070,7 +1296,7 @@ def apply(rb, po, mounts):
              "NMI, OAM DMA: then 2-7's OBJ priority rotation (asm/sb1_enemies.asm sun_nmi; its RTL at $152D stays: "
              "$C0:14FC skips the DMA to it)")
     info["_clown"] = dict(pals=bg["pals"], start=syms["clown_start"], sun=syms["sun_start"], hit=syms["clown_hit"], hold=syms["clown_hold"],
-                          bg=bg)
+                          bg=bg, packets=syms["clown_packets"])
     return defs, info
 
 

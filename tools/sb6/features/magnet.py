@@ -29,20 +29,26 @@ def _jsr(a):
 
 def apply(rb):
     reg = rb.regions["c5"]
+    place = rb.regions["c2"].cursor
     runs, syms = asar.assemble_into(rb.d, ASM, {
-        "C5": f"${reg.cursor:06X}", "SMSTAGE": f"${world2.MAGNET_STAGE:02X}", "SMCOUNT": str(len(world2.MAGNETS)),
+        "PLACE": f"${place:06X}", "C5": f"${reg.cursor:06X}", "SMSTAGE": f"${world2.MAGNET_STAGE:02X}", "SMCOUNT": str(len(world2.MAGNETS)),
         "SMCELLS": ",".join(f"${16 * y + x:02X}" for x, y, _ in world2.MAGNETS),
         "SMDIR": f"${world2.SMDIR:06X}"})
     start, end = reg.cursor, syms["end_c5"]
     out = bytearray(rb.d)
     for o, d in runs:
-        if not (off(start) <= o and o + len(d) <= off(end)):
+        if not (off(place) <= o and o + len(d) <= off(syms["end_place"])) and not (off(start) <= o and o + len(d) <= off(end)):
             raise BuildError(f"magnet.asm wrote outside its section at file offset {o:06X}")
         out[o:o + len(d)] = d
     if rb.alloc("c5", bytes(out[off(start):off(end)]), "magnet bomb: looks for enemies, kicked to them "
                                                          "(asm/magnet.asm)") != start:
         raise BuildError("magnet: code moved")
+    rb.alloc("c2", bytes(out[off(place):off(syms["end_place"])]), "Magnet and search bomb placement (asm/magnet.asm)")
     a = syms["mg_place"]
+    rb.patch(0xC43064, bytes.fromhex("BD 52 17 3A"), b"\x22" + rb.le24(syms["mg_search"]),
+             "3-7 Pretty Bomber: search on every placement, 138 tick fuse")
+    rb.patch(0xC51C4F, bytes.fromhex("BD 52 17"), _jsr(syms["mg_anim"]),
+             "Pretty Bomber: show all three search bombs")
     for at in (0xC51AFC, 0xC51BA5):
         rb.patch(at, bytes.fromhex("9E CC 0E"), _jsr(syms["mg_alloc"]), "magnet: a new bomb is not a magnet bomb")
     rb.patch(0xC43050, bytes.fromhex("29 11 99 CC 0E"), bytes([0x22, a & 0xFF, a >> 8 & 0xFF, a >> 16, 0xEA]),

@@ -75,7 +75,7 @@ local want = nil         -- "save" / "load" at the next main-loop pass
 local saved = nil
 local sc_i, sc, k = 0, nil, 0   -- current scenario, its frame
 local invincible = false
-local runs = 0
+local runs, ticks = 0, 0
 
 local function cell_of(actor) return ((r(0x182A + actor) + 8) & 0xFF) >> 4 | ((r(0x1872 + actor) + 8) & 0xF0) end
 
@@ -100,7 +100,12 @@ emu.addMemoryCallback(port_w, emu.callbackType.write, 0x2140, 0x2143)
 emu.addMemoryCallback(port_w, emu.callbackType.write, 0x802140, 0x802143)
 local function gs_w(addr, v) if rec_on() and v ~= 0 then W(string.format("G %d %02X", k, v)) end end
 for _, a in ipairs({0x018C, 0x80018C, 0x7E018C}) do emu.addMemoryCallback(gs_w, emu.callbackType.write, a, a) end
-emu.addMemoryCallback(function() runs = runs + 1 end, emu.callbackType.exec, 0xC00B4A, 0xC00B4A)
+emu.addMemoryCallback(function() runs, ticks = runs + 1, ticks + 1 end, emu.callbackType.exec, 0xC00B4A, 0xC00B4A)
+emu.addMemoryCallback(function()
+  if sc and sc.name == "p_sfx" and (r(0x57) > 128 or r(0x58) + 256*r(0x59) + 4*r(0x57) ~= 512) then
+    W(string.format("V %d overflow 01", k))
+  end
+end, emu.callbackType.exec, 0xC014A3, 0xC014A3)
 
 -- no seat 0-3 dies while `invincible` ($C4:2D2B takes the "still invincible" path, as tools/mesen/coop4_check.lua),
 -- nor while a fixture boots (its seats all in the stage at `ready`: SB6's start shield ends at a bomb's fuse,
@@ -269,7 +274,7 @@ end
 --   beyond n                   the n cells past the last align's enemy cleared (not pillars)
 --   blast seat cell            the seat drops a bomb in line with `cell` (nearest free cell; soft blocks between cleared)
 --   door seat                  the seat stands on World 1's exit door
---   burn_clown n               n frames of flames around 1-7's clown
+--   burn_clown n [dy]          n frames of flames around 1-7's clown (dy px above its center)
 --   read7e name addr n         V line, n bytes of $7E:addr (WRAM above $1FFF)
 --   readio name addr n         V line, n bytes of $00:addr (DMA registers)
 --   shot name                  screenshot QA_OUT_<scenario>_<name>.png
@@ -357,6 +362,7 @@ function OPS.flame(st)
     end
   end
 end
+function OPS.ticks() W(string.format("V %d ticks %08X", k, ticks)) end
 function OPS.read(st) W(string.format("V %d %s %s", k, st[3], hexs(st[4] >= 0x10000 and (0x7F0000 + (st[4] & 0xFFFF)) or st[4], st[5], st[4] >= 0x10000 and emu.memType.snesMemory or nil))) end
 -- spawn: the start state of tools/coop4_check.py spawn_safety ("V k spawn <text>", lines joined by "|")
 function OPS.spawn(st)
@@ -551,7 +557,8 @@ function OPS.invincible(st) invincible = st[3] == 1 end
 function OPS.kill(st) wr(0x1D50, 0) killing = true end
 function OPS.burn(st) burning = st[3] or 20 burn_actor = st[4] end
 local clown_burn = 0
-function OPS.burn_clown(st) clown_burn = st[3] or 20 end
+local clown_dy = 0
+function OPS.burn_clown(st) clown_burn = st[3] or 20; clown_dy = st[4] or 0 end   -- (st[4]: px above its center: 3-8's body)
 -- stick seat dx dy frames: the seat's center kept dx, dy px from the Sun Mask's center ($7F:E00B, $7F:E00D) each frame
 local sticks = {}
 function OPS.stick(st) sticks[st[3]] = {st[4], st[5], st[6] or 20} end
@@ -561,16 +568,27 @@ function OPS.burn_at(st) cell_burn[st[3]] = st[4] or 20 end
 local extra_pads = {}       -- {seat, buttons, until k}
 function OPS.blast(st)      -- blast seat cell: the seat stands next to `cell` (a free neighbour) and drops a bomb
   local c = st[4]
+  -- In the four-player stress run the seat may already have every bomb
+  -- on the field. Don't teleport it or upgrade its range for a failed drop.
+  if st[5] and r(0x1752 + st[3]) >= r(0x4EBD + st[3]) then return end
   for dist = 1, 8 do                -- the nearest free cell in line (soft blocks between are cleared: no picture)
     for _, d in ipairs({-16, 16, -1, 1}) do
       local n = c + d * dist
       local ok = n >= 0 and n < 256 and r(0x1052 + n) == 0
-      for j = 1, dist - 1 do if r(0x1052 + c + d * j) & 0x80 ~= 0 then ok = false end end
+      -- The only approach to the east core in 3-6 can hold a pickup.
+      -- Step on it normally before pressing A four frames later.
+      if st[5] and c == 141 and n == 157 and r(0x1031) == 0x30 and r(0x1052+n) == 0x10 then ok = true end
+      if ok and r(0x0F64) == 1 and r(0x1BB2 + n) ~= 0 then ok = false end   -- (a conveyor's cell, 3-4: it would carry the seat off)
+      for j = 1, dist - 1 do
+        local v = r(0x1052 + c + d * j)
+        if v & 0x80 ~= 0 or (st[5] and v ~= 0 and v ~= 0x30) then ok = false end
+      end
       if ok then
         for j = 1, dist - 1 do wr(0x1052 + c + d * j, 0) end
         if r(0x17CA + st[3]) < dist then wr(0x17CA + st[3], dist) end
         place(st[3], n & 15, n >> 4)
         extra_pads[#extra_pads + 1] = {st[3], "a", k + 4, k + 7}
+        if st[5] then st.placed = true end
         return
       end
     end
@@ -673,6 +691,23 @@ function OPS.execm(st)
     W(string.format("EM %d %06X %s", k, st[3], table.concat(b)))
   end, emu.callbackType.exec, st[3], st[3])
 end
+-- ring n: from its frame on, the last n instructions (PC, A, X, Y, S, P) kept; at the first one run from WRAM (bank
+-- $00-$3F / $80-$BF $0000-$1FFF, $7E / $7F: a crash), "RG k pc a x y s p" lines for them, then off (research: where a crash comes from)
+function OPS.ring(st)
+  local n, buf, at, done = st[3] or 64, {}, 0, false
+  local id
+  id = emu.addMemoryCallback(function(a)
+    if done then return end
+    local s = emu.getState()
+    local pc = (s["cpu.k"] << 16) | s["cpu.pc"]
+    at = at % n + 1
+    buf[at] = string.format("%06X %04X %04X %04X %04X %02X", pc, s["cpu.a"], s["cpu.x"], s["cpu.y"], s["cpu.sp"], s["cpu.ps"])
+    if (pc & 0xFFFF) < 0x2000 and ((pc >> 16) & 0x40 == 0 or pc >> 16 == 0x7E or pc >> 16 == 0x7F) then
+      done = true
+      for i = 1, n do local e = buf[(at + i - 1) % n + 1] if e then W(string.format("RG %d %s", k, e)) end end
+    end
+  end, emu.callbackType.exec, 0x000000, 0xFFFFFF)
+end
 -- caller a until: "CA k pc ret" at each execution of a (24-bit) until frame `until`: the JSL return address
 -- (stack bytes S+1..S+3) and the one below it (research)
 function OPS.caller(st)
@@ -743,6 +778,8 @@ local function run_steps()
   for _, st in ipairs(sc.steps or {}) do
     if st[2] == "pad" then
       if k >= st[1] and k < st[1] + (st[5] or 1) then OPS.pad(st) end
+    elseif st[2] == "blast" and st[5] and not st.placed and k > st[1] and k <= st[1] + 150 then
+      OPS.blast(st)  -- retry for one fuse while the previous bomb is on the field
     elseif st[1] == k then
       local fn = OPS[st[2]]
       if fn then fn(st) else W("X " .. k .. " unknown op " .. tostring(st[2])) end
@@ -1028,7 +1065,7 @@ emu.addEventCallback(function()
   end
   if clown_burn > 0 then               -- flames on the free cells around the clown's center ($7F:E00B x, $7F:E00D y)
     clown_burn = clown_burn - 1
-    local c = (((rm(0x7FE00B) + 8) & 0xFF) >> 4) | (((rm(0x7FE00D) + 8) & 0xF0))
+    local c = (((rm(0x7FE00B) + 8) & 0xFF) >> 4) | (((rm(0x7FE00D) + 8 - clown_dy) & 0xF0))
     for _, d in ipairs({0, 1, -1, 16, -16}) do
       local n = c + d
       if n >= 0 and n < 256 and (burnt[n] ~= nil or r(0x1052 + n) == 0) then

@@ -59,7 +59,7 @@ FLAGS = WRAM + 2              # word: bit n = entry n obtained (valid once the f
 SET = 5                       # the hack's graphics set (features/title.py)
 ARR_FIRST = 10                # set 5 arrangements 10-12: the reset box (CANCEL / RESET SAVE selected, erased)
 SCENE_MODE = 0x0B             # SB5's Options mode, freed (features/options.py)
-CODE_REGIONS = ["free_c7_sheets", "free_c9_sheets"]
+CODE_REGIONS = ["free_c7_sheets", "free_c9_sheets", "free_d6", "c9", "objmap2", "music_fd", "c2", "sb1_f4"]
 DATA_REGIONS = ["music_fd", "music_fe", "free_c7_sheets", "music_ff"]
 
 
@@ -960,8 +960,10 @@ def apply(rb, music, out_dir):
         scene.append((big(d, f"scene background map {k}"), SC_BG2_MAPS[k], len(d)))
     for t, d in sc["obj"]:
         scene.append((big(d, "scene cursor tiles"), OBJ_CHR + 16 * t, len(d)))
-    fg_maps = [big(maps_bytes(m), f"scene panel map {k}") for k, m in enumerate(sc["fg_maps"])]
-    if fg_maps[1] >> 16 != fg_maps[0] >> 16:
+    fgs = [maps_bytes(m) for m in sc["fg_maps"]]       # (one allocation: the code reads them in one bank)
+    at = big(b"".join(fgs), f"scene panel maps 0-{len(fgs) - 1}")
+    fg_maps = [at + sum(len(d) for d in fgs[:k]) for k in range(len(fgs))]
+    if fg_maps[-1] >> 16 != fg_maps[0] >> 16:
         raise BuildError("achievements: the panel maps are not in one bank")
     tables = bytearray()
     lab = {}
@@ -991,7 +993,9 @@ def apply(rb, music, out_dir):
     pads_next = rb.d[off(0xC00B54) + 1:off(0xC00B54) + 4]
     if rb.d[off(0xC00B54)] != 0x22:
         raise BuildError("achievements: no JSL at $C0:0B54")
-    region = next(rb.regions[n] for n in CODE_REGIONS if rb.regions[n].end - rb.regions[n].cursor > 0x1000)
+    region = next((rb.regions[n] for n in CODE_REGIONS if n in rb.regions and rb.regions[n].free() > 0x1000), None)
+    if region is None:
+        raise BuildError("achievements: no room for the scene code in " + str(CODE_REGIONS))
     code_addr = region.cursor
     nbg = len(sc["bg_tiles"]) // 32
     defines = dict(CODE=f"${code_addr:06X}", WRAM=f"${WRAM:06X}",
@@ -1008,6 +1012,7 @@ def apply(rb, music, out_dir):
                    CURLX=str(CURSOR_LX), CURRX=str(CURSOR_RX), CURY=str(CURSOR_TOP), CURYB=str(CURSOR_BOT),
                    SC_OAM=str(SC_OAM), CURPAL=str(SC_CURSOR_PAL), HMATH=str(SC_HDMA_MATH), HWIN=str(SC_HDMA_WIN),
                    DONE_FRAMES=str(RESET_DONE_FRAMES),
+                   CRED_OP=f"${_cred('cr_op'):06X}",     # (the credits: features/credits.py, built before)
                    **{f"T_{k.upper()}": f"${taddr + v:06X}" for k, v in lab.items()})
     runs, syms = asar.assemble_into(rb.d, ASM, defines)
     lo, hi = off(code_addr), off(syms["end"])
@@ -1095,3 +1100,8 @@ def music_aux_wram():
 
 
 SYMS = {}
+
+
+def _cred(name):
+    from . import credits
+    return credits.SYMS.get(name, 0)

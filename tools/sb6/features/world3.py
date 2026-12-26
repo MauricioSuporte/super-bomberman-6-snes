@@ -19,18 +19,23 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.a
 ASM = os.path.join(ROOT, "asm", "world3.asm")
 ASSETS = os.path.join(ROOT, "assets", "world_map")
 # 3-1 .. 3-8: SB5's own zone 3 ids ($2B = SB5's 3-1, a swamp too); 3-7 and 3-8 are fought in the Hall in Unity
-STAGES = [0x2B, 0x2C, 0x2D, 0x2E, 0x2F, 0x30, 0x31, 0x32]
+STAGES = [0x2B, 0x2C, 0x2D, 0x2E, 0x2F, 0x30, 0x31, 0x6C]    # (3-8: SB5's zone 4 boss arena $6C, VENUS)
 FIRST = STAGES[0]
-MADE = {0x2B, 0x2C}                      # stages made so far: the others stay closed in the Hall
+MADE = {0x2B, 0x2C, 0x2D, 0x2E, 0x2F, 0x30}    # stages made so far: the others stay closed in the Hall
 OPEN_BIT = 0x6A + 3                # 2-7's clear flag ($7E:2900 bit stage + 3): World 3 open
 SOFT32 = 24                        # 3-2's random soft blocks (Unity's room has 24 destructibles, fixed)
 STATIONS32 = [(12, 7), (10, 11)]   # its mine cart's stations (Unity's BattleMode9MinecartController stage32StationA / B)
 CORETOPS32 = [(13, 2), (1, 5)]     # its cores are 24 high: no soft block on the cell above (it hid their glass)
 LAND32 = [(13, 7), (11, 11)]       # where its rider gets off (a soft block there: the rider bounces on, over the walls)
 EXIT = bytes.fromhex("FF 1A F6 0D 0F 33 00")     # a World 3 stage's exit script: back to the Hall (the stage HALL)
-CHAIN = [(0x2B, 1, 3), (0x2C, 2, 3)]             # (stage, number, next = 3: the map, i.e. the Hall: EXIT) wired by world1.chain
+CHAIN = [(0x2B, 1, 3), (0x2C, 2, 3), (0x2D, 3, 3), (0x2E, 4, 3), (0x2F, 5, 3), (0x30, 6, 3)]   # (stage, number, next = 3: the map, i.e. the Hall:
+                                                 # EXIT) wired by world1.chain
 STAGE_OPS = {0x2B: [(6, "water animated"), (14, "its cores and Bubble Chip (asm/w3stage.asm)")],
-             0x2C: [(6, "volcanoes and cores animated"), (14, "its cores, Bubble Chip, rails, heat (asm/w3stage.asm)")]}
+             0x2C: [(6, "volcanoes and cores animated"), (14, "its cores, Bubble Chip, rails, heat (asm/w3stage.asm)")],
+             0x2D: [(6, "currents and cores animated"), (14, "its cores, Bubble Chip, currents, geysers (asm/w3stage.asm)")],
+             0x2E: [(6, "quicksand, water and cores animated"), (14, "its cores, Bubble Chip, quicksand (asm/w3stage.asm)")],
+             0x2F: [(6, "cores animated"), (14, "its cores, Bubble Chip, igloos (asm/w3stage.asm)")],
+             0x30: [(6, "cores animated"), (14, "its cores, Bubble Chip, electricity (asm/w3stage.asm)")]}
 # world1.STAGE_OPS: type 04 roots FF 1A F6 n (14: w3s_start)
 # SB5's swamp decorations in 3-1's scripts (its tile animation FF DB, waterfall objects FF D3, color math FF 26, its
 # color cycles 2C 1 / 2C 2): out
@@ -50,6 +55,42 @@ DROP_OPS = {0x2B: {0x06: [bytes.fromhex("FF DB"), bytes.fromhex("FF D3")], 0x03:
                           bytes.fromhex("FF F7 5B")],
                    0x04: [bytes.fromhex("FF 7E"), (bytes.fromhex("FF 81 08 05 01"), bytes([0xFF, 0x81, *STATIONS32[0], 3])),
                           (bytes.fromhex("FF D6 08 05"), b"".join(bytes([0xFF, 0xD6, *c]) for c in STATIONS32 + LAND32 + CORETOPS32))]}}
+# 3-3 .. 3-5 (ROOM3): SB5's own decorations out (its second field -> the roof's archive, color cycles, objects, OBJ archives,
+# SB5's currents FF 82 and no-soft-block cells FF D6: ours, room3_ops), its soft block count = Unity's room's
+def _room3_drops(stage):
+    """3-3 (SB5's volcano $2D, scripts as 3-2's): its second field, color cycles and math, flame leaps out; 3-4 / 3-5 (SB5's sea
+    $2E / $2F): the same, and their fish objects (FF 37 / FF E5), currents (FF 82) and no-soft-block lists (FF D6: our
+    collision $40, coll_room3), flames on BG1 (FF 79 01, as 3-2's, in place of their color cycle)."""
+    r = ROOM3[stage]
+    soft = bytes([0x10, r["soft"]])
+    roof = bytes([0x27, r["roof"]])
+    if stage == 0x2D:
+        return {0x01: [bytes.fromhex("09"), bytes.fromhex("0D"), (bytes.fromhex("10 36"), soft)],
+                0x03: [bytes.fromhex("2C"), bytes.fromhex("26"), bytes.fromhex("28")],
+                0x02: [(bytes.fromhex("0C 28"), roof)],
+                0x06: [bytes.fromhex("FF F7"), bytes.fromhex("FF F8")]}
+    if stage == 0x30:               # (SB5's 3-6: its tasks, color math, tile animation, decorations, FF C7 / D0 / 7D objects out)
+        return {0x01: [bytes.fromhex("09"), bytes.fromhex("2E"), (bytes.fromhex("10 14"), soft)],
+                0x03: [bytes.fromhex("2C"), bytes.fromhex("FF 26")],
+                0x07: [bytes.fromhex("08"), bytes.fromhex("49"), bytes.fromhex("FF D0")],
+                0x04: [bytes.fromhex("08"), bytes.fromhex("49"), bytes.fromhex("FF C7"), bytes.fromhex("FF 7D"),
+                       bytes.fromhex("FF D6")],
+                0x02: [(bytes.fromhex("0C 26"), roof)],
+                0x06: [bytes.fromhex("FF DB"), bytes.fromhex("FF D3")]}
+    old_soft, second = {0x2E: (0x32, 0x2A), 0x2F: (0x24, 0x2C)}[stage]
+    return {0x01: [bytes.fromhex("09"), (bytes([0x10, old_soft]), soft)],
+            0x03: [(bytes.fromhex("2C 05 00"), bytes.fromhex("FF 79 01"))],
+            0x02: [(bytes([0x0C, second]), roof)],
+            0x06: [bytes.fromhex("FF 37"), bytes.fromhex("FF E5")],
+            0x04: [bytes.fromhex("FF 82"), bytes.fromhex("FF D6")]}
+
+
+def room3_free(stage):
+    """Cells of a room 3 stage where SB5 scatters no soft block (collision $40): above a core (its glass), the gimmicks'."""
+    r = ROOM3[stage]
+    return [t for _, t in r["core_cells"]] + list(r.get("nosoft", ()))
+
+
 THEME32, THEME32_TABLES = 0x30, []    # 3-2's
 THEME = 0x2E                       # 3-1's theme past SB5's (asm/world2.asm w2_theme), its tables set by build.py
 THEME_TABLES = []
@@ -87,6 +128,308 @@ def coll32():
     return out
 
 
+# 3-3 .. 3-5: SB6 Unity's room 3 of their stage (tools/unity_room3.py: assets/stages/sb6_3-N_*.png, its GRID printed there), its own
+# PedestalSB3 and Bubble Chip; SB5 cells. door = the pedestal's middle; cores = Unity's CoreMechanisms (their cell, the one above);
+# ids: set 4 archive / palette (sb1_stages ext_late, after 3-2's), roof archive (ROOF_ARCS), theme (w2_theme, after 3-2's)
+ROOM3 = {
+    0x2D: dict(name="3-3", door=(11, 9), cores=[(13, 4), (3, 11)], arc=0xFC, roof=0xFD, theme=0x31,
+               script=(0xC634BA, "2A 0C 27 0C 0A 28 0D"), grid="""
+################
+#..o..#####o..##
+#.w.#o#.###.#.##
+#.o.o..o.o...o##
+#.wo#o#.#.###.##
+#...#.o.o.###.##
+#####.#o#o###o##
+#####o..o...o.##
+#.###.w.w.###.##
+#.###.oo.o###o##
+#.###.#.#.###.##
+#...oo.o...o..##
+################"""),
+    0x2E: dict(name="3-4", door=(7, 7), cores=[(10, 5), (4, 7)], arc=0xFE, roof=0xFF, theme=0x32,
+               script=(0xC63587, "2A 0D 27 0D 0A 29 0E"), grid="""
+################
+#..o..###o.o..##
+#.#.#o###o#.#.##
+#o.o.oo......o##
+#.#o#.#.#o#.#.##
+#.o......o.oo.##
+#.#o#o###.#.#.##
+#.....###o...o##
+#.#.#.###o#o#.##
+#o..o.o.ooo..o##
+#.#.#.###o#.#.##
+#..o.o###..o..##
+################"""),
+    0x2F: dict(name="3-5", door=(2, 3), cores=[(11, 9), (5, 11)], arc=0xE0, roof=0xE1, theme=0x33,
+               script=(0xC6368F, "2A 0D 27 0D 0A 2B 0E"), spawn=((1, 5), (13, 5)), spawn_at=0xC637AD, grid="""
+################
+#######..o######
+#######.#.######
+#########.ooo.##
+#########.#.#.##
+#..o.o.o.o.o..##
+#.#.#o#.#.#.#o##
+#o.......o..o.##
+#o#.#o#.#o#.#.##
+#o...o...o...o##
+#.#.#.#o#o#.#.##
+#..o..o....o..##
+################"""),
+    # 3-6: Unity's Stage_3-6 room 3 (SB5's ZONE 3-12 factory redrawn), 2 of its 3 cores ((65.5, -2.5), (57.5, 1.5)); its
+    # top right soft block left out (P2's start)
+    0x30: dict(name="3-6", door=(7, 9), cores=[(13, 8), (5, 4)], arc=0xE2, roof=0xE3, theme=0x34,
+               script=(0xC63820, "2A 0B 27 0B 0A 25 0C"), grid="""
+################
+#..o#######...##
+#.#.#######.#o##
+#o..#######..o##
+###.#.#####.####
+###.oo#####.####
+###.#.#####o####
+###o.o.o..o.####
+#.#o#.###.#.#.##
+#...o.###...o.##
+#.#.#.###.#.#.##
+#....o..oo.o..##
+################"""),
+}
+for _st, _r in ROOM3.items():
+    _r["grid"] = _r["grid"].split()
+    _r["soft"] = sum(row.count("o") for row in _r["grid"])      # (Unity's destructibles: as many random ones)
+    _r["roof_float"] = (2 * _r["door"][0], 2 * _r["door"][1] - 5, 5, 6)
+    _r["pedestal"] = [(_r["door"][0] + dx, _r["door"][1] + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)]
+    _r["ladder"] = [_r["door"], (_r["door"][0], _r["door"][1] + 1)]
+    _r["core_cells"] = [(c, (c[0], c[1] - 1)) for c in _r["cores"]]
+
+
+DROP_OPS.update({st: _room3_drops(st) for st in ROOM3})
+# 3-7 ($31, SB5's 3-7: map $2D its own) = SB6 Unity's 3-7 in the Hall (World3HallStageSevenSequence: the Hall with its
+# dropped hard blocks, tools/unity_hall37.py; sb1_stages "sb6_3-7": rows 3-11, SB5's pillars), its 14 DestructibleCells as
+# fixed soft blocks (FF F1 list LIST37 = SB5's $21's, zone 2, out of the chain, repointed; FF F2: no random ones), the
+# Pretty Bomber = SB5's rival (FF 7B 1, FF 7C seat 4 at Unity's (-1, 0), character 5's AI / stats tables) drawn as
+# character 11 (bombers.BOSS_CHARS, tools/boss_sheet.py 11; asm/world1.asm rivals 5 / 6). Its death = the stage's clear
+# (type 0D: FF 1A F6 16, world1.asm boss_end: BOSS_END frames, then the Hall as a World 3 exit, Unity's BossEndStageSequence).
+BOSS3 = {0x31: dict(name="3-7", arc=0xE4, theme=0x35, map=0x2D, rows=(3, 11), at=(7, 5),
+                    soft=[(2, 5), (2, 9), (3, 4), (3, 10), (5, 4), (5, 8), (5, 10), (9, 4), (9, 10), (11, 4), (11, 8), (11, 10),
+                          (12, 5), (12, 9)],
+                    stats=(6, 5, 3, False, 1, 3),     # PrettyBomber.prefab: hits, fire, bombs, kick, AI level, speed
+                    search=True,
+                    spawn=((5, 11), (9, 11)), list=1,        # (P3 / P4 two cells beside: coop_e4.asm anchors' boss spots)
+                    script=(0xC63971, "2A 0E 27 0E 0A 2D 0F"))}
+BOSS3_TABLES = {st: [] for st in BOSS3}  # their theme tables (w2_theme), set by build.py
+# a rival's start runs the record's type 08 script (world2.STAGE_ROOTS: a missing one ran $00:0000)
+STAGE_ROOTS = {st: [(0x08, b"\x00")] for st in BOSS3}
+BOSS_END = 300                      # frames from its death (the clear) to the Hall: Unity's hurt, death, magic, 1 s, its fade
+BOSS_RIVAL = 5
+SOFT_LISTS = 0xC239D6               # FF F1's list pointers (3 bytes each)
+CHAIN.append((0x31, 7, 3))
+MADE.add(0x31)
+STAGE_OPS[0x31] = []
+DROP_OPS[0x31] = {0x01: [bytes.fromhex("09"), bytes.fromhex("0D")],
+                  0x03: [bytes.fromhex("2C"), bytes.fromhex("FF 80")],
+                  0x04: [bytes.fromhex("FF 85"), bytes.fromhex("FF D6"),
+                         (bytes.fromhex("21 01 01 0D 01"), bytes([0x21, 5, 11, 9, 11]))],
+                  0x02: [bytes.fromhex("0C 2D")]}
+
+
+# 3-8 (stage $6C: SB5's zone 4 boss arena, as 2-7's $6A: the field on BG1, BG2 free for its boss) = SB6 Unity's 3-8: the Hall with
+# its pillars (tools/unity_hall37.py sb6_3-8_field.png), SB6 Unity's Freezer Venus (FreezerVenusBoss.cs) on 2-7's Sun Mask engine
+# (asm/sb1_enemies.asm, !CKIND = 2: its pictures on BG2, features/sunmask.py VENUS; tools/venus_assets.py); its end -> the credits
+VENUS = dict(stage=0x6C, name="3-8", map=0x93, arc=0xE5, theme=0x36, root=0xC72345, next=0x07,   # (next: mode 7, the credits: features/credits.py)
+             script=(0xC72308, "2A 1B 27 1F 0B 27 0C 93"),
+             pillars=[(c, r) for r in range(2, 11, 2) for c in range(2, 13, 2)])
+VENUS_TABLES = []                    # its theme tables (w2_theme), set by build.py
+MADE.add(VENUS["stage"])
+BOSSES = [(VENUS["stage"], VENUS["root"], VENUS["next"])]   # (world1.chain: no door, its boss's routine ends it)
+# its record: SB5's random soft blocks (10 n) and its two rivals (FF 7B 06 -> 1-7's FF 7B 02) out; its springs (FF F3) and
+# SB5's enemies (type 04 roots A2 x y $30: world1.chain drops them) out
+DROP_OPS[VENUS["stage"]] = {0x01: [bytes([0x10]), (bytes.fromhex("FF 7B 06"), bytes.fromhex("FF 7B 02"))],
+                            # FE 17 cell: SB5 flame triggers at $55/$59 spawn kind $3E (two palette slots).
+                            0x06: [bytes.fromhex("FF F3"), bytes.fromhex("FE 17")]}
+STAGE_OPS[VENUS["stage"]] = [(11, "Freezer Venus")]
+
+
+def boss3(rb):
+    """3-7's fixed soft blocks: FF F1 list BOSS3 list (SB5's $21's) repointed to them."""
+    for st, b in BOSS3.items():
+        for x, y in b["soft"]:
+            if (x % 2 == 0 and y % 2 == 0) or not (1 <= x <= 13 and b["rows"][0] <= y <= b["rows"][1]):
+                raise BuildError(f"world3: {b['name']}'s soft block ({x}, {y}) is not on its floor")
+        lst = bytes(16 * y + x for x, y in sorted(b["soft"], key=lambda v: (v[1], v[0]))) + b"\x00"
+        a = rb.alloc("bulk", lst, f"{b['name']}: its fixed soft blocks (FF F1 list {b['list']})")
+        at = SOFT_LISTS + 3 * b["list"]
+        rb.patch(at, bytes(rb.d[off(at):off(at) + 3]), rb.le24(a), f"FF F1 list {b['list']} (SB5's $21, not played) -> {b['name']}'s")
+ROOM3_TABLES = {st: [] for st in ROOM3}   # their theme tables (w2_theme), set by build.py
+
+
+# 3-4's quicksand (Unity's Stage_3-4 room 3 QuickSandUp / Down / Left / Rigth tiles: tools/unity_room3.py flows): two loops,
+# moved as SB5's conveyors (asm/w3gim.asm !CONV; ways 1 right, 2 down, 3 left, 4 up)
+SAND34 = {**{(3, r): 2 for r in range(3, 9)}, **{(5, r): 2 for r in range(3, 9)}, **{(c, 3): 3 for c in (4, 6, 7, 8, 9, 10, 11)},
+          **{(9, r): 4 for r in range(4, 10)}, **{(11, r): 4 for r in range(4, 10)}, **{(c, 9): 1 for c in (3, 4, 5, 6, 7, 8, 10)}}
+ROOM3[0x2E]["conv"] = SAND34
+# 3-3's geysers (Unity's Gayser1 / Gayser2: SpringLauncher, 4 tiles) = SB5's springs; its water pushers (WatterCicleRigth /
+# WatterCicleUp: Unity's WaterCycleCurrent, 3 cells each)
+ROOM3[0x2D]["geysers"] = [(1, 5), (1, 8)]
+ROOM3[0x2D]["push"] = {(2, 2): 1, (2, 3): 1, (2, 4): 1, (6, 8): 4, (7, 8): 4, (8, 8): 4}
+# 3-3 underwater: Unity's turbulence = the field's lines waving (3-2's heat by HDMA 3 / 4: 2 pixels, 32 lines a wave, a line
+# down every 4 frames)
+ROOM3[0x2D]["heat"] = dict(amp=1.6, period=32, step=4)
+# 3-4's sandstorm and 3-5's snow (Unity's Stage34SandstormEffect / Stage35SnowfallEffect): features/w3weather.py, BG3 under the HUD
+ROOM3[0x2E]["weather"] = "sand"
+ROOM3[0x2F]["weather"] = "snow"
+ROOM3[0x2F]["iglu"] = [((3, 9), (72, 144)), ((7, 7), (136, 112))]    # (Unity (55.5, -3), (59.5, -1); targets (55, -4), (59, -2))
+ROOM3[0x2F]["spread"] = 64          # (its igloo roofs: more of the roof archive's slots kept from the field's tiles)
+ROOM3[0x2D]["nosoft"] = ROOM3[0x2D]["geysers"] + list(ROOM3[0x2D]["push"])
+
+
+# 3-5's IgluRoofs (Unity's IgluRoofController): (the cell whose bomb makes it jump: Unity's explosion target, its picture's center
+# in the roof picture); its BG1 roof cells are blanked while an OBJ copy jumps (asm/w3gim.asm, !IGLU)
+IGLU_OBJ_PAL = [(0, 0, 0), (16, 8, 80), (32, 64, 192), (24, 120, 248), (184, 232, 248), (232, 184, 56), (216, 104, 56),
+                (200, 56, 56), (168, 32, 56), (112, 120, 144), (136, 80, 88), (168, 112, 104), (192, 144, 120), (216, 184, 152),
+                (40, 32, 40), (224, 224, 200)]     # (OBJ palette 0 on the stages: the bombs' $58, read in Mesen)
+IGLU_JUMP, IGLU_BOUNCE = (128, 120), (16, 42)       # (Unity: 8 tiles up, 16 tiles / s2: 2 s; its bounce 1 tile: 0.71 s)
+
+
+def iglu_defs(rb, stage, info):
+    """asm/w3gim.asm's !IG* defines: per igloo its trigger cell, [cell, roof metatile] list, OAM x / y; the 16 OBJ tiles of each."""
+    import numpy as np
+    from PIL import Image
+    from .. import snesgfx
+    ig = ROOM3[stage].get("iglu")
+    if not ig:
+        return {"IGLU": "0"}
+    a = np.asarray(Image.open(os.path.join(ROOT, "assets", "stages", f"sb6_{ROOM3[stage]['name']}_roof.png")).convert("RGBA"))
+    cool = [4, 9, 14, 15, 2, 3]                         # (the roof's whites and grays: the palette's cool entries only)
+    pal = np.array([IGLU_OBJ_PAL[k] for k in cool])
+    tiles, lists, pos = bytearray(), [], []
+    for trig, (cx, cy) in ig:
+        win = a[cy - 20:cy + 20, cx - 20:cx + 20, 3] > 0
+        ys, xs = np.nonzero(win)
+        bx, by = cx - 20 + xs.min(), cy - 20 + ys.min()
+        if xs.max() - xs.min() >= 32 or ys.max() - ys.min() >= 32:
+            raise BuildError("world3: an igloo roof over 32 x 32")
+        box = a[by:by + 32, bx:bx + 32]
+        idx = np.zeros((32, 32), np.int32)
+        for y in range(32):
+            for x in range(32):
+                if box[y, x, 3]:
+                    idx[y, x] = cool[int(((pal - box[y, x, :3].astype(int)) ** 2).sum(1).argmin())]
+        for half in (0, 1):                     # 4 pairs of the top row (8 tiles), then the bottom's
+            for k in range(4):
+                for t in (0, 1):            # (sprite k = 16 x 16 at (16 (k & 1), 16 (k >> 1)): its tiles 2k, 2k + 1 / 16 + 2k, 17 + 2k)
+                    sx, sy = 16 * (k & 1) + 8 * t, 16 * (k >> 1) + 8 * half
+                    tiles += snesgfx.encode_4bpp(idx[sy:sy + 8, sx:sx + 8])
+        cells = sorted(c for c in info["roof"] if not (16 * (c[0] + 1) + 16 <= bx or 16 * (c[0] + 1) >= bx + 32
+                                                         or 16 * c[1] + 16 <= by or 16 * c[1] >= by + 32))
+        lists.append(cells)
+        pos.append((bx - 8, by + IGLU_DY))
+    heights = [round(4 * h * (f / n) * (1 - f / n)) for h, n in (IGLU_JUMP, IGLU_BOUNCE) for f in range(n)]
+    at = rb.alloc(["stream_ee", "title_fc", "sb1_f4", "wmap_f5"], bytes(tiles) + bytes(heights),
+                  "World 3: 3-5's igloo roofs as OBJ (their jump, asm/w3gim.asm)")
+    out = {"IGLU": "1", "IGBANK": f"${at >> 16:02X}", "IGTILES": f"${at & 0xFFFF:04X}",
+           "IGHGT": f"${(at + len(tiles)) & 0xFFFF:04X}", "IGN": str(len(heights)),
+           "IGT": ",".join(f"${16 * t[1] + t[0]:02X}" for t, _ in ig),
+           "IGX": ",".join(str(x) for x, _ in pos), "IGY": ",".join(str(y) for _, y in pos)}
+    for k, cells in enumerate(lists):
+        out[f"IGC{k}"] = ",".join(f"${16 * c[1] + c[0]:02X},${info['roof'][c]:02X}" for c in cells) + ",$FF"
+    print(f"world3: {ROOM3[stage]['name']}'s igloo roofs at {[(int(x), int(y)) for x, y in pos]}, cells {lists}")
+    return out
+
+
+IGLU_DY = 18                       # (roof picture line -> OAM y)
+
+# 3-6's electricity (Unity's Stage36RoomOneElectricityController: two conductors with one floor cell between them; every 10-20 s
+# they blink 1 s (0.1 s pictures), then a lightning stays 2 s on that cell and kills who stands there): here the room's panel
+# blocks, one pair at a time every 3-7 s (4 pairs: about as often as Unity's), drawn in OBJ (OAM 124-126, OBJ palette 0, a free
+# OBJ page while it lasts: asm/w3gim.asm !ELEC). (left conductor, right conductor); the lightning on the cell between
+ROOM3[0x30]["elec"] = [((2, 8), (4, 8)), ((10, 8), (12, 8)), ((2, 10), (4, 10)), ((10, 10), (12, 10))]
+ELEC_WARM = (248, 240, 150)        # the blinking conductor: its picture lit toward this (70 %)
+
+
+def elec_defs(rb, stage):
+    """asm/w3gim.asm's !EL* defines: the pairs' cells and OAM places; 8 pairs of OBJ tiles (lightning 1, 2, the lit conductor)."""
+    import numpy as np
+    from PIL import Image
+    from .. import snesgfx
+    pairs = ROOM3[stage].get("elec")
+    if not pairs and stage != 0x2D:
+        return {"ELEC": "0"}
+    pal = np.array(IGLU_OBJ_PAL[1:], int)
+
+    def idx_of(rgba):
+        out = np.zeros(rgba.shape[:2], np.int32)
+        for y in range(rgba.shape[0]):
+            for x in range(rgba.shape[1]):
+                if rgba[y, x, 3] > 127:
+                    out[y, x] = 1 + int(((pal - rgba[y, x, :3].astype(int)) ** 2).sum(1).argmin())
+        return out
+
+    if stage == 0x2D:
+        root = os.path.join(ROOT, "assets", "stages")
+        fish = Image.open(os.path.join(root, "sb6_3-3_fish.png")).convert("RGBA")
+        bubble = Image.open(os.path.join(root, "sb6_3-3_bubble.png")).convert("RGBA")
+        pictures = []
+        for image in (fish.resize((16, 8), Image.Resampling.NEAREST), fish.resize((12, 6), Image.Resampling.NEAREST), bubble):
+            canvas = Image.new("RGBA", (16, 16))
+            canvas.paste(image, ((16-image.width)//2, (16-image.height)//2))
+            pictures.append(idx_of(np.array(canvas)))
+        pics = pictures
+    else:
+        unity = os.path.join(os.path.expanduser("~"), "source", "repos", "Super-Bomberman-6-Unity", "Assets")
+        lpng = os.path.join(ROOT, "assets", "stages", "sb6_3-6_lightning.png")
+        if not os.path.exists(lpng):        # (Unity's Sprites/Tiles/3-6/Ligthning.png, 2 pictures of 16 x 16, kept in assets)
+            Image.open(os.path.join(unity, "Sprites", "Tiles", "3-6", "Ligthning.png")).convert("RGBA").save(lpng)
+        light = np.asarray(Image.open(lpng).convert("RGBA"))
+        field = np.asarray(Image.open(os.path.join(ROOT, "assets", "stages", f"sb6_{ROOM3[stage]['name']}_field.png")).convert("RGBA"))
+        (c, r), _ = pairs[0]
+        cond = field[16 * r:16 * r + 16, 16 * (c + 1):16 * (c + 1) + 16].astype(float)
+        cond[..., :3] = cond[..., :3] * 0.3 + np.array(ELEC_WARM) * 0.7
+        cond[..., 3] = 255
+        pics = [idx_of(light[:, 0:16]), idx_of(light[:, 16:32]), idx_of(cond.astype(np.uint8))]
+    tiles = bytearray()
+    for half in (0, 1):                         # pairs 0-3: the top rows (tiles 2k, 2k + 1), 4-7: the bottom rows (16 + 2k)
+        for k in range(4):
+            for t in (0, 1):
+                tiles += snesgfx.encode_4bpp(pics[k][8 * half:8 * half + 8, 8 * t:8 * t + 8]) if k < 3 else bytes(32)
+    at = rb.alloc(["stream_ee", "title_fc", "sb1_f4", "wmap_f5", "music_fd"], bytes(tiles),
+                  f"World 3: {ROOM3[stage]['name']} effect OBJ tiles (asm/w3gim.asm)")
+    if stage == 0x2D:
+        return {"ELEC": "1", "ELBANK": f"${at >> 16:02X}", "ELTILES": f"${at & 0xFFFF:04X}"}
+
+    def cell(xy):
+        return f"${16 * xy[1] + xy[0]:02X}"
+    mid = [((a[0] + b[0]) // 2, a[1]) for a, b in pairs]
+    return {"ELEC": "1", "ELBANK": f"${at >> 16:02X}", "ELTILES": f"${at & 0xFFFF:04X}", "ELN": str(len(pairs)),
+            "ELHIT": ",".join(cell(m) for m in mid),
+            "ELX": ",".join(f"{16 * m[0] + 8},{16 * a[0] + 8},{16 * b[0] + 8}" for m, (a, b) in zip(mid, pairs)),
+            "ELY": ",".join(str(16 * m[1] + IGLU_DY) for m in mid)}
+
+
+def gim_defs(stage):
+    """asm/w3gim.asm's defines for a room 3 stage."""
+    r = ROOM3[stage]
+    cv = r.get("conv", {})
+    gy = r.get("geysers", [])
+    pu = r.get("push", {})
+    pad = {1: 1, 2: 4, 3: 2, 4: 8}          # (SB5's way -> pad bits)
+    return {"PUSH": str(int(bool(pu))), "PUSHL": ",".join(f"${16 * y + x:02X},${pad[w]:02X}" for (x, y), w in sorted(pu.items())) or "0",
+            "GEYS": str(int(bool(gy))), "GEYSL": ",".join(f"${16 * y + x:02X}" for x, y in gy) or "0",
+            "CONV": str(int(bool(cv))),
+            "CONVL": ",".join(f"${16 * y + x:02X},${w:02X}" for (x, y), w in sorted(cv.items())) or "0"}
+
+
+def coll_room3(stage):
+    """A room 3 stage's collisions past the open floor: walls $80 (its grid, the pedestal), cores $30."""
+    r = ROOM3[stage]
+    out = {(c, rr): 0x80 for rr, row in enumerate(r["grid"]) for c, v in enumerate(row) if v == "#"}
+    out.update({c: 0x80 for c in r["pedestal"]})
+    out.update({c: 0x40 for c in room3_free(stage) if out.get(c) is None})
+    out.update({c: 0x30 for c, _ in r["core_cells"]})
+    return out
+
+
 # 3-1's CoreMechanisms (tools/unity_stage31.py CORES): (cell, the cell above: its picture is 24 high) = SB5 cells; collision
 # $30 (a soft block: SB5's flames stop there and burn it); asm/world3.asm draws the water there once it burns
 CORES = [((3, 9), (3, 8)), ((11, 3), (11, 2))]
@@ -96,8 +439,22 @@ LADDER = [(7, 5), (7, 6)]          # floor once opened (the ladder down to the d
 # 4 of them: with 6 and the cart 4 bombing players fall to ~40 fps. The Rockun between the seats, the others outside (the owner's call)
 # 3-1: Unity's room 3 (Fly, Frog, Flower, BusterSlime: one each; its Trent and LizardMan = 32 x 32 pictures, too many tiles), round the
 # pedestal (the owner's call: near the middle)
-ENEMIES = {0x2B: [(7, 3, "fly"), (9, 7, "toad"), (5, 7, "flower"), (7, 9, "slime")],
-           0x2C: [(11, 5, "grein"), (5, 7, "rockun"), (12, 11, "gashin"), (1, 8, "gashin")]}
+ENEMIES = {0x2B: [(7, 7, "fly"), (9, 7, "toad"), (5, 7, "flower"), (7, 9, "slime")],
+           0x2C: [(11, 5, "grein"), (5, 7, "rockun"), (12, 11, "gashin"), (1, 8, "gashin")],
+           # 3-3: Unity's room 3 (Goga (39.5, 2.5), Biiron (43.5, 0.5), Isoginchakku (45.5, -1.5), FishMan (45.5, -5.5), JellyFishSB3 (47.5, 2.5))
+           # (moved to the middle, as 3-1's: Unity's cells are next to the corners)
+           0x2D: [(6, 3, "goga"), (6, 7, "biiron"), (9, 7, "isogin"), (8, 9, "fishman"), (7, 5, "jelly")],
+           # 3-4: Unity's room 3 (Sandi (63.5, -0.5), Hurricane (57.5, -1.5), Faroh (57.5, 0.5), Crawler (55.5, -1.5), Matango
+           # (65.5, 0.5), Despider (61.5, 2.5)), round the middle
+           # (5 kinds at most a stage: a sixth one holds the stage's start for ever; with its quicksand 4 players keep 50 fps with 4
+           # enemies: the Matango and the Hurricane, plain walkers here, are out)
+           0x2E: [(7, 9, "sandi"), (7, 3, "faroh"), (3, 7, "crawler"), (8, 5, "despider")],
+           # 3-5: Unity's room 3 (IceTower (57.5, -1.5), Pengo (53.5, 0.5), Korobokkuru (59.5, -3.5), Pygmin (55.5, -0.5)), round the
+           # middle
+           0x2F: [(8, 7, "icetower"), (8, 9, "pengo"), (7, 11, "korobok"), (5, 7, "pygmin")],
+           # 3-6: Unity's room 3 (Roboido (59.5, -5.5): 48 x 48, out; MechaBombSB3 (65.5, 5.5), Machinda x 3, Gurun (65.5, -5.5), Dash
+           # (53.5, -3.5)), one each round the middle
+           0x30: [(6, 7, "mechab"), (4, 7, "gurun"), (9, 7, "machinda"), (8, 7, "dash")]}
 # 3-2's starts = Unity's PlayersSpawner overrides (x -5 / -1, y 0 / -4): the corners of the square inside the rails; P3 / P4 in
 # asm/coop_e4.asm anchors
 SPAWN32, SPAWN32_AT = ((3, 5), (7, 5), (3, 9), (7, 9)), 0xC63462
@@ -400,11 +757,24 @@ CRASH_HOLD, CRASH_BLINK, CRASH_FLY, CRASH_BOUNCE = 60, 15, 60, 60
 # per stage: the code's region, the pedestal's middle (door), ladder, the chip's centre on the screen, its animations' opened
 # picture (anim_groups), its pictures without cores, cores
 SECOND = 0x2C                      # 3-2
-SPECS = {0x2B: dict(name="3-1", region=CODE_REGION, ladder=LADDER, cores=CORES, nocore="sb6_3-1_nocore", open=OPEN_K, shift=(0, 0)),
+# kind: 0 = 3-1's copy (rain, wakes; the first), 1 = 3-2's (lava, heat, cart), 2 = 3-3 on (asm/w3gim.asm); heat: the field's
+# lines scrolled by HDMA (3-2's heat, 3-3's turbulence); the copies chain in this order (each goes on to the one before)
+SPECS = {0x2B: dict(name="3-1", region=CODE_REGION, ladder=LADDER, cores=CORES, nocore="sb6_3-1_nocore", open=OPEN_K, shift=(0, 0),
+                    kind=0, door=DOOR),
          0x2C: dict(name="3-2", region="sb1_f3", ladder=LADDER32, cores=CORES32, nocore="sb6_3-2_nocore", open=3,
-                    shift=(16 * (DOOR32[0] - DOOR[0]), 16 * (DOOR32[1] - DOOR[1])))}
-FIRST_SYMS = {}                    # 3-1's copy of the code (3-2's goes on to it on other stages)
-CRASH_TOP = 24                     # the HUD's last line + 1: a piece's top above it is hidden (dy = $80)
+                    shift=(16 * (DOOR32[0] - DOOR[0]), 16 * (DOOR32[1] - DOOR[1])), kind=1, door=DOOR32, heat=True),
+         **{st: dict(name=r["name"], region=reg, ladder=r["ladder"], cores=r["core_cells"], nocore=f"sb6_{r['name']}_nocore",
+                     open=op, shift=(16 * (r["door"][0] - DOOR[0]), 16 * (r["door"][1] - DOOR[1])), kind=2, door=r["door"],
+                     heat=r.get("heat", False))
+            for (st, r), reg, op in zip(ROOM3.items(), ("sb1_f4", "title_fc", "wmap_f5", "music_fd"), (2, 3, 1, 1))}}
+PAD_HOOK = 0xC00B54                # JSL after the pad reader (poyo, Louies, achievements chain there too)
+PADS = {}                          # its old target; the last copy's gim_pads (asm/w3gim.asm, chained)
+FIRST_SYMS = {}                    # 3-1's copy of the code
+PREV_SYMS = {}                     # the copy before the one being made (its entries are the next copy's !P*)
+CRASH_TOP = 24                     # the HUD's last line + 1: a piece's top above it is hidden (asm/w3stage.asm, at run time)
+
+
+_CRASH_AT = {}                     # (its bytes -> its address: the same for every stage)
 
 
 def crash_data(at=CRASH_AT):
@@ -443,8 +813,7 @@ def crash_data(at=CRASH_AT):
                 px, py = dx * 32 * (1 + t), dy * 32 * (1 + t) + h
             else:
                 px, py = dx * 64, dy * 64
-            top = at[1] - py - 8
-            row += bytes([s8(px), 0x80 if top < CRASH_TOP else s8(-py)])     # (over the HUD: hidden)
+            row += bytes([s8(px), s8(-py)])     # (over the HUD, top < CRASH_TOP: hidden by asm/w3stage.asm)
         frames.append(row)
     for fr in frames:
         out += fr
@@ -507,16 +876,17 @@ def puff_data(d):
 HEAT_PERIOD, HEAT_STEP, HEAT_TOP, HEAT_HOFS = 20, 6, 26, -8
 
 
-def heat_tables():
+def heat_tables(amp=1.2, period=None):
     import math
-    wave = [round(1.2 * math.sin(2 * math.pi * l / HEAT_PERIOD)) for l in range(HEAT_PERIOD)]
+    period = period or HEAT_PERIOD
+    wave = [round(amp * math.sin(2 * math.pi * l / period)) for l in range(period)]
     out = []
-    for k in range(HEAT_PERIOD):
+    for k in range(period):
         t = bytearray([HEAT_TOP, HEAT_HOFS & 0xFF, HEAT_HOFS >> 8 & 3])
         line = HEAT_TOP
         while line < 224:
-            v, n = wave[(line - k) % HEAT_PERIOD], 1
-            while line + n < 224 and wave[(line + n - k) % HEAT_PERIOD] == v:
+            v, n = wave[(line - k) % period], 1
+            while line + n < 224 and wave[(line + n - k) % period] == v:
                 n += 1
             t += bytes([n, HEAT_HOFS + v & 0xFF, HEAT_HOFS + v >> 8 & 3])
             line += n
@@ -545,6 +915,18 @@ def rails32():
 
 
 JUMP_FROM, JUMP_FRAMES, JUMP_HIGH = (4, 11), 40, 32
+
+
+def heat_defs(rb, spec):
+    """A stage's lines scrolled by HDMA (asm/w3stage.asm !HEAT): 3-2's heat tables, or the stage's own wave (spec["heat"]:
+    amplitude, period, step)."""
+    h = spec["heat"] if isinstance(spec["heat"], dict) else {}
+    tab, size = heat_tables(h.get("amp", 1.2), h.get("period", HEAT_PERIOD))
+    at = rb.alloc(spec["region"], tab, f"World 3: {spec['name']}'s waving lines: HDMA tables of BG scroll (world3.heat_tables)")
+    if (at & 0xFFFF) + len(tab) > 0x10000:
+        raise BuildError("world3: the heat's tables cross a bank")
+    return {"HBANK": f"${at >> 16:02X}", "HTAB": f"${at & 0xFFFF:04X}", "HLEN": str(size),
+            "HN": str(h.get("period", HEAT_PERIOD)), "HSTEP": str(h.get("step", HEAT_STEP))}
 
 
 def lava_defs(rb):
@@ -620,8 +1002,26 @@ def exit_kind(rb, gate, pal, arc, name="3-2"):
     old = bytes(rb.d[o:o + 10])
     if old[:6] != bytes.fromhex("4807f8010126"):
         raise BuildError("world3: 2-1's gate is not portal.py's")
-    k = rb.alloc("c0_hi", old[:1] + bytes([8, 0x38, pal, arc]) + old[5:], f"World 3: {name}: the exit portal (not drawn), its object kind")
+    k = rb.alloc(["c0_pad", "c0_hi"], old[:1] + bytes([8, 0x38, pal, arc]) + old[5:], f"World 3: {name}: the exit portal (not drawn), its object kind")
     return f"${k & 0xFFFF:04X}"
+
+
+def exit_defs(rb, gate):
+    """world1.asm's per World 3 stage tables: the pedestal's middle (W3DOORS: x, y) and the never drawn exit portal's kind word
+    (W3EXITS) in tiles and colors the stage's enemies have loaded (exit_kind; ROOM3 "exit": (palette, archive))."""
+    from . import sb1_enemies as E
+    kinds = {}
+    if gate is not None:
+        kinds[0x2B] = exit_kind(rb, gate, E.W31S_PAL, E.W31_ARC, "3-1")
+        kinds[0x2C] = exit_kind(rb, gate, E.W32_PAL, E.W32A_ARC)
+        for st, r in ROOM3.items():
+            pal, arc = r.get("exit", (E.W31S_PAL, E.W31_ARC))
+            if st in E.LOCAL:                        # (its own enemies' first sheet: loaded all along; another one would be loaded again
+                arc, pal = E.KINDS[E.LOCAL[st][0]]["use"]    # and again, decompressed each time: 3-3 at 32 fps)
+            kinds[st] = exit_kind(rb, gate, pal, arc, r["name"]) if (pal, arc) != (E.W31S_PAL, E.W31_ARC) else kinds[0x2B]
+    doors = [SPECS.get(st, SPECS[FIRST])["door"] for st in STAGES]
+    return {"W3EXITS": ",".join(kinds.get(st, kinds.get(FIRST, "$0000")) for st in STAGES) if kinds else "0",
+            "W3DOORS": ",".join(f"${x:02X},${y:02X}" for x, y in doors)}
 
 
 def cart_code(rb):
@@ -629,18 +1029,17 @@ def cart_code(rb):
     rb.patch(SPAWN32_AT, bytes.fromhex("21 01 01 0D 01"), bytes([0x21, *SPAWN32[0], *SPAWN32[1]]), "3-2: P1 / P2 start")
     def jsl(a):
         return bytes([0x22, a & 0xFF, a >> 8 & 0xFF, a >> 16])
-    rb.patch(0xC55F35, bytes.fromhex("A9 30 22 03 1F C0"), jsl(SYMS["cart_obj"]) + bytes([0x80, 0x40]),
+    cs = SPECS[SECOND]["syms"]
+    rb.patch(0xC55F35, bytes.fromhex("A9 30 22 03 1F C0"), jsl(cs["cart_obj"]) + bytes([0x80, 0x40]),
              "mine cart: its tiles / colors / animations (3-2's own: asm/w3stage.asm cart_obj; else SB5's)")
-    rb.patch(0xC55DB8, bytes.fromhex("BD AF 0C 9D 4F 0D"), jsl(SYMS["cart_tick"]) + b"\xEA\xEA",
+    rb.patch(0xC55DB8, bytes.fromhex("BD AF 0C 9D 4F 0D"), jsl(cs["cart_tick"]) + b"\xEA\xEA",
              "mine cart, each frame of a ride: 3-2's way round the screen and lava jump (asm/w3stage.asm cart_tick)")
-    rb.patch(0xC44289, bytes.fromhex("DA BD 2A 18 85"), jsl(SYMS["cart_hits"]) + b"\x60",
+    rb.patch(0xC44289, bytes.fromhex("DA BD 2A 18 85"), jsl(cs["cart_hits"]) + b"\x60",
              "mine cart: who its rider hits, every other frame on 3-2 (asm/w3stage.asm cart_hits)")
-    rb.patch(0xC55FE3, bytes.fromhex("A9 02 EB A9 59 22 ED 0C C0"), jsl(SYMS["cart_roll"]) + bytes([0xEA] * 5),
+    rb.patch(0xC55FE3, bytes.fromhex("A9 02 EB A9 59 22 ED 0C C0"), jsl(cs["cart_roll"]) + bytes([0xEA] * 5),
              "mine cart's rolling sound: cart_tick's on 3-2 (asm/w3stage.asm cart_roll)")
-    rb.patch(0xC44219, bytes.fromhex("8A 22 52 43 C0 A9 00 9D 5A 14"), jsl(SYMS["cart_burn"]) + bytes([0xB0, 0x20]) + bytes([0xEA] * 4),
+    rb.patch(0xC44219, bytes.fromhex("8A 22 52 43 C0 A9 00 9D 5A 14"), jsl(cs["cart_burn"]) + bytes([0xB0, 0x20]) + bytes([0xEA] * 4),
              "mine cart over a soft block: on 3-2 it burns as in a blast (asm/w3stage.asm cart_burn)")
-    rb.patch(0xC0F438, bytes.fromhex("AD EA 0A 8D 0C 42"), jsl(SYMS["w3s_heat"]) + b"\xEA\xEA",
-             "NMI, HDMA enable: 3-2's heat with it (asm/w3stage.asm w3s_heat)")
 
 
 def toad_defs():
@@ -658,15 +1057,18 @@ def stage_code(rb, info, stage=None):
     when it opens."""
     from . import w3celeb
     stage = FIRST if stage is None else stage
-    second = stage == SECOND
     spec = SPECS[stage]
+    kind = spec["kind"]
+    second = stage != FIRST         # (a copy chained to the one before)
+    last = stage == list(SPECS)[-1]
     nm, region_name = spec["name"], spec["region"]
     if not second:
         w3celeb.code(rb, region_name)  # (the celebration: the stages' exits and the Hall's chip call it)
     gone = info["variants"][spec["nocore"]]
     cell = lambda xy: 16 * xy[1] + xy[0]
     defs = {"ORG": f"${rb.regions[region_name].cursor:06X}", "STAGE": f"${stage:02X}", "PKIND": "$7FFB14",
-            "S32": str(int(second)), "OPENK": str(spec["open"]),
+            "KIND": str(kind), "CHAIN": str(int(second)), "LAST": str(int(last)), "OPENK": str(spec["open"]), "HEAT": str(int(bool(spec.get("heat")))), "WX": "0", "IGLU": "0", "ELEC": "0",
+            "PHEAT": f"${PREV_SYMS['w3s_heat']:06X}" if "w3s_heat" in PREV_SYMS else "0",
             # the roof (sb1_stages roof_bg1: BG1 metatiles of the roof's own pixels): drawn when the map is in, the cells
             # that change when the room opens, per cell its metatile before / after and whether it is under a thick roof
             "ROOF": ",".join(f"${cell(xy):02X},${i:02X}" for xy, i in sorted(info["roof"].items())) or "$FF",
@@ -674,7 +1076,9 @@ def stage_code(rb, info, stage=None):
             "LADDER": ",".join(f"${cell(xy):02X}" for xy in spec["ladder"]), "CELEB": f"${w3celeb.SYMS['celeb_go']:06X}",
             "CHIPX": str(128 + spec["shift"][0]), "CHIPY": str(CHIP_Y + spec["shift"][1]), "PENDA": f"${PEND:06X}"}
     crash, cdefs = crash_data((CRASH_AT[0] + spec["shift"][0], CRASH_AT[1] + spec["shift"][1]))
-    ca = rb.alloc(region_name, crash, f"World 3: {nm}'s Bubble Chip crash: piece tiles, ring, thrown paths (world3.crash_data)")
+    ca = _CRASH_AT.get(crash) or rb.alloc(region_name, crash, "World 3: the Bubble Chip crash: piece tiles, ring, thrown paths "
+                                                        "(world3.crash_data, stored once)")
+    _CRASH_AT[crash] = ca
     if (ca & 0xFFFF) + len(crash) > 0x10000:
         raise BuildError("world3: the crash data crosses a bank")
     defs.update(cdefs, CRBANK=f"${ca >> 16:02X}", CRTILES=f"${ca & 0xFFFF:04X}", CRRINGT=f"${(ca + 128) & 0xFFFF:04X}",
@@ -706,11 +1110,15 @@ def stage_code(rb, info, stage=None):
     nmi = bytes(rb.d[off(RAIN_HOOK):off(RAIN_HOOK) + 4])          # (chained: whatever the NMI calls there now)
     if nmi[0] != 0x22:
         raise BuildError(f"world3: no JSL at the rain's NMI hook ({nmi.hex()})")
-    if second:                      # (3-1's copy, on every other stage; what it calls after it, on this one)
-        defs.update({d: f"${FIRST_SYMS[s]:06X}" for d, s in (
+    if second:                      # (the copy before, on every other stage; what it calls after it, on this one)
+        defs.update({d: f"${PREV_SYMS[s]:06X}" for d, s in (
             ("PSTART", "w3s_start"), ("POPEN", "w3s_open"), ("PNONE", "w3s_none"), ("PDENSE", "w3s_dense"),
             ("PFLAME", "w3s_flame"), ("POAM", "w3s_oam"), ("PRAIN", "w3s_rain"), ("PRAINP", "w3s_rainp"))})
-        defs.update(lava_defs(rb), RNEXT=f"${FIRST_SYMS['rnext']:06X}")
+        defs.update(RNEXT=f"${FIRST_SYMS['rnext']:06X}")
+        if kind == 1:
+            defs.update(lava_defs(rb))
+        elif spec.get("heat"):
+            defs.update(heat_defs(rb, spec))
     else:
         from . import w3water
         cells = [cell(xy) for xy in LADDER]
@@ -720,7 +1128,7 @@ def stage_code(rb, info, stage=None):
         FIRST_SYMS["rnext"] = int.from_bytes(nmi[1:], "little")
         defs.update(w3rain.apply(rb), **wakes, **toad_defs(), RNEXT=f"${FIRST_SYMS['rnext']:06X}")
     wt, parts = WATER.get(stage), 4     # a picture goes in `parts` pieces, one a frame from its first
-    if not wt or (wt["hold"] != 8 and not second) or wt["size"] % 32:
+    if not wt or (wt["hold"] != 8 and kind == 0) or wt["hold"] < parts or wt["size"] % 32:
         raise BuildError(f"world3: {nm}'s water animation is not as w3stage.asm's `sea` / `lava` needs it ({wt})")
     defs.update(LHOLD=str(wt["hold"]), LPICS=str(wt["n"]))
     tl = wt["size"] // 32
@@ -739,7 +1147,7 @@ def stage_code(rb, info, stage=None):
         rmap2[16 * r + c] = i
     # (dense = 0: 3-1's flames are on the BG2 field under the BG1 roof (w3s_task), the roof's pixels cover them as they cover
     # the sprites, so no flame cell keeps roof words: w3s_dense / w3s_flame do nothing there)
-    if second:                      # (3-2's flames are on BG1 itself: the chip's quadrants stay)
+    if kind:                        # (3-2's flames are on BG1 itself: the chip's quadrants stay)
         for key, up in (("roof_quads", 0), ("roof_quads2", 4)):
             for (c, r), q in info[key].items():
                 dense[16 * r + c] |= q << up
@@ -754,7 +1162,18 @@ def stage_code(rb, info, stage=None):
         defs.update({f"D{k}X": str(16 * c[0] + CELL_X + 8), f"D{k}Y": str(16 * c[1] + CELL_Y + 9)})
         defs.update({f"C{k}": f"${cell(c):02X}", f"C{k}T": f"${cell(t):02X}", f"W{k}": f"${gone[c]:02X}",
                      f"W{k}T": f"${gone.get(t, int(grid[t[1], t[0]])):02X}"})     # (the cell above: under the leaves)
+    r3 = ROOM3.get(stage, {})
+    if kind == 2:
+        defs.update(gim_defs(stage), **iglu_defs(rb, stage, info), **elec_defs(rb, stage))
+        if r3.get("weather"):
+            from . import w3weather
+            defs.update(w3weather.defs(rb, r3["weather"], ["stream_ee", "title_fc", "sb1_f4", "wmap_f5"]))
+        defs.update(PPADS=f"${PADS['prev']:06X}" if "prev" in PADS else "0")
+    if "spawn" in r3:               # P1 / P2's starts (SB5's 21 x1 y1 x2 y2; P3 / P4: the lower corners, asm/coop_e4.asm)
+        rb.patch(r3["spawn_at"], bytes.fromhex("21 01 01 0D 01"), bytes([0x21, *r3["spawn"][0], *r3["spawn"][1]]),
+                 f"{nm}: P1 / P2 start")
     region = rb.regions[region_name]
+    defs["ORG"] = f"${region.cursor:06X}"      # (after the data above: the weather's may share the bank)
     runs, syms = asar.assemble_into(rb.d, STAGE_ASM, defs)
     start, end = region.cursor, syms["end"]
     out = bytearray(rb.d)
@@ -764,9 +1183,19 @@ def stage_code(rb, info, stage=None):
         out[o:o + len(d)] = d
     rb.alloc(region_name, bytes(out[off(start):off(end)]), f"World 3: {nm}'s cores and opening (asm/w3stage.asm)")
     SYMS.update(syms)
+    SPECS[stage]["syms"] = syms
+    print(f"world3: {nm}'s copy at ${start:06X}-${end:06X}" + (f", gim_pads ${syms['gim_pads']:06X}" if "gim_pads" in syms else ""))
+    if "gim_pads" in syms:
+        PADS["prev"] = syms["gim_pads"]
+        PADS.setdefault("old", []).append(syms["gim_old"])
     if not second:
         FIRST_SYMS.update(syms)
-        return syms                 # (the hooks: once 3-2's copy is there)
+    if "w3s_heat" in PREV_SYMS and "w3s_heat" not in syms:
+        raise BuildError("world3: a copy without w3s_heat after one with it")
+    PREV_SYMS.clear()
+    PREV_SYMS.update(syms)
+    if not last:
+        return syms                 # (the hooks: once the last copy is there)
 
     def jsl(a):
         return bytes([0x22, a & 0xFF, a >> 8 & 0xFF, a >> 16])
@@ -779,7 +1208,23 @@ def stage_code(rb, info, stage=None):
     rb.patch(0xC51F77, bytes.fromhex("22 0A 42 C0"), jsl(syms["w3s_flame"]),
              "explosions: a flame cell's quadrants under 3-1's roof keep the roof (asm/w3stage.asm w3s_flame)")
     rb.patch(RAIN_HOOK, nmi, jsl(syms["w3s_rain"]), "NMI: 3-1's rain (asm/w3stage.asm w3s_rain), then the poses' DMA")
+    rb.patch(0xC0F438, bytes.fromhex("AD EA 0A 8D 0C 42"), jsl(syms["w3s_heat"]) + b"\xEA\xEA",
+             "NMI, HDMA enable: 3-2's heat / 3-3's turbulence with it (asm/w3stage.asm w3s_heat)")
     return syms
+
+
+def pad_hook(rb):
+    """After every other hook of the pad reader ($C0:0B54): the World 3 copies' gim_pads first (asm/w3gim.asm), each going on to
+    what was there (gim_old's JML)."""
+    if "prev" not in PADS:
+        return
+    cur = bytes(rb.d[off(PAD_HOOK):off(PAD_HOOK) + 4])
+    if cur[0] != 0x22:
+        raise BuildError(f"world3: no JSL at the pad hook ({cur.hex()})")
+    for a in PADS["old"]:
+        rb.patch(a, bytes.fromhex("5C 33 47 C0"), b"\x5C" + cur[1:], "World 3: gim_old -> the pad hook's target before ours")
+    t = PADS["prev"]
+    rb.patch(PAD_HOOK, cur, bytes([0x22, t & 0xFF, t >> 8 & 0xFF, t >> 16]), "pad reader's hook: 3-3's water pushers (asm/w3gim.asm gim_pads)")
 
 
 def markers():
@@ -797,7 +1242,12 @@ def markers():
 
 
 def stage_enemies(stage):
-    """Type 04 scripts placing the stage's enemies (A2 x y type), or None to keep SB5's."""
+    """Type 04 scripts placing the stage's enemies (A2 x y type), or None to keep SB5's (3-7 / 3-8: the rival, FF 7B 1 first as
+    2-6's, and the fixed soft blocks)."""
+    if stage in BOSS3:
+        b = BOSS3[stage]
+        return [bytes([0xFF, 0x7B, 0x01, 0xFF, 0x7C, 0x03, *b["at"], BOSS_RIVAL, 0x00]),
+                bytes([0xFF, 0xF1, b["list"], 0xFF, 0xF2, 0x00]) if b.get("soft") else bytes([0xFF, 0xF2, 0x00])]
     if stage not in ENEMIES:
         return None
     from .sb1_enemies import KINDS

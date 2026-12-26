@@ -5,7 +5,7 @@
 ; blocks' red light (off, lit, lit: 16 frames each); 1-6 (SB1 World 5) the
 ; crowd, 3 animations of 2 pictures (16, 24, 19 frames). The build gives a stage's
 ; animated tiles one block of BG slots and writes every picture of that
-; block one after the other in ROM (a stage's in one bank, up to 4 banks: mvnb), with a row of
+; block one after the other in ROM (a stage's in one bank, up to 6 banks: mvnb), with a row of
 ; !TABLE: [stage, frames each picture stays, pictures, VRAM word (word),
 ; block bytes (word), first picture (long), flames' VRAM word (word), their
 ; bytes (word, 0 = none), their source (word, the row's bank)] ... $FF. The
@@ -269,6 +269,14 @@ if !NB > 3
     cmp #!BANK3
     beq .b3
 endif
+if !NB > 4
+    cmp #!BANK4
+    beq .b4
+endif
+if !NB > 5
+    cmp #!BANK5
+    beq .b5
+endif
     rep #$20
     pla
     db $54, $7E, !BANK0
@@ -292,6 +300,20 @@ if !NB > 3
     rep #$20
     pla
     db $54, $7E, !BANK3
+    rts
+endif
+if !NB > 4
+.b4:
+    rep #$20
+    pla
+    db $54, $7E, !BANK4
+    rts
+endif
+if !NB > 5
+.b5:
+    rep #$20
+    pla
+    db $54, $7E, !BANK5
     rts
 endif
 

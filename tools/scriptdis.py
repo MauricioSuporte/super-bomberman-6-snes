@@ -2,7 +2,7 @@
 """Script VM disassembler (research): python tools/scriptdis.py ROM ADDR COUNT
 
 Operand lengths come from the cartridge: op n at $C2:0AF5+n-1,
-FF n at $C2:09D8+n-1, FE n at $C2:094D+n-1 (lengths after the sub-op byte).
+FF n at $C2:09D8+n-1, FE n at $C2:0AD7+n-1 (lengths after the sub-op byte).
 """
 import sys
 
@@ -17,7 +17,7 @@ def main():
         if op == 0xFF:
             sub = rom[off(a) + 1]; ln = 2 + rom[off(0xC209D8) + sub - 1]
         elif op == 0xFE:
-            sub = rom[off(a) + 1]; ln = 2 + rom[off(0xC2094D) + sub - 1]
+            sub = rom[off(a) + 1]; ln = 2 + rom[off(0xC20AD7) + sub - 1]
         elif op == 0:
             ln = 1
         else:

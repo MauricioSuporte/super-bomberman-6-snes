@@ -22,6 +22,7 @@ Suites (tools/qa/suites.py has the scenarios and the ids they look for):
   music    each World 1 stage's music plays (Hudson driver), the title / save menu music, fps without input
   boss16   1-6: intro (players held, rival walks in), white -> black -> Golden, crowd / death sounds, items,
            the kick drop, victory, 1-7 next
+  boss38   3-8: the Freezer Venus (kind 2 of 2-7's engine: it flies, its tornado and ice, 10 hits), its end -> the credits roll, hold for 600 frames, return to the title
   boss27   2-7: the Sun Mask (intro hold, STAGE 2-7 until it comes down, descent once the start jingle is over behind its HDMA 7 window, no
            "start" voice, no start shield, no springs, its box, the intro's blink, eyes (higher on hurt / angry faces,
            blinking with its face, death eyes from the fatal hit), winks / kisses, angry (a flame on its heart: still, a
@@ -132,6 +133,9 @@ def _jobs():
     out["boss17"] = [(S.stage_fx(0x68), S.b17_scenarios(), S.b17_eval(None)),
                      (S.B17_1P, S.b17_dark_scenarios(), S.b17_dark_eval(None))]
     out["boss27"] = [(S.stage_fx(S.SUN_STAGE), S.b27_scenarios(), S.b27_eval(None))]
+    # Separate runs keep the two credit rolls and the uninterrupted casts below Mesen's time limit.
+    out["boss38"] = [(S.stage_fx(S.VENUS_STAGE), [sc], S.b38_eval(),
+                      "s6C_boss38" if sc.name == "b38" else f"s6C_{sc.name}") for sc in S.b38_scenarios()]
     out["boss27"] += [(S.stage_fx(S.SUN_STAGE), scs, S.b27_shot_eval(i), f"s6A_4p_shots{i + 1}")
                       for i, scs in enumerate(S.b27_shot_scenarios())]
     for st in (0x67, 0x68, 0x6A):
@@ -164,6 +168,11 @@ def _jobs():
     out["portal"].append((S.stage_fx(0x2B), S.w31_play_scenarios(), S.w31_play_eval, "s2B_w31play"))
     out["portal"] += [(S.stage_fx(S.W32_STAGE), [sc], S.w32_eval, f"s2C_{sc.name}") for sc in S.w32_scenarios()]
     out["portal"].append((S.stage_fx(S.W32_STAGE), S.w32_fps_scenarios(), S.w32_fps_eval, "s2C_w32play"))
+    for st in (0x2D, 0x2E, 0x2F, 0x30):     # 3-3 on (features/world3.py ROOM3)
+        out["portal"].append((S.stage_fx(st), S.room3_scenarios(st), S.room3_eval(st), f"s{st:02X}_w3room"))
+        out["portal"].append((S.stage_fx(st), S.room3_fps_scenarios(st), S.room3_fps_eval(st), f"s{st:02X}_w3play"))
+    for st in (0x31,):                     # 3-7 on (features/world3.py BOSS3): the boss's end
+        out["portal"].append((S.stage_fx(st), S.boss3_scenarios(st), S.boss3_eval(st), f"s{st:02X}_boss3"))
     out["spawn"].append((S.SHIELD_FX, S.shield_scenarios(), S.shield_eval, "s0D_shield"))
     out["spawn"].append((S.out_fx(0x0D), S.shield_rejoin_scenarios(), S.shield_rejoin_eval, "s0D_shield_rejoin"))
     out["items"] = [(S.stage_fx(st), S.items_scenarios(), S.items_eval(st), f"s{st:02X}_4p_items")
@@ -185,8 +194,9 @@ def _jobs():
                  (S.PO_FX, S.po_spring_scenarios()[1:], S.po_jump_eval, "s24_poyo_jump"),
                  (S.PO_MIX_FX[1], S.po_spring_scenarios()[1:], S.po_jump_eval, "s24_louie_jump")] + [
                  (f, S.po_mix_scenarios(), S.po_mix_eval(f.mounts, f in S.PO_MIX_FX), f.name) for f in S.PO_MIX_FX + S.PO_NEXT_FX] + [
-                 (f, S.po_sfx_scenarios(400 if f.stage in (0x68, 0x6A) else 0, f.stage == S.SUN_STAGE,
-                                                3 if f.stage in (0x26, S.SUN_STAGE) else 1, f.stage == 0x26, f.stage in (0x10, 0x11, 0x2B, 0x2C)), S.po_sfx_eval(f.stage), f"{f.name}_sfx") for f in S.PO_SFX_FX]
+                 (f, S.po_sfx_scenarios(400 if f.stage in (0x68, S.SUN_STAGE, S.VENUS_STAGE) else 0, f.stage in (S.SUN_STAGE, S.VENUS_STAGE),
+                                                3 if f.stage in (0x26, S.SUN_STAGE, S.VENUS_STAGE) else 1, f.stage in (0x26, 0x31),
+                                                f.stage in (0x10, 0x11, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F, 0x30)), S.po_sfx_eval(f.stage), f"{f.name}_sfx") for f in S.PO_SFX_FX]
     out["items"].append((S.FX_A, S.magnet_scenarios(), S.magnet_eval(S.FX_A), f"{S.FX_A.name}_magnet"))
     out["items"].append((S.LA_FX, S.magnet_louie_scenarios(), S.magnet_louie_eval, "s0D_la_magnet"))
     out["louies"] = [(S.LA_FX, S.louie_scenarios_a(), S.louie_eval("a")), (S.LB_FX, S.louie_scenarios_b(), S.louie_eval("b")),
@@ -248,6 +258,9 @@ def _external(cmd):
 
 
 def main():
+    if "--help" in sys.argv or "-h" in sys.argv:
+        print(__doc__)
+        return
     args = [a for a in sys.argv[1:] if not a.startswith("-")]
     verbose = "-v" in sys.argv
     jobs = _jobs()
@@ -266,6 +279,9 @@ def main():
         sys.exit(f"no ROM {engine.ROM}: python tools/build.py")
     t0 = time.time()
     todo = [(n, j) for n in want if n in jobs for j in jobs[n]]
+    only = [a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--tag=")]
+    if only:                               # (--tag=TEXT: only the runs whose tag holds TEXT)
+        todo = [(n, j) for n, j in todo if any(o in (j[3] if len(j) > 3 else j[0].name) for o in only)]
     # 1. fixtures without a savestate of this ROM: boot them once (parallel)
     sha = engine.rom_sha1()
     sdir = os.path.join(engine.OUT, "states")

@@ -52,7 +52,8 @@ def notes(name):
 
 def wav(name, seconds):
     subprocess.run([sys.executable, os.path.join(ROOT, "tools", "spc_render.py"), path(name, "txt"), path(name, "aram"), path(name, "dsp"),
-                    path(name, "wav"), "--voices", "all", "--echo", "--seconds", str(seconds)], check=True, stdout=subprocess.DEVNULL)
+                    path(name, "wav"), "--voices", "all", "--echo", "--seconds", str(seconds)], stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL)       # (an id that plays nothing renders no WAV: find skips it)
 
 
 def captured():
@@ -114,6 +115,8 @@ def find_wav(ref):
         list(ex.map(lambda n: wav(n, 38), [n for n in captured() if not os.path.exists(path(n, "wav"))]))
     u, res = chroma(ref), []
     for name in captured():
+        if not os.path.exists(path(name, "wav")):
+            continue
         q, best = chroma(path(name, "wav")), 0
         for a in range(0, len(q) - 80, 60):
             best = max([best] + [float((q[a:a + 80] * u[o:o + 80]).sum(1).mean()) for o in range(0, len(u) - 80)])
@@ -146,7 +149,7 @@ def info(name):
             if t[p] == 0xD6:
                 used.add(t[p + 1])
             p += 1 + M.OPS[t[p]]
-    used = {song["inst"][i][0] for i in used}
+    used = {song["inst"][i][0] for i in used if i < len(song["inst"])}
     top = collections.defaultdict(int)
     if os.path.exists(path(name, "txt")):
         for _, _, s, p in notes(name):

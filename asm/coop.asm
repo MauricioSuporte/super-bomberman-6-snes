@@ -280,6 +280,9 @@ c4_palmask:
     sta $0348
     lda.l $7E0000|!bossst           ; boss stage: slot 5 is the rival's
     beq +                           ;   (seat 4 asks for mask $20)
+    lda.l $7E1031
+    cmp #$6C                        ; Venus has no rival. Keep 6/7 together for the two-slot effect.
+    beq +
     lda #$D0
     sta $0348
 +   pla
@@ -1211,6 +1214,30 @@ org !E4
 ; Keeps A, X, Y.
 e4_spawn:
     sta.l $7E1D51
+    ; Four seats bombing during the core crash: leave out the plain walkers,
+    ; retaining the divers, jumper, strike, shock and rolling attacks.
+    cmp #$51                        ; Fishman (3-3)
+    beq .walker
+    cmp #$55                        ; Faroh (3-4)
+    bne .ufo
+.walker:
+    lda.l $7E012A
+    cmp #$04
+    beq .skip
+    bra .ok
+.ufo:
+    cmp #$35                        ; 1-4: two UFOs with four seats. Keep both horned robots and the bomb robot.
+    bne .cham
+    lda.l $7E1031
+    cmp #$10
+    bne .ok
+    lda.l $7E012A
+    cmp #$04
+    bne .ok
+    phx
+    lda #$02
+    bra .limit
+.cham:
     cmp #$05
     bne .ok
     lda.l $7E1031
@@ -1220,13 +1247,14 @@ e4_spawn:
     lda.l $7E012A                   ; roster: 2 (1-2 players), 3, 4 (P3/P4
     tax                             ;   join $1D25 only after the spawns)
     lda.l cham_max,x
+.limit:
     sta $A6
     stz $A5
     ldx #$05
 -   lda.l $7E17FA,x
     bmi +
     lda.l $7E16C2,x
-    cmp #$05
+    cmp.l $7E1D51
     bne +
     inc $A5
 +   txa
@@ -1237,6 +1265,7 @@ e4_spawn:
     lda $A5
     cmp $A6
     bcc .ok
+.skip:
     lda.l $7E1D51
     sec
     rtl
@@ -1265,6 +1294,10 @@ e4_boss_check:
     bcs .no                         ; Battle
     lda.l $7E1031
     cmp #$26                        ; 2-6: the Magnet Bomber is a rival (features/world2.py STAGE6)
+    beq .yes
+    cmp #$31                        ; 3-7 / 3-8: the Pretty Bomber (features/world3.py BOSS3)
+    beq .yes
+    cmp #$32
     beq .yes
     cmp #$67
     bcc .no
@@ -1380,6 +1413,9 @@ e4_reserve:
     lda.l $7E1031                   ; 3-2: the 3x3 is a corner of two ways already; a run would open its square's
     cmp #$2C                        ;   middle, where an enemy starts
     bne +
+    lda.l $7E2771                   ; Gashin at (1,8) needs a way out between the walls
+    ora #$10
+    sta.l $7E2771
     jsr shield
     plb
     plp
@@ -1575,11 +1611,13 @@ shield:
     bmi .skip                       ; wall (or a soft block already)
     bit #$10
     bne +
-    bit #$40                        ; 3-2: the lava (no soft block can stand on it): part of the pocket, shut in past it
+    bit #$40                        ; 3-2's lava, 3-3's currents..: no soft block can stand on it: part of the pocket, shut in past it
     beq .edge
     lda.l $7E1031
-    cmp #$2C
-    bne .edge
+    cmp #$2C                        ; (World 3's room stages 3-2 to 3-5: tools/coop4_check.py PASS40)
+    bcc .edge
+    cmp #$30
+    bcs .edge
 +   jsr .known                      ; kept clear: in the pocket (once), if not too far
     beq .skip
     lda.l $7E0000|!t4

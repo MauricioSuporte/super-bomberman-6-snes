@@ -82,9 +82,12 @@ def _docs(text):
     return re.split(r"\n--- !u!(\d+) &(-?\d+)[^\n]*\n", text)
 
 
-def tilemaps(scene, unity=UNITY, frame=0):
+ASSETS = {}            # tilemaps' side output: {tilemap name: {(x, y): its tile asset's file name}}
+
+
+def tilemaps(scene, unity=UNITY, frame=0, frames=None):
     """{tilemap name: {(x, y): (png, sprite name, hflip, vflip, matrix)}}; an AnimatedTile's cells show its sprite
-    `frame` (modulo its count)."""
+    `frame` (modulo its count), or frames[its asset's file name] when given."""
     text = open(os.path.join(unity, "Scenes", scene + ".unity"), encoding="utf-8").read().replace("\r", "")
     parts = _docs(text)
     docs = {parts[k + 1]: (parts[k], parts[k + 2]) for k in range(1, len(parts) - 2, 3)}
@@ -113,14 +116,17 @@ def tilemaps(scene, unity=UNITY, frame=0):
         ta = body.split("m_TileAssetArray:")[1].split("m_TileSpriteArray:")[0]
         for m in re.finditer(r"m_Data: \{fileID: (-?\d+)(?:, guid: ([0-9a-f]+))?", ta):
             assets.append(m.group(2))
-        cells = {}
+        cells, an = {}, ASSETS.setdefault(name, {})
         tl = body.split("m_Tiles:")[1].split("m_AnimatedTiles:")[0]
         for m in re.finditer(r"first: \{x: (-?\d+), y: (-?\d+), z: (-?\d+)\}\s+second:\s+serializedVersion: 2\s+"
                              r"m_TileIndex: (\d+)\s+m_TileSpriteIndex: (\d+)\s+m_TileMatrixIndex: (\d+)", tl):
             x, y, z, ti, si, mi = (int(v) for v in m.groups())
-            frames = animated(assets[ti], unity) if ti < len(assets) and assets[ti] else None
-            if frames:
-                sid, guid = frames[frame % len(frames)]     # an AnimatedTile: its sprite `frame`
+            if ti < len(assets) and assets[ti]:
+                an[(x, y)] = os.path.basename(paths.get(assets[ti], ""))
+            anim = animated(assets[ti], unity) if ti < len(assets) and assets[ti] else None
+            if anim:
+                fr = (frames or {}).get(os.path.basename(paths.get(assets[ti], "")), frame)
+                sid, guid = anim[fr % len(anim)]            # an AnimatedTile: its sprite `frame`
             elif si >= len(sprites) or sprites[si][1] is None:
                 continue
             else:

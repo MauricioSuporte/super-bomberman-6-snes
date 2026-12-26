@@ -325,7 +325,7 @@ def apply(rb, sound_dir, cache_dir):
                 VS_GATE=voice_sfx.GATE_CLIP, GATE_STAGE=f"${voice_sfx.GATE_STAGES[0]:02X}", GATE_STAGE2=f"${voice_sfx.GATE_STAGES[1]:02X}", GATE_STAGE3=f"${voice_sfx.GATE_STAGES[2]:02X}", GATE_STAGE4=f"${voice_sfx.GATE_STAGES[3]:02X}", GATE_STAGE5=f"${voice_sfx.GATE_STAGES[4]:02X}", GATE_STAGE6=f"${voice_sfx.GATE_STAGES[5]:02X}", GATE_STAGE7=f"${voice_sfx.GATE_STAGES[6]:02X}", GATE_STAGE8=f"${voice_sfx.GATE_STAGES[7]:02X}", W3HALL="$33",
                 VS_END_SONG=f"${voice_sfx.END_SONG:02X}", VS_END_KEY=f"${voice_sfx.END_KEY:02X}",
                 VS_END_ST1=f"${voice_sfx.END_STAGES[0]:02X}", VS_END_ST2=f"${voice_sfx.END_STAGES[1]:02X}",
-                VS_END_ST3=f"${voice_sfx.END_STAGES[2]:02X}",
+                VS_END_ST3=f"${voice_sfx.END_STAGES[2]:02X}", VS_END_ST4=f"${voice_sfx.END_STAGES[3]:02X}",
                 VS_AHEAD=voice_sfx.AHEAD, VS_BEHIND=voice_sfx.BEHIND, VS_TAIL=voice_sfx.TAIL, VS_CH=voice_sfx.CH,
                 VS_VSTART=voice_sfx.VSTART, VS_VACK=voice_sfx.VACK, VS_VEND=voice_sfx.VEND, VS_WAIT=voice_sfx.WAIT)
     for name, data in lists.items():

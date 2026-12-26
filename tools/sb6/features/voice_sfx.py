@@ -40,7 +40,7 @@ STAGES = (0x0D, 0x11, 0x18, 0x10, 0x17, 0x67, 0x1C, 0x23, 0x24, 0x27, 0x25, 0x26
 # set $35 + song END_SONG), which takes the SB1 song's ARAM; a "good" plays with the boss clear jingle (0/$22) from
 # a ring in what that song leaves of the sequence area (END_LO: after its sequences, up to the SFX tables at
 # $4400). Their record: stage byte END_KEY, found by vs_reset when gs_song = END_SONG on these stages
-END_SONG, END_SET, END_KEY, END_STAGES = 0x0E, 0x35, 0xFE, (0x67, 0x68, 0x6A)   # ($1031 = $67 the whole tournament; 2-7)
+END_SONG, END_SET, END_KEY, END_STAGES = 0x0E, 0x35, 0xFE, (0x67, 0x68, 0x6A, 0x6C)   # tournament, 1-7, 2-7, 3-8
 # stages whose start plays no "start" (2-6: Unity's boss intro, the music right after the jingle; its record's
 # clip 0 count = 0, as 1-2's: asm/game_sfx.asm vs_ask)
 NO_START = (0x26,)
@@ -72,9 +72,9 @@ MIN_RING = 140              # blocks
 HEAD = 64                   # blocks of a clip loaded after it is asked for (a good one) before it keys on
 # "start" plays while 4 players run the stage: no idle time is left then (coop4_check), so every block sent while
 # it plays costs frames. Per stage, START_STEPS semitones lower (its own sequence's note in that stage's song): 1-3
-# so that it fits its ring whole (nothing sent while it plays); 1-1 keeps 11 kHz (its ring holds 55%: the rest
-# streams, coop4 >= 50 fps), 1-4 / 1-5 (150 blocks: part B's ARAM only) as low as it still sounds like a voice
-START_STEPS = {0x0D: 3, 0x18: 7, 0x10: 12, 0x17: 9, 0x67: 9}   # (World 2: SB2's own songs leave a big ring)
+# so that it fits its ring whole; 1-1 uses the same rate to reduce refills during playback.
+# 1-4 / 1-5 (150 blocks: part B's ARAM only) as low as it still sounds like a voice
+START_STEPS = {0x0D: 7, 0x18: 7, 0x10: 12, 0x17: 9, 0x67: 9}   # (World 2: SB2's own songs leave a big ring)
 # asm/game_sfx.asm vs_tick (blocks, scanlines): a transfer of at most CH blocks; the ring holds at least AHEAD
 # blocks past the play position (3 frames + 5) and is written only BEHIND blocks behind it (key-on latency, the
 # DSP's read-ahead); a voice is over TAIL blocks after its last; on idle time a transfer starts under line VSTART,
@@ -90,7 +90,8 @@ FPS = 60.0988
 CACHE = os.path.join(tm.ROOT, "build", "cache")
 # (code / table banks last)
 REGIONS = ["free_db_b", "free_dc_zone1", "free_e3_options", "free_d3", "free_d4_options", "free_db_a", "free_d6",
-           "obj_f6", "obj_f2", "free_e1_options2", "c2", "objmap3", "bulk", "d0", "c0", "e3_tables"]
+           "obj_f6", "obj_f2", "free_e1_options2", "c2", "objmap3", "free_c8_sb3", "free_de_battle1", "free_c7_sheets", "title_fc", "free_cd_zone3", "stream_ee", "obj_f7", "sb1_f4", "sb1_f3", "wmap_f5", "c0_pad", "d0", "c0", "e3_tables",
+           "c4", "free_d5", "free_d3_z3", "free_de_battle2", "bulk"]           # (bulk last: the stages' scripts need it)
 
 
 def _mult():
@@ -267,6 +268,10 @@ def fill(rb, table, stage_infos, sound_dir=None):
     PLAN.append((END_KEY, ring, nr, False, 0, SRC, True))
 
 
+_heads = {}
+RAW_END = b"\x00\x00"     # after a head list: its raw entries [length, ARAM, ROM long] (none), 0 (asm/game_sfx.asm vs_reset)
+
+
 def late(rb, sound_dir, part_b):
     """After every other ROM user: the clips of each
     stage's ring size, the cornered sound's part B (clip 4, where the ring is B's ARAM: B goes back to the
@@ -306,19 +311,31 @@ def late(rb, sound_dir, part_b):
             imgs.append((0, 0))
         if head_blocks is not None:
             imgs[0] = (imgs[0][0], 0)
-            hl = rb.alloc(REGIONS, tm._list(head_blocks), f"voice SFX: ring {ring:04X}: the sequences (no 'start')")
+            hl = rb.alloc(REGIONS, tm._list(head_blocks) + RAW_END, f"voice SFX: ring {ring:04X}: the sequences (no 'start')")
             total += sum(len(b) + 4 for _, b in head_blocks)
         elif rb.d[rec & 0x3FFFFF] in NO_START:
             if not shared:
                 raise BuildError("voice SFX: NO_START is for rings that end with part B")
-            hl = rb.alloc(REGIONS, tm._list([(ring + 9 * nr - len(part_b), bytes(part_b))]),
+            hl = rb.alloc(REGIONS, tm._list([(ring + 9 * nr - len(part_b), bytes(part_b))]) + RAW_END,
                           f"voice SFX: ring {ring:04X} with part B at its top (no 'start')")
             total += len(part_b) + 6
         else:
             start = ring_image(cl[0][0], nr)
             head = start[:9 * min(nr, len(start) // 9)]
-            hl = rb.alloc(REGIONS, tm._list([(ring, head)]), f"voice SFX: ring {ring:04X} with the start of 'start'")
-            total += len(head) + 6
+            # its blocks but the last = 'start''s image (images[(0, steps)], the same bytes: no flag before the head's
+            # end), sent raw from there (asm/game_sfx.asm vs_reset); its last block (its own flags) in the list
+            full, at = ring_image(cl[0][0], 1 << 20), images[(0, steps)]
+            k = len(head) - 9
+            if head[:k] != full[:k]:
+                raise BuildError("voice SFX: a ring's head differs from 'start''s image")
+            last = head[k:]                            # (in ring order: the image's blocks, then this one)
+            la = _heads.get(last) or rb.alloc(REGIONS, last, "voice SFX: the last block of a ring's head of 'start'")
+            _heads[last] = la
+            data = (tm._list([]) + (struct.pack("<HH", k, ring) + at.to_bytes(3, "little") if k else b"")
+                    + struct.pack("<HH", 9, ring + k) + la.to_bytes(3, "little") + RAW_END)
+            hl = _heads.get(data) or rb.alloc(REGIONS, data, f"voice SFX: ring {ring:04X}: the head of 'start' (its image's)")
+            _heads[data] = hl
+            total += len(data)
         r = rec & 0x3FFFFF
         if rb.d[r] in NO_START:
             imgs[0] = (imgs[0][0], 0)

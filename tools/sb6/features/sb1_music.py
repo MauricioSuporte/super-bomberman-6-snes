@@ -44,12 +44,18 @@ STAGES = [(0x0D, "w1", 0x2300), (0x11, "w2", 0x2300), (0x18, "w3", 0x2400), (0x1
           # World 2: SB2's own songs, what Unity's WAVs are rips of: SB2's sequences and samples (SB2_NATIVE; 2-1 = its stage $10's, 2-2
           # $20's, 2-3 $30's, 2-4 $40's, 2-5 $50's, 2-6 "Boss", 2-7 "Boss Machine"; "w21m" - "w27m" = the versions before, unused)
           (0x1C, "w21sb2", 0x5800), (0x23, "w22sb2", 0x5800), (0x24, "w23sb2", 0x5800), (0x27, "w24sb2", 0x5800),
-          (0x25, "w25sb2", 0x5800), (0x26, "w26sb2", 0x5800), (0x6A, "w27sb2", 0x5800),
+          (0x25, "w25sb2", 0x5800), (0x26, "w26sb2", 0x5800), (0x6A, "w27sb2", 0x5800), (0x6C, "w38m", 0x5800),
           (0x2B, "w31sb3", 0xFD00),        # 3-1: SB3's own "Swamp Attack" (its music id 12), as 3-2's; "w31m" = the MIDI version
           (0x2C, "w32sb3", 0xFD00),        # 3-2: SB3's own "Firestorm" (its music id 13, what Unity's Stage_3-2Room3.wav is a rip of):
                                            # its sequence and samples (NATIVE; "w32m" = the MIDI version the owner found irritating)
+          (0x2D, "w33m", 0x5800),
+          (0x2E, "w34m", 0x5800),
+          (0x2F, "w35m", 0x5800),
+          (0x30, "w36m", 0x5800),
+          (0x31, "w37m", 0x5800),
           (0x33, "w3hm", 0x5800),          # the World 3 Hall (a stage, features/world3.py HALL): level-warp-screen.mid
           (0x0B, "achm", 0x5800),          # not a stage: mode $0B, the achievements scene (tools/compose_ach.py, an original piece)
+          (0x07, "credm", 0x5800),         # not a stage: mode 7, the credits after 3-8 (tools/compose_credits.py, an original piece)
           (0x03, "w3map3", 0xFD00)]        # not a stage: mode 3, the world map's Hudson song (ZONE3 only: ZONE1 / ZONE2 play SB1's /
                                            # SB2's drivers): SB3's own planet map song (its music id 3), played from its sequence
                                            # and samples (NATIVE, sb3_planets.bin) since 2026-12-13; the owner's call 2026-12-12:
@@ -62,11 +68,12 @@ IMAGES = {"bossm": "boss", "w1m": "w1", "w2m": "w2", "w3m": "w3", "w4m": "w4", "
 IMAGE_FILES = {"w21m": "sb2_world_map.bin", "w22m": "sb2_world_map.bin", "w23m": "sb2_world_map.bin", "w24m": "sb2_world_map.bin",
                **{f"w2{n}sb2": "sb2_world_map.bin" for n in range(1, 8)},
                "w25m": "sb2_world_map.bin", "w26m": "sb2_world_map.bin", "w27m": "sb2_world_map.bin",
-               "achm": "sb2_world_map.bin", "w31m": "sb2_world_map.bin", "w32m": "sb2_world_map.bin", "w3hm": "sb2_world_map.bin",
-               "w3mapm": "sb2_world_map.bin", "w3map3": "sb3_planets.bin", "w31sb3": "sb3_swamp_attack.bin", "w32sb3": "sb3_firestorm.bin"}
+               "achm": "sb2_world_map.bin", "credm": "sb2_world_map.bin", "w31m": "sb2_world_map.bin", "w32m": "sb2_world_map.bin", "w3hm": "sb2_world_map.bin",
+               "w3mapm": "sb2_world_map.bin", "w3map3": "sb3_planets.bin", "w31sb3": "sb3_swamp_attack.bin", "w32sb3": "sb3_firestorm.bin",
+               "w33sb3": "sb3_w33.bin", "w34sb3": "sb3_w34.bin", "w35sb3": "sb3_w35.bin", "w36sb3": "sb3_w36.bin", "w37sb3": "sb3_w37.bin"}
 SONG_DRUMS = {"w21m": (0x02, 0x0B), "w22m": (0x02, 0x03, 0x07, 0x0B, 0x0C), "w23m": (0x02, 0x07, 0x0B, 0x0C, 0x1C),
               "w24m": (0x02, 0x03, 0x07, 0x0B), "w25m": (0x02,), "w26m": (0x02, 0x0B), "w27m": (0x02, 0x0B),
-              "achm": (0x02, 0x0B), "w31m": (0x02, 0x07, 0x0B), "w32m": (0x02, 0x0B), "w3hm": (), "w3mapm": (0x02, 0x07, 0x0B), "w3map3": ()}
+              "achm": (0x02, 0x0B), "credm": (0x02, 0x0B), "w31m": (0x02, 0x07, 0x0B), "w32m": (0x02, 0x0B), "w3hm": (), "w3mapm": (0x02, 0x07, 0x0B), "w3map3": ()}
 BAR_ROWS = {"w21m": 8, "w22m": 8, "w23m": 8, "w24m": 8, "w25m": 4, "w26m": 8, "w27m": 8,
             "w2": 8, "w3": 8, "w4": 8, "w5": 8, "w6": 4, "boss": 4}      # rows a subroutine covers (default a bar, 16): half bars save 900 bytes there
 # 1-6's duels load SB5's boss music (id $0F = set $35 + song $0E, kept for 1-7) and play it after the intro:
@@ -78,7 +85,7 @@ BAR_ROWS = {"w21m": 8, "w22m": 8, "w23m": 8, "w24m": 8, "w25m": 4, "w26m": 8, "w
 # $C0:0E7F waits for the echo: 1-6 fell to 47 fps with 4 players); 12 units a row halve its ticks
 # songs too long to leave the cornered sound's part B free (World 2's and the boss's driver songs): their
 # list takes that ARAM too (gs_song = SB1M_SONG never sends B, the cornered sound plays part A only)
-NO_PART_B = {"w2", "boss", "achm", "w3mapm", "w3map3"}          # achm / w3mapm / w3map3: no stage SFX in the achievements scene / on the map
+NO_PART_B = {"w2", "boss", "achm", "credm", "w3mapm", "w3map3"}          # achm / w3mapm / w3map3: no stage SFX in the achievements scene / on the map
 # SB1 samples kept at a lower rate (song name -> ((srcn, rate factor), ...)), their notes' pitch scaled up.
 # Re-encoding to BRR adds noise that grows as the rate drops: at half the rate World 2's piano sounded grainy
 # (BRR noise -34 dB), at 0.9 it is -44 dB, and the piano has nothing above 8 kHz to lose (-48 dB).
@@ -90,12 +97,14 @@ SLOW_RATE = {}
 # the song does not play then; no "start" (it plays before the music)
 GOOD_RING = {"w2": 0x00}
 VOICE_INST_CROWD = 30   # 1-6 (the crowd owns instrument 29 / entry $3E): instrument nothing of its set defines
-SONG_UNITS = {"w5": (12,), "w5m": (12,), "w3m": (16,), "w6m": (12,), "w21m": (12,), "w22m": (12,), "w23m": (12,), "w24m": (12,), "w25m": (12,), "w26m": (12,), "w27m": (12,), "achm": (12,), "w31m": (12,), "w32m": (12,), "w3hm": (12,), "w3mapm": (12,)}
+SONG_UNITS = {"w5": (12,), "w5m": (12,), "w3m": (16,), "w6m": (12,), "w21m": (12,), "w22m": (12,), "w23m": (12,), "w24m": (12,), "w25m": (12,), "w26m": (12,), "w27m": (12,), "achm": (12,), "credm": (12,), "w31m": (12,), "w32m": (12,), "w3hm": (12,), "w3mapm": (12,)}
 MUSIC_SCRIPTS = {0x68: (0xC71D71, 0xC71D80), 0x67: (0xC71B93, 0xC71BA2), 0x69: (0xC71F1D, 0xC71F2C), 0x6B: (0xC7215A, 0xC72169),
-                 0x6A: (0xC7200E, 0xC7201D)}
+                 0x6A: (0xC7200E, 0xC7201D), 0x6C: (0xC722EA, 0xC722F9)}   # (3-8: Crown of Rime)
 # 2-1's and 2-2's scripts: load (FF A0 07) and play (42 07 00) music id 7, ZONE2's -> id 6, as World 1's
 # 3-1's (SB5's $2B: ZONE3's id 8) load and play, the World 3 Hall's too (its record copies 3-1's scripts: world3.hall_record)
-ZONE3_SCRIPTS = {0x2B: (0xC632AE, 0xC632BA), 0x2C: (0xC633A3, 0xC633B3)}
+ZONE3_SCRIPTS = {0x2B: (0xC632AE, 0xC632BA), 0x2C: (0xC633A3, 0xC633B3), 0x2D: (0xC634A6, 0xC634B6), 0x2E: (0xC6357B, 0xC63583),
+                 0x2F: (0xC63683, 0xC6368B), 0x30: (0xC63802, 0xC6381C), 0x31: (0xC63961, 0xC6396D)}
+ZONE3_WAIT = {0x2B: 0x07, 0x2C: 0x08, 0x2D: 0x08, 0x2E: 0x09, 0x2F: 0x09, 0x30: 0x07, 0x31: 0x0A}     # (their load ops' 42 n 04: SB5's wait for its jingle)
 ZONE2_SCRIPTS = {0x1C: (0xC62637, 0xC62645), 0x23: (0xC62C24, 0xC62C2C), 0x24: (0xC62D0B, 0xC62D19),
                  0x27: (0xC62F7B, 0xC62F8D), 0x25: (0xC62DC9, 0xC62DD7), 0x26: (0xC62EAA, 0xC62EB8)}
 # stages whose music request is made by our code (2-6: asm/world2.asm w26_intro, right after the start jingle): their
@@ -598,7 +607,16 @@ class Space:
 NATIVE = {"w31sb3": dict(head=0x400E, slow=((0x11, 0.6), (0x15, 0.8), (0x16, 0.3), (0x18, 0.6), (0x1A, 0.55)), gain={0: 1.5}, unused=(0x13, 0x19)),
           # ZONE3's map (SB3's planet map, its music id 3), with SB3's echo (SONG_ECHO)
           "w3map3": dict(head=0x400A, gain={0: 1.0}, unused=(0x14,)),
-          "w32sb3": dict(head=0x400E, slow=((0x18, 0.6),), gain={0x10: 1.15, 0x11: 0.7, 0x12: 1.15, 0x15: 0.8, 0: 1.0})}
+          "w32sb3": dict(head=0x400E, slow=((0x18, 0.6),), gain={0x10: 1.15, 0x11: 0.7, 0x12: 1.15, 0x15: 0.8, 0: 1.0}),
+          # 3-3 to 3-5 (sb3_song.py info: what each sample loses in the band cut): 24.2 / 22.7 / 25.4 -> ~18 KB
+          "w33sb3": dict(head=0x400E, slow=((0x10, 0.3), (0x14, 0.8), (0x16, 0.8)), gain={0: 1.2}),
+          # (a sample several SB3 songs play is the same bytes there: the same rate here, so that it is stored once, song_list:
+          # w34 $10 = 3-1's $16, w35 $13 = 3-1's $18, w33 $11 / w34 $12 / $17 / w35 $14 = 3-2's, w33 $14 = w35 $11, w33 $18 = the map's)
+          "w34sb3": dict(head=0x400E, slow=((0x11, 0.3), (0x13, 0.3), (0x18, 0.6), (0x10, 0.3)), gain={0: 1.1}),
+          "w35sb3": dict(head=0x400E, slow=((0x10, 0.3), (0x13, 0.6), (0x11, 0.8)), gain={0: 1.15}),
+          "w36sb3": dict(head=0x400E, slow=((0x11, 0.3), (0x12, 0.3), (0x19, 0.5), (0x1A, 0.5), (0x17, 0.8)), gain={0: 1.1}),
+          "w37sb3": dict(head=0x400C, slow=((0x10, 0.3), (0x12, 0.5), (0x13, 0.5), (0x14, 0.8), (0x16, 0.6), (0x19, 0.6), (0x17, 0.8)),
+                         gain={0: 1.0})}
 # SB3's EE n (volume, ARAM $2049): raw 0-255; its D9 / percussion volumes are raw too. SB5's volumes = an index into VOL
 SB3_VOL = [0, 1] + [2] * 8 + [3] * 6 + [4] * 4 + [5] * 4 + [6] * 3 + [7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 13, 14, 14, 15, 16, 17, 18,
            19, 20, 21, 23, 24, 26, 27, 29, 30, 32, 34, 36, 38, 40, 43, 45, 48, 51, 54, 57, 60, 64, 68, 72, 76, 81, 85, 90,
@@ -823,7 +841,7 @@ def sb3_song(image, head, gain, echo=False):
     if a[p] != 3 or a[p + 2 + a[p + 1]] != 0:
         raise BuildError("SB3 song: percussion")
     perc = [tuple(a[p + 2 + 4 * k:p + 6 + 4 * k]) for k in range(a[p + 1] // 4)]
-    perc = [(i, note, sb3_volume(v, gains[i]), 30 - min(30, pan)) for i, note, v, pan in perc]
+    perc = [(i, note, sb3_volume(v, gains[i] if i < len(gains) else gain[0]), 30 - min(30, pan)) for i, note, v, pan in perc]
     return dict(inst=inst, perc=perc, shift=shift, tracks=tracks, tempo=tempo, subs=[d for _, d, _ in sorted(subs.values())],
                 tunings={i[0]: bytes(a[0xFE00 + 4 * i[0]:0xFE04 + 4 * i[0]]) for i in inst})
 
@@ -1221,7 +1239,16 @@ def free_old(rb):
 # there per bank as before (stream_ef stays for the poses)
 LIST_REGION = {"w1": "stream_ed", "w3": "stream_ed", "w2": "stream_ec", "w4": "stream_ee", "w6": "obj_f8",
                "w1m": "stream_ed", "w3m": "stream_ed", "w2m": "stream_ec", "w4m": "stream_ee",
-               "w5": "obj_f7", "w6m": "obj_f8", }
+               "w5": "obj_f7", "w6m": "obj_f8", "w33sb3": "free_d6", "w34sb3": "music_fd", "w35sb3": "c2", "w36sb3": "sb1_f4", "w37sb3": "c2"}
+
+
+# Original scores, generated by compose_world3.py and midi_song.py.
+for _n, _region in enumerate(("free_d6", "music_fd", "c2", "sb1_f4", "c2", "obj_f8"), 3):
+    _name = f"w3{_n}m"
+    IMAGE_FILES[_name] = "sb2_world_map.bin"
+    SONG_DRUMS[_name] = (0x02, 0x0B)
+    SONG_UNITS[_name] = (12,)
+    LIST_REGION[_name] = _region
 
 
 # lists put in a region that only exists after bombers.free_stock_sheets (the first thing there, at that
@@ -1230,20 +1257,25 @@ LIST_REGION = {"w1": "stream_ed", "w3": "stream_ed", "w2": "stream_ec", "w4": "s
 LATE = {"boss": ("free_c7_sheets", 0xC74000), "w3map3": ("free_c7_sheets", None), "w32sb3": ("free_c7_sheets", None)}
 # SB3 songs' big samples: sent raw from another bank (the list then stays in one): those over this size, their region
 # (None: RAW_TAIL, the end of $C8, free only after bombers.free_stock_sheets: late_alloc puts them there)
-RAW_OVER = {"w31sb3": (1500, None), "w32sb3": (8192, "music_fd")}
-RAW_TAIL = ("free_c8_sheets", 0xC8B800, "free_c8_sb3")
+RAW_OVER = {"w31sb3": (1500, None), "w32sb3": (8192, "music_fd"), "w33sb3": (1500, "objmap2"), "w34sb3": (1500, "c9"),
+            "w35sb3": (1500, None), "w36sb3": (1500, "c9"), "w37sb3": (1500, "stream_ec")}
+# the late tails (key: RAW_OVER's region): (region cut, its first address, the new region's name, its end)
+RAW_TAILS = {None: ("free_c8_sheets", 0xC88C00, "free_c8_sb3", 0xC90000),
+             "c9": ("free_c9_sheets", 0xC95C00, "free_c9_sb3", 0xC98000)}
+RAW_TAIL = RAW_TAILS[None]
+RAW_MORE = ["objmap2", "title_fc", "c0", "c4", "sb1_f4", "wmap_f5"]     # (an SB3 song's raw samples a tail has no room for)
 _late_raw = []
 _late = []
 
 
 def late_alloc(rb):
     """After bombers.free_stock_sheets: the LATE lists and RAW_TAIL's samples at their addresses."""
-    region, at, name = RAW_TAIL
-    end = rb.regions[region].end
-    rb.regions[region].end = at
-    rb.add_region(name, at, end, "SB3 songs' samples (the end of the freed SB5 character OBJ sheets in $C8)")
-    for d, song in _late_raw:
-        rb.alloc(name, d, f"SB1 music: samples of {song} ({len(d)} B, sent raw)")
+    for key, (region, at, name, end) in RAW_TAILS.items():
+        rb.regions[region].end = at
+        rb.add_region(name, at, end, "SB3 songs' samples (the end of freed SB5 character OBJ sheets)")
+        for d, song, k in _late_raw:
+            if k == key:
+                rb.alloc(name, d, f"SB1 music: samples of {song} ({len(d)} B, sent raw)")
     for name, lst, stage in _late:
         region, at = LATE[name]
         a = rb.alloc(region, lst, f"SB1 music {name} (stage ${stage:02X}...): Hudson upload list (sequence, samples)")
@@ -1310,16 +1342,22 @@ def apply(rb, sound_dir, b_lo, portal_table=None, voice_table=None, corner_table
     pool = {}
     for d in sorted(shared, key=lambda d: (-len(d), d)):     # a fixed order (the build is reproducible)
         names = sorted(users[d])
-        if names[0] in RAW_OVER and RAW_OVER[names[0]][1] is None:
-            pool[d] = RAW_TAIL[1] + sum(len(x) for x, _ in _late_raw)
-            _late_raw.append((d, names[0]))
-            continue
-        pool[d] = rb.alloc(([RAW_OVER[names[0]][1]] if names[0] in RAW_OVER else []) + regions, d, f"SB1 music: block shared by {' '.join(names)} ({len(d)} B, sent raw)")
+        if names[0] in RAW_OVER and RAW_OVER[names[0]][1] in RAW_TAILS:
+            key = RAW_OVER[names[0]][1]
+            at = RAW_TAILS[key][1] + sum(len(x) for x, _, k in _late_raw if k == key)
+            if at + len(d) <= RAW_TAILS[key][3]:
+                pool[d] = at
+                _late_raw.append((d, names[0], key))
+                continue
+        over = [RAW_OVER[names[0]][1]] if names[0] in RAW_OVER and RAW_OVER[names[0]][1] not in RAW_TAILS else []
+        pool[d] = rb.alloc(over + (RAW_MORE if names[0] in RAW_OVER else []) + regions, d,
+                           f"SB1 music: block shared by {' '.join(names)} ({len(d)} B, sent raw)")
     later = bytearray(rb.d)
-    tail = b"".join(d for d, _ in _late_raw)
-    later[off(RAW_TAIL[1]):off(RAW_TAIL[1]) + len(tail)] = tail
-    if RAW_TAIL[1] >> 16 != RAW_TAIL[1] + len(tail) - 1 >> 16:
-        raise BuildError("SB1 music: RAW_TAIL is full")
+    for key, (_, at, _, end) in RAW_TAILS.items():
+        tail = b"".join(d for d, _, k in _late_raw if k == key)
+        later[off(at):off(at) + len(tail)] = tail
+        if at + len(tail) > end:
+            raise BuildError(f"SB1 music: the raw tail at ${at:06X} is full ({len(tail)} B)")
     for name, (stage, blocks, _) in built.items():
         lst = song_list(blocks, shared, pool)
         if sorted(sent(lst, later)) != sorted(blocks):
@@ -1351,7 +1389,7 @@ def apply(rb, sound_dir, b_lo, portal_table=None, voice_table=None, corner_table
         else:
             rb.patch(play, bytes.fromhex("42 07 00"), bytes.fromhex("42 06 00"), f"stage ${stage:02X} plays music id 6")
     for stage, (load, play) in ZONE3_SCRIPTS.items():
-        wait = bytes([0x42, 0x08 if stage == 0x2C else 0x07, 0x04, 0xFF, 0xA0])
+        wait = bytes([0x42, ZONE3_WAIT[stage], 0x04, 0xFF, 0xA0])
         rb.patch(load, wait + b"\x08", wait + b"\x06",
                  f"stage ${stage:02X} (and the World 3 Hall) loads music id 6 (its own song through sb1m_song)")
         rb.patch(play, bytes.fromhex("42 08 00"), bytes.fromhex("42 06 00"), f"stage ${stage:02X} (and the Hall) plays music id 6")

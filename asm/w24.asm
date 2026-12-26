@@ -213,10 +213,12 @@ w24_show:
 w24_wayanim:
     sta.l !WTMP
     lda $16C2,x                 ; (3-1's Flower and BusterSlime: one animation for the 4 ways, going on round a corner)
+    cmp #!TW3
+    bcs +
     cmp #!TFLOWER
     lda.l !WTMP
     bcs w24_show
-    lda $1632,x
++   lda $1632,x
     dec
     and #$03
     clc
@@ -240,6 +242,17 @@ w24_step:
     bcc .two
     cmp #!AGREIN
     beq .four
+    cmp #$5E                    ; 3-6 Dash, boosted: 1,1,1,2 ticks per pixel (3 cells/s)
+    bne .normal
+    lda.l !WSEEN,x
+    beq .normal
+    lda $164A,x
+    and #$03
+    cmp #$03
+    lda #$01
+    adc #$00
+    bra .many
+.normal:
     lda $164A,x
     and #$01
     ora #$02
@@ -1816,6 +1829,8 @@ w25_px:
 .done:
     rts
 
+incsrc "w3en.asm"
+
 end:
 
 print "SYM sb6_pika ", hex(sb6_pika)
@@ -1832,4 +1847,5 @@ print "SYM sb6_toad ", hex(sb6_toad)
 print "SYM sb6_flower ", hex(sb6_flower)
 print "SYM sb6_gashin ", hex(sb6_gashin)
 print "SYM hide_start ", hex(hide_start)
+print "SYM sb6_w3e ", hex(sb6_w3e)
 print "SYM end ", hex(end)

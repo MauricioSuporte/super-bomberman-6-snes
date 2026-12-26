@@ -35,6 +35,8 @@ mg_alloc:
     pla
     rts
 
+mg_place_c5:
+org !PLACE
 ; $C4:3050 (a bomber drops a bomb; A = its abilities, X = seat, Y = bomb): was AND #$11 / STA $0ECC,Y
 mg_place:
     pha
@@ -60,6 +62,24 @@ mg_place:
 
 ; $C5:1C46 (the bomb's animation, ability $20, X = seat): was LDA $1752,X; zero = animation 4 (the magnet bomb).
 ; Seat 4 (2-6's Magnet Bomber): every bomb
+mg_search:
+    cpx #$04
+    bne .seat
+    lda.l $7E1031
+    cmp #$31
+    bne .seat
+    lda #138                    ; PrettyBomber.prefab: 2.3 s, every placement searches
+    sta $0E40,y
+    lda #$00
+    rtl
+.seat:
+    lda $1752,x
+    dec a
+    rtl
+
+end_place:
+print "SYM end_place ", hex(end_place)
+org mg_place_c5
 mg_anim:
     cpx #$04
     beq +
@@ -417,4 +437,5 @@ print "SYM mg_alloc ", hex(mg_alloc)
 print "SYM mg_place ", hex(mg_place)
 print "SYM mg_rest ", hex(mg_rest)
 print "SYM mg_anim ", hex(mg_anim)
+print "SYM mg_search ", hex(mg_search)
 print "SYM end_c5 ", hex(end_c5)

@@ -1802,6 +1802,9 @@ endif
 if !ACH_NMI
     jsl !ACH_NMI                    ; the achievements' graphics and palettes (asm/achievements.asm)
 endif
+if !CRED_NMI
+    jsl !CRED_NMI                   ; the credits' rows (asm/credits.asm)
+endif
 if !WMAP_NMI
     jsl !WMAP_NMI                   ; the ZONE1 world map's sea (asm/world_map.asm)
 endif

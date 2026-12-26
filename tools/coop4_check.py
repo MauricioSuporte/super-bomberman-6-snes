@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Every World 1 and World 2 stage with 4 players and Louies (the SB6 Normal Game target), in Mesen 2 headless.
+"""Every campaign stage with 4 players and Louies (the SB6 Normal Game target), in Mesen 2 headless.
 
-    python tools/coop4_check.py [STAGE_HEX ...]          (default: the whole World 1 and 2 chains)
+    python tools/coop4_check.py [STAGE_HEX ...]          (default: the whole campaign)
+    COOP4_HEARTS=1 python tools/coop4_check.py 6C       (normal damage, hearts replenished)
     PLAYERS=3 python tools/coop4_check.py 18            (2-4 players; default 4)
 
 Runs tools/mesen/stage_test.lua with tools/mesen/coop4_check.lua on build/Super Bomberman 6.sfc (4 seats, nobody
 dies, everyone walks and drops bombs) and fails a stage when:
-  * the main loop runs below MIN_FPS in some second (stage frames 300 .. END),
+  * the main loop runs below MIN_FPS in some second (from frame 300 or the initial unblank, whichever is later, through END),
   * an egg could not appear for lack of OBJ colors in some frame (no Louie palette and no free slot 3-7:
     stage + 4 bombers + the Louie palette leave 2 slots for the enemies' palettes),
   * P3 / P4 had to borrow P1's / P2's colors (c0_palfail) in some frame,
@@ -31,7 +32,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 from sb6.features.world1 import BOSSES as BOSSES1, CHAIN as CHAIN1  # noqa: E402
 from sb6.features.world2 import BOSSES as BOSSES2, CHAIN as CHAIN2, STAGE7  # noqa: E402
-from sb6.features.world3 import CHAIN as CHAIN3  # noqa: E402
+from sb6.features.world3 import BOSSES as BOSSES3, CHAIN as CHAIN3, VENUS  # noqa: E402
 
 MESEN = os.environ.get("MESEN", "D:/sb6-tools/mesen/Mesen.exe")
 ROM = os.environ.get("SB6_ROM", os.path.join(ROOT, "build", "Super Bomberman 6.sfc"))
@@ -41,10 +42,10 @@ ESC_STEPS = 5                    # cells to the bomb spot, then to the hiding sp
 MIN_ENEMY_STEPS = 6              # (SB5's 1-1 for 2 players: 6)
 STEPS = (1, -1, 16, -16)
 CHAIN = CHAIN1 + CHAIN2 + CHAIN3   # World 1 (its bosses apart), World 2, World 3 (its stages made so far)
-FIXED = (0x23, 0x26)            # stages whose soft blocks are a fixed list (2-2, 2-6: $0E24, no scatter)
+FIXED = (0x23, 0x26, 0x31)      # stages whose soft blocks are a fixed list (2-2, 2-6, 3-7: $0E24, no scatter)
 NAMES = {s: f"{w}-{n}" for w, c in ((1, CHAIN1), (2, CHAIN2), (3, CHAIN3)) for s, n, _ in c}
-NAMES.update({0x67: "1-6a", 0x69: "1-6b", 0x6B: "1-6c", 0x68: "1-7", STAGE7: "2-7"})
-BOSSES = BOSSES1 + BOSSES2      # (World 1's after its chain, then 2-7)
+NAMES.update({0x67: "1-6a", 0x69: "1-6b", 0x6B: "1-6c", 0x68: "1-7", STAGE7: "2-7", VENUS["stage"]: "3-8"})
+BOSSES = BOSSES1 + BOSSES2 + BOSSES3   # (World 1's after its chain, then 2-7, 3-8)
 
 
 def _bfs(start, free, limit=99):
@@ -60,10 +61,11 @@ def _bfs(start, free, limit=99):
     return dist
 
 
-LAVA = (0x2C,)                        # stages whose pockets go over cells no soft block can stand on ($40: asm/coop.asm shield)
+LAVA = (0x2C,)                        # 3-2 (its enemy rule below)
+PASS40 = (0x2C, 0x2D, 0x2E, 0x2F, 0x30)    # stages whose pockets go over cells no soft block can stand on ($40: asm/coop.asm shield)
 
 
-def spawn_safety(res, shut=True, fixed=False, lava=False):
+def spawn_safety(res, shut=True, fixed=False, lava=False, pass40=None):
     """Problems of the seats' starts (see the module doc), [] when every seat is safe."""
     lines = {l.split(" ", 1)[0]: l.split(" ", 1)[1] for l in res.splitlines() if " " in l}
     if "map" not in lines:
@@ -95,7 +97,7 @@ def spawn_safety(res, shut=True, fixed=False, lava=False):
         if not safe:
             bad.append(f"P{seat + 1} at ({c & 15},{c >> 4}) cannot bomb and hide")
         if shut and softs:                  # shut in (not the boss arenas): soft blocks all around its clear pocket
-            pocket = _bfs(c, lambda n: not m[n] & 0xB0 and (fixed or keep[n] & (0x50 if lava else 0x10)))
+            pocket = _bfs(c, lambda n: not m[n] & 0xB0 and (fixed or keep[n] & (0x50 if (lava if pass40 is None else pass40) else 0x10)))
             edge = {p + d for p in pocket for d in STEPS if 0 <= p + d < 256} - set(pocket)
             open_ = sorted(n for n in edge if not m[n] & 0xB0)
             if open_:
@@ -131,7 +133,7 @@ def run(stage):
     f = text.split()
     return stage, dict(fps=int(f[f.index("fps") + 1]), louie=int(f[f.index("louie") + 1]),
                        shared=int(f[f.index("shared") + 1]), enemies=int(f[f.index("enemies") + 1]), frames=int(f[f.index("frames") + 1]),
-                       slots=" ".join(f[f.index("slots") + 1:f.index("seconds")]), spawn=spawn_safety(text, stage in {s for s, _, _ in CHAIN} - {0x26}, stage in FIXED, stage in LAVA))
+                       slots=" ".join(f[f.index("slots") + 1:f.index("seconds")]), spawn=spawn_safety(text, stage in {s for s, _, _ in CHAIN} - {0x26, 0x31}, stage in FIXED, stage in LAVA, stage in PASS40))
 
 
 def main():

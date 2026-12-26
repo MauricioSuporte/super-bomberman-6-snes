@@ -64,7 +64,7 @@ null. The archive set table ends at `$C0:1CAF` (13 sets).
 
 Dispatch `$C2:0230`; op table `$C2:04F8 + 2*op`; operand lengths
 `$C2:0AF5 + op - 1`; `FF xx` ops at `$C2:0650 + 3*(xx-1)` (lengths
-`$C2:09D8`), `FE xx` at `$C2:094D`. Ops used by the hack: `24 a24` call,
+`$C2:09D8`), `FE xx` at `$C2:094D` (lengths `$C2:0AD7`, pointer at `$C2:09D6`). Ops used by the hack: `24 a24` call,
 `00` return, `45 n` skip n bytes, `26 n` set, `27 n` archive, `2A n` palette,
 `28 n` OBJ archive, `2C n 02` start task, `3A …` create object,
 `42 id group` sound request, `FF 8D arr set layer x y` draw arrangement,
@@ -476,7 +476,7 @@ script accumulator (`61` = add).
 | `$C7:1847` | `06 04 42 02 00 5B A0 60 34 10` | title: music and PUSH START wait for the intro |
 | `$C7:18D5`, `$C7:19AD` | OPTIONS -> mode `$0B`; B test of menu 2 | OPTIONS submenu / DISCORD QR (`tools/sb6/features/options.py`) |
 | `$C5:6ECA` | `20 2C 6F` | attract demo timer: no demo while the OPTIONS submenu / QR is up |
-| `$C6:0012`, `$C6:001E` | modes 7 / `$0B` | mode table: the freed Password / Options screens lead to the title's record |
+| `$C6:0012`, `$C6:001E` | modes 7 / `$0B` | mode table: mode 7 (the freed Password) = the credits after 3-8 (`credits.py`), `$0B` = the achievements scene |
 | co-op | see `tools/sb6/features/coop.py` | 3/4-player Normal Game (below) |
 | `$C7:10E2`, `$C7:0E27` | `24 4C 12 C7` | file confirm -> character selection (`asm/picker.asm`, below) |
 | `$C2:069B` | `7C 46 C1` | script op `FF 1A nn`: nn >= `$F0` runs `pick_op` |
@@ -1239,8 +1239,12 @@ script accumulator (`61` = add).
   per line come from HDMA channel 7 (`!CHT`, `$033E`/`$0AEA` bit 7): the
   HUD lines (0-20) and, once the face shows, an oval 88 x 104 around it;
   OBJ palettes dimmed in CGRAM alike (math reaches OBJ palettes 4-7 only),
-  Stored form (`clown_bg`, decoded by `loadpic` straight into the VRAM
-  queue; the build draws it back with `clown_draw` and compares it with
+  For pictures 0-10, `clown_packets` prepares both VRAM buffers at build time.
+  The 22 streams contain the 8-tile groups and mirrored map rows. The reader
+  in `asm/clown_packets.asm` publishes each complete entry to the queue before
+  wrapping its write pointer. This avoids decoding the face during a hit.
+  Pictures 11-22 still use the moving floor cutoff in `loadpic`.
+  Stored form (`clown_bg`, which the build draws back with `clown_draw` and compares with
   the sheet): every picture is symmetric, so only its left half is kept
   (the right one = the same tiles flipped) as a first column per tile row
   and a word per cell (format, palette, tile); a tile used by several
@@ -2032,6 +2036,73 @@ script accumulator (`61` = add).
   asm/coop_e4.asm `anchors`). `e4_reserve` keeps only each seat's 3 x 3 clear there, so that the soft blocks close the middle, where
   the Rockun starts; `coop4_check` takes an enemy inside the square only if soft blocks keep it from the seat.
 
+* In 3-2, `e4_reserve` sets bit $10 at $7E:2771 before the random soft blocks. This leaves the Gashin
+  at (1,8) a free step to (1,7) even when (1,9) has a block. Covered by `w32en`.
+* 3-3 .. 3-6 (`$2D-$30`) = SB6 Unity's room 3 of each stage (`tools/unity_room3.py` -> `assets/stages/sb6_3-N_*`; `world3.ROOM3`:
+  grid, pedestal = `door`, 2 cores, set 4 archive / palette ids `$FC-$FF`, `$E0-$E3`, themes `$31-$34`; SB5's own scripts minus
+  `world3._room3_drops`), 3-1's rule (`asm/w3stage.asm` KIND 2 + gimmicks `asm/w3gim.asm`, chosen by `gim_defs` / `iglu_defs` /
+  `elec_defs`). Enemies are stage-local (`sb1_enemies.LOCAL_KINDS`, types `$4E-$5E`, set 8 archives `$40-$47`, palettes `$3F` /
+  `$40` per stage: `LOCTAB` / `LPALTAB` in asm/bombers.asm), one routine `sb6_w3e` (asm/w3en.asm: dive / hop / strike / shock);
+  SB5 holds a stage's start for ever with more than 5 enemy kinds. Original SB5 driver scores w33m through w36m (tools/compose_world3.py). Gimmicks:
+  3-3 geysers (SB5's springs, `$1152` bit `$20`), water pushers (`gim_pads`), turbulence (BG1 / BG2 waving lines by HDMA 3 / 4), a school of fish and bubbles from broken blocks (asm/ocean.asm);
+  3-4 quicksand (SB5's conveyors on `$1BB2`), sandstorm; 3-5 snow, igloo roofs (a bomb's centre flame on `IGT`: the roof as OBJ, OAM
+  124-127, jumps 2 s; BG1 roof cells blanked meanwhile: `iglu_cell`); weather (`features/w3weather.py`): BG3 map rows 28-55, tiles
+  `$1A0+`, HDMA 3 mode 3 on `$2111` (a 40-line period, scrolled by `wx_nmi`), only while the fight is on (`$0AEE & $7F`), map sent
+  again 20 frames after a pause.
+* 3-6's electricity (Unity's Stage36RoomOneElectricityController, `world3.ROOM3[$30]["elec"]`: the panel blocks (2, 8)-(4, 8),
+  (10, 8)-(12, 8), (2, 10)-(4, 10), (10, 10)-(12, 10)): one pair at a time 3-7 s apart (`!ELS` `$7F:E1C2`: 0 arm, 4 wait, 1 tiles,
+  2 blink, 3 lightning, 5 over), its 8 tile pairs into a free OBJ page (15 down to 5; none: tried again next frame), the two
+  conductors lit 60 frames (every other 6), the lightning (Unity's Ligthning.png, `assets/stages/sb6_3-6_lightning.png`) 120 frames
+  on the cell between, every seat there hit (`$15A2` bit 6); OAM 124-126, priority 3 (a soft block's BG tiles are high), OBJ palette
+  0. Silent: SB5's barrier sound (group 2 `$62`) hung the SPC with this stage's song in ARAM. `crash_start` stops it and takes its
+  page back (`elec_off`). 3-6 is in `lend_w1` (asm/coop_e4.asm): no page was free for it before. SB5's ZONE 3-12 `FF F6` barriers
+  (`$C5:58FF`: an object per pair, BG metatile `$3E`, its own sound) were not used: their metatiles are SB5's theme's.
+
+* 3-7 (`$31`, SB5's 3-7: map `$2D` its own; `world3.BOSS3`) = SB6 Unity's 3-7 (World3HallStageSevenSequence): the Hall with the hard
+  blocks its sequence drops (`tools/unity_hall37.py` -> `assets/stages/sb6_3-7_field.png`: rows 1-2 walls, SB5's pillars on rows
+  3-11; `sb1_stages` "sb6_3-7", theme `$35`, set 4 archive / palette `$E4`, flames on BG1 by its own `FF 79 01`), Unity's 14
+  DestructibleCells as fixed soft blocks (`FF F1` list 1 = SB5's `$21`'s, zone 2, out of the chain: pointer `$C2:39D9` repointed,
+  SB5's 24-byte list kept; `FF F2`: no random ones). The Pretty Bomber = SB5's rival (`FF 7B 01`, `FF 7C 03 7 5 5`: seat 4,
+  character 5's AI and stats tables, type 08 root `00` as 2-6's) drawn as character 11 (`bombers.BOSS_CHARS` / `BOSS_STAGES`,
+  `tools/boss_sheet.py 11` -> `assets/bombers/char11_*` from PrettyBomber.png, `bomber_ours` `BOSSCH2`, `world1.asm` `boss_row`
+  `!BOSSTAB2`). Rival 5 of `rival_pal` / `rival_stats` takes 6 hits and has fire 5, three search bombs, no kick and
+  Battle's NORMAL AI. `e4_boss_check` (asm/coop.asm) makes it a boss stage (the rival in slot 4, P3 / P4
+  two cells beside P1 (5, 11) / P2 (9, 11)). Its record (world1.chain, `world3.STAGE_ROOTS`): no door; a type 04 root `FF 1A F6 10`
+  starts `boss_end` (asm/world1.asm): once seat 4 is dead (`$15A2` bit 7) and its object gone, `$1D50` = 0 (SB5's clear:
+  `$1D1A` bit 6, the clear flag at the end), `world3.BOSS_END` frames later `w3_exit`, `$1031` = the Hall, `$1D1E` = 4. SB5's
+  death task never lowers `$1D50` for a rival. Pink Mischief (w37m). Pretty uses search on all three bombs with a 138-tick fuse.
+  `qa_check.py portal` `s31_boss3`.
+* Stage voices (2026-12-21): a ring's head of "start" is no longer a copy per stage: its list holds raw entries
+  `[length, ARAM, ROM long]` after its end word (then `00 00`), sent by `vs_reset` with Hudson's raw mode as `sb1m_song`'s
+  shared blocks: the blocks of 'start''s image but the last (the same bytes), then that last one (its own END / LOOP flags,
+  9 bytes, stored once per kind) in ring order (`qa_check.py voice` follows the ring's writes in order). 90 -> 48 KB.
+
+* 3-8 (stage `$6C`, SB5's zone 4 boss arena: its field on BG1, BG2 free; 2026-12-21): Unity's Stage_3-8 room
+  (`sb1_stages` "sb6_3-8": pillars on even cells 2-12 x 2-10, the pit in the middle, theme `$36`, archive / palette `$E5`,
+  no soft block: `world3.DROP_OPS`), its record `world3.VENUS` (op `FF 1A F6 0B` as 2-7's, `world3.BOSSES`), music
+  Crown of Rime (`w38m`). Unity's Freezer Venus = kind 2 of 2-7's engine (`!CKIND` = 2, `v_*` / `vp_*` in
+  asm/sb1_enemies.asm; body type `$5F` "venusbody", OBJ sheet `sb6_venus_fx` = set 8 archive `$48`, stage-local palette
+  `$3F` through `pal_stage`): 8 BG2 pictures of 96 x 96 (`tools/venus_assets.py` -> `assets/enemies/sb6_venus*.png`:
+  Opening3 / Hurt0 / DollCast4 / Cast4 / Cast0 / DollCast2 / Opening1 / Closed0), cut by `sunmask.sun_bg(VENUS,
+  VENUS_TILES)`: 98 tiles merged to 74 (the most alike of one palette, flips too, weighted per drawn pixel so that the
+  sparkles stay), 5142 bytes in one bank (`VEN_REGION`, read with DB = `!VSDB`). It comes down and blinks as the Sun
+  Mask, then flies (`VSPD`) to a spot (`v_dest`: over the nearest seat, else 2-5 columns away; rows `VROW0` = 5 to 11:
+  its picture rises 84 px over its ground point, higher the HUD hides it; never on a pillar), casts in turn its
+  tornado (the heart's slot, `VTV` / `VTVD`, kills on touch, gone in flames), four dolls and its ice (6 shots of `VIVX` / `VIVY`, gone
+  on a block); flames on its body (`!VFRAD` / `!VFOFF` = 28 px over its shadow) hit it, 10 hits (`VHP`); after a hit
+  it flies to a new spot (`sp_hurt`). Hold P1 L+R on entry for 14 HP and Queen Oyobee below 7 HP (ice and homing crowns). Its death (as the Sun Mask's, no Magnet Bomber) -> `$1031` = 7: the credits.
+  `qa_check.py boss38`.
+* Credits (mode 7, SB5's freed Password; `tools/sb6/features/credits.py`, `asm/credits.asm`; 2026-12-21): SB6 Unity's
+  ending text (63 lines: titles green, headings yellow, names white; + the SNES version's lines) in PressStart2P 8 x 8
+  (2bpp, shadowed), BG3 only (map `$4000`, chr `$5000`), rolled 1 px every 2 frames (`ROLL`), each 8-px row written as it
+  comes in at the bottom (`cr_roll` builds it, `cr_nmi` sends it: JSL from `pick_nmi`), held `HOLD` frames (or a press
+  after 0.5 s) at the end, then the title. Record (`credits.scene_record`, `free_c7_options`): handler 1 = SB5's screen
+  clear + `42 06 00` (its song; `FF A0 06 FF 9F`, the achievements' way from the title, came back from the upload one
+  byte too far when reached from a stage: the VM then ran `FE 30` as an SB5 op and the CPU ran into WRAM), 2 = `FF 1A FE
+  30` (setup), 3 = SB5's `FF 6F`, task 8 = `FF 1A FE 31` (the roll; ops `$30+` of `ach_op` go to `cr_op`), then `06 06
+  0F 02`. Its song `credm`: an original piece (`tools/compose_credits.py`, 131 bpm, in the mood of Unity's ending music
+  "144. TitleScreen-v1.mp3": a G mixolydian vamp, a bridge in flats) on the achievements' instruments, `sb1_music.STAGES`
+  mode 7. `qa_check.py boss38` (its last checks).
 ## SB5's OAM builder, faster (`tools/sb6/features/oam.py`, `asm/oam.asm`)
 
 * `$C0:146A` (the loop over the objects, `$049B` list) goes to `oam_loop`: blink, place, colors, mapping (`$C0:152E`), pieces
@@ -2387,7 +2458,12 @@ player has P1 (and P2's spawn) in SB5's middle cell (7,9), 5 cells below
 * Co-op palettes: P3/P4 ask for mask `$F0` (slots 4/5 when free, so 6/7 stay
   for the Louie palettes; `$D0` in boss stages, where slot 5 belongs to the
   rival in seat 4 and its mount: sharing it let the intro blink restore
-  `$C1:0035` paint P4's reclaimed slot black). When a stage request fails, `c0_palfail` moves P3/P4
+  `$C1:0035` paint P4's reclaimed slot black). In 3-8 ($6C) Venus uses BG2 and has no rival.
+  Both `c4_palmask` and the reclaim loop allow slot 5, leaving 6/7 together for Louies.
+  The original arena's type 06 script had `FE 17 55 FE 17 59` ($C1:7343). Flames near either cell
+  spawned kind $3E ($C1:739B) with a two-slot palette (set 4 id $3D). Both triggers are omitted in 3-8.
+  Test with `python tools/coop4_check.py 6C` and repeat with `COOP4_HEARTS=1` for normal hit blinking.
+  When a stage request fails, `c0_palfail` moves P3/P4
   off the slots it needs onto P1's slot (they show P1's colors; `$C4:37B0`
   does not repaint it) and searches again; `e4_tick` (main loop `$C0:0B44`)
   gives them a free slot 4-7 back every 16 frames, and saves that slot's blink backup (`$C1:0015`):
@@ -2896,7 +2972,8 @@ Start safety (`tools/coop4_check.py` spawn_safety) passes on every World 1 stage
 lower corners were moved (1-2 spring (13,9) -> (11,7); 1-3 chameleons (13,8), (1,8), (11,11) -> (11,7), (3,7),
 (7,11); 1-4 UFOs (3,9), (11,11) -> (5,7), (7,11); 1-4's horned robots at (7,3), (9,9)). 1-4 leaves out the
 UFO at (5,7): with SB1 4-4's 4 UFOs, its bomb robot and the 2 horned robots (7 enemies) 4 players measured
-45-49 fps; with 3 UFOs 51-60.
+45-49 fps. The 3-UFO layout remains for 1-3 players. With four players it dipped to 46 fps,
+so `e4_spawn` caps type $35 at two in stage $10, as it caps chameleons in 1-3. Both other enemy types remain.
 
 1-3's chameleons are created by number of players: `coop.CHAMELEONS` (by roster `$012A`: 2 = 1-2 players
 -> 7, 3 -> 6, 4 -> 5), `c3_spawn` at `$C3:0452` (the enemy creation `$C3:0450`, A = type) -> `e4_spawn`: a

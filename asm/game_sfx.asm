@@ -727,6 +727,8 @@ vs_reset:
     cmp #!VS_END_ST2
     beq +
     cmp #!VS_END_ST3
+    beq +
+    cmp #!VS_END_ST4
     bne -
 +   lda #!VS_END_KEY
 .key:
@@ -762,6 +764,39 @@ vs_reset:
     sep #$10
     stz $03D1
     %c0call($C00F62)
+    ; then [length, ARAM, ROM (long)] ... 0: blocks stored once elsewhere ('start''s image), sent with Hudson's raw
+    ; mode ($03D1 = 1) as sb1m_song's shared blocks (voice_sfx: the heads)
+    rep #$20
+    lda $48
+    sta $4F
+    sep #$20
+    lda $4A
+    sta $51
+-   rep #$20
+    lda [$4F]
+    beq +
+    sta $4C
+    ldy #$02
+    lda [$4F],y
+    sta $03CF
+    ldy #$04
+    lda [$4F],y
+    sta $48
+    sep #$20
+    ldy #$06
+    lda [$4F],y
+    sta $4A
+    lda #$01
+    sta $03D1
+    %c0call($C00F62)
+    stz $03D1
+    rep #$20
+    lda $4F
+    clc
+    adc #$0007
+    sta $4F
+    bra -
++   sep #$20
     jsr vs_x
     rep #$20
     lda.l !VOICE_TAB+14,x   ; start's blocks in the ring: min(its count, NR)

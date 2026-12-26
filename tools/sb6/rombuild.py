@@ -74,6 +74,8 @@ class RomBuild(Rom):
         import os
         if os.environ.get("SB6_FREE"):
             print("FREE", sorted(((r.free(), n) for n, r in self.regions.items()), reverse=True)[:25])
+            for nm in names:
+                print("ALLOCS", nm, sorted(((ln, lb) for a, ln, n, lb in self.allocs if n == nm), reverse=True)[:12])
         raise BuildError(f"no room for {label} ({len(data)} bytes) in {names} "
                          f"(free: {', '.join(f'{n} {self.regions[n].free()}' for n in names)})")
 

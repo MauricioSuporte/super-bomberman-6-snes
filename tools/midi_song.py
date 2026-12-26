@@ -547,6 +547,26 @@ MAP3_VERSION = "a"              # the one in the ROM (the owner picks by ear)
 TABLE["w3mapm"] = TABLE["w3map_" + MAP3_VERSION]
 ACH_VERSION = "b"               # the one in the ROM (the owner picks by ear)
 TABLE["achm"] = TABLE["ach_" + ACH_VERSION]
+# The credits after 3-8 (mode 7, credm): an original piece in the mood of SB6 Unity's ending music (tools/compose_credits.py:
+# 131 bpm, G mixolydian vamp, a bridge in flats); track 1 flute lead, 2 marimba arpeggios, 3 pad, 4 bass, 5 kick / rim
+TABLE["credm"] = dict(
+    midi="sound/compose/credits.mid", row=_ach_row(131), level=0x148, beats=(0, 0, 128), inst=_ACH_INST, release=0xB6,
+    tracks=[(1, 0x23, 48, 0, .024, .021), (4, 0x26, 48, 0, .026, .026), (2, 0x0A, 48.4, 0, .19, .15),
+            ((5, 36), 0x0B, None, .36, .10, .10), ((5, 37), 0x02, None, 1.36, .055, .046), (3, 0x22, 48, 0, .012, .012)])
+
+
+# World 3: 6 independent voices. The mallet and pad flank the centred melody.
+for _stage, _tempo, _lead, _pad, _rim in (
+        (3,108,0x23,0x22,1.08), (4,126,0x24,0x25,1.54), (5,116,0x0A,0x22,1.68),
+        (6,142,0x24,0x22,0.91), (7,148,0x23,0x25,1.42), (8,156,0x24,0x25,1.16)):
+    _mel = (0x0A,48.4,0,.30,.30) if _stage == 5 else (_lead,48,0,.024,.023)
+    _arp = (0x23,48,0,.012,.014) if _stage == 5 else (0x0A,48.4,0,.15,.185)
+    TABLE[f"w3{_stage}m"] = dict(
+        midi=f"sound/compose/w3{_stage}.mid", row=_ach_row(_tempo), level=0x148,
+        beats=(0,0,128), inst=_ACH_INST, release=0xB6,
+        tracks=[(1,*_mel), (4,0x26,48,0,.026,.026), (2,*_arp),
+                ((5,36),0x0B,None,.36,.108,.108), ((5,37),0x02,None,_rim,.053,.045),
+                (3,_pad,48,0,.012,.010)])
 
 
 def midi_levels(path):

@@ -115,7 +115,29 @@ def _fire_cell(v):
     return bool(v & 4) or v == 0x83
 
 
-def analyse(recs, fire):
+def arena_floor(rec, tilemap):
+    """The common 16x16 passable cell, before any bombs. Count cells, not hits on each quadrant."""
+    from collections import Counter
+    cells = Counter(tuple(tilemap[2*y:2*y+2, 2*x:2*x+2].flat)
+                    for y in range(1, 12) for x in range(1, 14) if rec["cells"][16*y+x] == 0)
+    words = cells.most_common(1)[0][0]
+    return {divmod(i, 2): _tile(rec, 0, int(w))[0] for i, w in enumerate(words)}
+
+
+def water_floor():
+    """3-1 embeds the common water cell of frame zero in its BG2 flames.
+    The six-frame animation can return to any other frame between two captures.
+    """
+    from collections import Counter
+    from sb6.features import sb1_stages
+    field = sb1_stages._field("sb6_3-1")
+    cells = Counter(sb1_stages._pic(field, y, x, True).tobytes()
+                    for y in range(1, 12) for x in range(1, 14) if x % 2 or y % 2)
+    return np.frombuffer(cells.most_common(1)[0][0], field.dtype).reshape(16, 16)
+
+
+def analyse(recs, fire, stage=None):
+    water = water_floor() if stage == 0x2B else None
     res = dict(records=len(recs), tiles=0, bad_fire=0, bad_colors=0, pierce=0, bad_floor=0, common_floor=0, unchecked=0, on_cell=0,
                misplaced=0, examples=[], flame_layers=set())
     floors, late = {}, []
@@ -176,6 +198,15 @@ def analyse(recs, fire):
                         res["bad_colors"] += 1
                         if len(res["examples"]) < 8:
                             res["examples"].append(f"{where}: fire not in SB6's colors (palette {pal})")
+                if water is not None and layer == 1:
+                    # Check even the cells for which no stable before/after pair exists.
+                    y0, x0 = 8 * (ty & 1), 8 * (tx & 1)
+                    expected = water[y0:y0+8, x0:x0+8]
+                    if not np.array_equal(col[~fmask], expected[~fmask]):
+                        res["bad_floor"] += 1
+                        if len(res["examples"]) < 8:
+                            res["examples"].append(f"{where}: wrong water pixels around the fire")
+                    continue
                 # what this map place shows without a flame: the nearest records before and after
                 before = next((j for j in range(i - 1, -1, -1) if not flame[j][layer][ty, tx]), None)
                 after = next((j for j in range(i + 1, len(recs)) if not flame[j][layer][ty, tx]), None)
@@ -198,9 +229,15 @@ def analyse(recs, fire):
                                                 f"(frames {recs[before]['frame']} / {recs[after]['frame']})"))
     # a flame on the field's own layer can only draw one floor (sb1_stages: the arena's most common floor cell):
     # on another kind of floor cell (SB1's shadow under a block) that floor is allowed, anything else is not
+    # In the Hall the central platform and alternating floor tiles skew the frequencies of
+    # the hit quadrants. Use the same whole-cell rule as sb1_stages, from the initial BG1 map.
+    arena = arena_floor(recs[0], maps[0][0]) if stage == 0x6C and recs else {}
     for q, col, fmask, text in late:
         common = max(floors[q], key=floors[q].get) if floors.get(q) else None
-        if common is not None and np.array_equal(col[~fmask], np.frombuffer(common, col.dtype).reshape(8, 8)[~fmask]):
+        expected = arena.get(q)
+        if expected is None and common is not None:
+            expected = np.frombuffer(common, col.dtype).reshape(8, 8)
+        if expected is not None and np.array_equal(col[~fmask], expected[~fmask]):
             res["common_floor"] += 1
             continue
         res["bad_floor"] += 1
@@ -223,7 +260,7 @@ def run(stage):
     if not os.path.exists(out):
         return stage, None
     fire = _planar(np.frombuffer(explosions.tiles(), np.uint8).copy())
-    res = analyse(_records(out), fire)
+    res = analyse(_records(out), fire, stage)
     if os.environ.get("FLAME_KEEP") != "1":
         os.remove(out)
     return stage, res

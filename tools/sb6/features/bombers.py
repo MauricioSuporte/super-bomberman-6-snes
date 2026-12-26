@@ -43,8 +43,9 @@ CHARS = range(1, 10)         # characters with a char<n>_sb6.png sheet
 # characters past SB5's ten: only a boss rival is drawn with them (no picker cell, no stock tables of SB5): their
 # [sheet, row] table is a new one (`BOSS_TABLES`, read long by asm/world1.asm boss_row), given with their mappings / scripts
 # (bomber_ours in asm/bombers.asm) to seat 4 (the rival) of BOSS_STAGE while it is character RIVAL (its SB5 tables)
-BOSS_CHARS = {10: "Magnet Bomber (2-6, tools/boss_sheet.py)"}
+BOSS_CHARS = {10: "Magnet Bomber (2-6, tools/boss_sheet.py)", 11: "Pretty Bomber (3-7, 3-8: tools/boss_sheet.py 11)"}
 BOSS_STAGE, BOSS_RIVAL = 0x26, 5
+BOSS_STAGES = {10: (0x26,), 11: (0x31, 0x32)}   # the stages whose rival (character BOSS_RIVAL) is drawn as that boss
 ALL_CHARS = (*BOSS_CHARS, *CHARS)       # (a boss first: its one palette gets an id under SEAT_ID)
 BOSS_TABLES = {}             # boss character -> its [sheet, row] table
 BOSS_INFO = {}               # boss character -> dict(table, pal_id) (apply; read by features/world1.py)
@@ -554,9 +555,11 @@ def apply(rb, base_rom, sheets, sheet_path, palette_path=None, scripts_path=None
                                                 "PALS": str(PAL_IDS if palettes else 0),
                                                 "OWNID": f"${OWN_ID:02X}", "BOSSST": f"${BOSS_STAGE:02X}", "BOSSRIV": str(BOSS_RIVAL),
                                                 "BOSSCH": str(min(BOSS_CHARS)) if len(charmap) > 10 and charmap[min(BOSS_CHARS)] else "0",
+                                                "BOSSCH2": "11" if len(charmap) > 11 and charmap[11] else "0",
+                                                "BOSSST2": f"${BOSS_STAGES[11][0]:02X}", "BOSSST3": f"${BOSS_STAGES[11][1]:02X}",
                                                 "SEATID": f"${SEAT_ID:02X}", "SEATIDX": f"${SEAT_IDX:06X}",
                                                 "BGTAB": f"${menu_bg['table']:06X}" if menu_bg else "0",
-                                                **{"ENMAP": "0", "W1PAL": "0", "EGGANIM": "0", "PORTALANIM": "0", **(enemies or {})}})
+                                                **{"ENMAP": "0", "W1PAL": "0", "EGGANIM": "0", "PORTALANIM": "0", "LOCN": "0", **(enemies or {})}})
     start, end = reg.cursor, syms["end_e4"]
     out = bytearray(rb.d)
     for o, d in runs:

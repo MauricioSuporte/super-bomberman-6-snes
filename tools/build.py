@@ -15,7 +15,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from sb6.rombuild import RomBuild, BuildError  # noqa: E402
-from sb6.features import achievements, bomberman_sprites, bombers, bombs, boot_logo, coop, eggs, explosions, game_sfx, hud, items, louie_abilities, louies, menu_bg, oam, options, start_shield, pause, picker, portal, magnet, poyo, sb1_enemies, sb1_music, sb1_stages, stage_items, title, title_music, voice_sfx, world1, world2, world3, world_map  # noqa: E402
+from sb6.features import achievements, bomberman_sprites, credits, bombers, bombs, boot_logo, coop, eggs, explosions, game_sfx, hud, items, louie_abilities, louies, menu_bg, oam, options, start_shield, pause, picker, portal, magnet, poyo, sb1_enemies, sb1_music, sb1_stages, stage_items, title, title_music, voice_sfx, world1, world2, world3, world_map  # noqa: E402
 from sb6 import bomber as sprite_bomber  # noqa: E402
 from sb6.objsheets import ObjSheets  # noqa: E402
 
@@ -70,6 +70,8 @@ def main():
     # $FF padding inside the code banks: code reached by JSR/JMP from the bank's own routines.
     rb.add_region("c0", 0xC04D70, 0xC05F00, "bank C0 code (co-op)")
     rb.add_region("c0_hi", 0xC0FED0, 0xC0FFB0, "bank C0 code above $8000 (IRQ handlers: they run in bank $80)")
+    # ($FF padding between SB5's bank C0 modules: its code ends with an RTS at $C0:DAC5, the next module starts at $C0:F000)
+    rb.add_region("c0_pad", 0xC0DAC6, 0xC0F000, "bank C0 above $8000: object kinds (read through bank $80)")
     rb.add_region("c1", 0xC177F0, 0xC17F00, "bank C1 code (co-op)")
     rb.add_region("c2", 0xC24210, 0xC27F00, "bank C2 code (co-op)")
     rb.add_region("c3", 0xC37E90, 0xC37FF0, "bank C3 code (co-op)")
@@ -202,7 +204,14 @@ def main():
     world3.HALL_TABLES[:] = stages["sb6_hall3"]["ext"]["theme"]  # the World 3 Hall's theme (w2_theme)
     world2.STAGE6_INFO.update(stages["sb6_2-6"])                   # its gate's metatiles
     world3.stage_code(rb, stages["sb6_3-1"])                       # 3-1's cores and Bubble Chip (asm/w3stage.asm; world1's ops call it)
-    world3.stage_code(rb, stages["sb6_3-2"], world3.SECOND)        # 3-2's: its own copy, the hooks' first
+    world3.stage_code(rb, stages["sb6_3-2"], world3.SECOND)        # 3-2's: its own copy, going on to 3-1's
+    for st, r in world3.ROOM3.items():                             # 3-3 on: theirs (the last one: the hooks')
+        world3.ROOM3_TABLES[st][:] = stages[f"sb6_{r['name']}"]["ext"]["theme"]
+        world3.stage_code(rb, stages[f"sb6_{r['name']}"], st)
+    for st, b in world3.BOSS3.items():                             # 3-7 / 3-8: their themes (w2_theme)
+        world3.BOSS3_TABLES[st][:] = stages[f"sb6_{b['name']}"]["ext"]["theme"]
+    world3.VENUS_TABLES[:] = stages[f"sb6_{world3.VENUS['name']}"]["ext"]["theme"]
+    world3.boss3(rb)                                               # 3-7's fixed soft blocks (FF F1 list)
     world3.hall_code(rb, stages["sb6_hall3"], anim_start)          # the Hall's choice, walk, beams (asm/w3hall.asm)
     world3.cart_code(rb)                                           # 3-2's mine cart and heat (hooks)
     oam.apply(rb)                                                  # SB5's OAM builder, faster (every stage)
@@ -237,6 +246,7 @@ def main():
     for n, i in stages.items():
         print(f"world 1: {n} = {i['metatiles']} metatiles, {i['tiles']} tiles, {i['palettes']} palettes "
               f"({i['approx']} pixels approximated), {i['bytes']} bytes LZ")
+    cred = credits.apply(rb)                          # the credits after 3-8 (mode 7): before achievements / picker
     ach = achievements.apply(rb, music, args.out)     # before picker / coop: they call its NMI / op / tick
     li = music["lifeup_info"]
     print(f"achievements: {len(achievements.CATALOG)} (konami -> TinyBomber), toast {ach['toast_sprites']} sprites, "
@@ -255,11 +265,15 @@ def main():
     coop.apply(rb, louie["louie_tick"], pick)
     print("co-op: Normal Game for 1-4 players (multitap on port 2)")
     options.apply(rb, title.SET, ach["record"])
+    rb.patch(options.MODE_TABLE + 3 * (credits.MODE - 1), rb.le24(options.TITLE_RECORD), rb.le24(cred["record"]),
+             "mode 7 (SB5's Password, freed) -> the credits after 3-8")
+    credits.preview(os.path.join(args.out, "credits_preview.png"))
     print("options: title menu GAME MODES / ACHIEVEMENTS / OPTIONS (DISCORD -> QR code, RESET SAVE); SB5's Options, Sound Test and Password screens freed")
     la = louie_abilities.apply(rb)   # after world1 / sb1_enemies: chains their main-loop JSLs
     print("louie abilities: Red stuns enemies, Yellow kicks bomb trains, Black Louie hatches and dashes, "
           f"Green / Black afterimages; code ${la['la_red'] & 0xFFFFFF:06X}-${la['end_c4']:06X}")
     poyo.hook(rb, po)
+    world3.pad_hook(rb)                 # (after every other hook of the pad reader: 3-3's water pushers)
     sh = start_shield.apply(rb)
     print(f"start shield: {sh['frames']} frames (a bomb's fuse)")
     world1.text(rb, base_rom, args.out)
@@ -290,6 +304,7 @@ def main():
 
     recs = sb1_enemies.relocate_types(rb)       # enemy records with types $40 on (2-4's), after every change of one
     print(f"enemy records: types 1-${0x3F + len(sb1_enemies.EXTRA_TYPES):02X} at ${recs:06X}")
+    sb1_enemies.clown_packets(rb, clown)
     rb.set_title("SUPER BOMBERMAN 6")
     world_map.check_shared(rb)                  # the map drivers' parts read from other data
     rb.fix_checksum()

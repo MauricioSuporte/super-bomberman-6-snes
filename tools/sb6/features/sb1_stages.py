@@ -37,6 +37,11 @@ ASSETS = os.path.join(ROOT, "assets", "stages")
 # stage name: SB5 stage, theme, map, set 4 archive / palette (gfx; or arc / pal written from the stage's own
 # src_arc / src_pal); new_theme: the theme's tables are new ones in bank $D0 (a freed theme id); script: the
 # stage's type 02 script bytes rewritten to name them
+MAP3 = {0x2D: 0x28, 0x2E: 0x29, 0x2F: 0x2B, 0x30: 0x25}     # SB5's maps of 3-3 .. 3-6 (their type 02 scripts' 0A m t)
+# their animations before the cores' (the first one is sent from ROM by the NMI: world3.WATER, at least 4 frames a picture)
+ANIM3 = {"3-3": [([f"sb6_3-3_a1_{k}" for k in range(1, 5)], 4)],
+         "3-4": [([f"sb6_3-4_a1_{k}" for k in range(1, 6)], 6), ([f"sb6_3-4_a2_{k}" for k in range(1, 4)], 8)],
+         "3-5": [], "3-6": []}
 STAGES = {
     # soft_anim: the soft block's pictures (16 x 16 each, the first = _soft.png) shown anim_hold frames each,
     # in a loop (SB1 4-4's bumpers: 5 pictures, 3 frames; from SB1's VRAM, tiles 2/3/$12/$13)
@@ -107,6 +112,32 @@ STAGES = {
                     see_through=True, roof="sb6_3-2_roof", roof_after="sb6_3-2_roof_open", roof_bg1=True,
                     variants=[("sb6_3-2_nocore", None)], roof_float=(8, 1, 5, 6),
                     spread=31),                      # (the roof's archive: the chip's 30 tiles, the rest the field's)
+    # 3-3 .. 3-5 (stages $2D-$2F, SB5's own: their maps $28 / $29 / $2B): SB6 Unity's room 3 of each (tools/unity_room3.py), as
+    # 3-2's: the Bubble Chip's pedestal (world3.ROOM3 door), walls from its grid, flames on BG1 over the field (see-through),
+    # themes $31-$33 (w2_theme), archives / palettes and roofs' ids in world3.ROOM3
+    **{f"sb6_{r['name']}": dict(
+        stage=st, theme=r["theme"], map=MAP3[st], arc=r["arc"], pal=r["arc"], src_arc=2, src_pal=2, ext_late=True, wrap=True,
+        open=True, script=(r["script"][0], r["script"][1], f"2A {r['arc']:02X} 27 {r['arc']:02X} 0A {MAP3[st]:02X} {r['theme']:02X}"),
+        coll=world3.coll_room3(st),
+        anim_groups=ANIM3[r["name"]] + [([f"sb6_{r['name']}_c{k}" for k in range(1, 6)], 6), ([f"sb6_{r['name']}_open"], 0)],
+        see_through=True, roof=f"sb6_{r['name']}_roof", roof_after=f"sb6_{r['name']}_roof_open", roof_bg1=True,
+        variants=[(f"sb6_{r['name']}_nocore", None)], roof_float=r["roof_float"], spread=r.get("spread", 31))
+       for st, r in world3.ROOM3.items()},
+    # 3-7 (stage $31, SB5's 3-7: map $2D its own) = SB6 Unity's 3-7, the Hall with the hard blocks its sequence drops
+    # (tools/unity_hall37.py): SB5's pillars on rows 3-11, rows 1-2 walls; theme $35, set 4 archive / palette $E4; flames on
+    # BG1 (its type 03 FF 79 01: SB5's see-through set); world3.BOSS3
+    **{f"sb6_{b['name']}": dict(stage=st, theme=b["theme"], map=b["map"], arc=b["arc"], pal=b["arc"], src_arc=2, src_pal=2,
+                                ext_late=True, wrap=True, rows=b["rows"],
+                                script=(b["script"][0], b["script"][1], f"2A {b['arc']:02X} 27 {b['arc']:02X} 0A {b['map']:02X} {b['theme']:02X}"))
+       for st, b in world3.BOSS3.items()},
+    # 3-8 (stage $6C, SB5's zone 4 boss arena: its field on BG1 as 2-7's, map $93 its own) = SB6 Unity's 3-8, the Hall with its
+    # pillars (tools/unity_hall37.py); built from the arena's own archive / palette as 2-7's, ids $E5 (after 3-7's) and theme $36
+    # (w2_theme); BG palettes 3 and 6 are the Freezer Venus's (asm/sb1_enemies.asm, as 2-7's Sun Mask); world3.VENUS
+    "sb6_3-8": dict(stage=world3.VENUS["stage"], theme=world3.VENUS["theme"], map=world3.VENUS["map"], arc=world3.VENUS["arc"],
+                    pal=world3.VENUS["arc"], src_arc=0x1F, src_pal=0x1B, ext_late=True, pal_rows=6, flames_only=True,
+                    coll={c: 0x80 for c in world3.VENUS["pillars"]},
+                    script=(world3.VENUS["script"][0], world3.VENUS["script"][1],
+                            f"2A {world3.VENUS['arc']:02X} 27 {world3.VENUS['arc']:02X} 0B {world3.VENUS['theme']:02X} 0C {world3.VENUS['map']:02X}")),
     # the World 3 Hall (stage $33, SB5's 3-9: map $2F its own) = SB6 Unity's Stage_World3Hall (tools/unity_hall3.py): one open
     # room (no hard blocks, walls only round it), theme $2F past SB5's (w2_theme), archive / palette $F8 after 3-1's; its
     # record is world3.hall_record's
@@ -136,7 +167,7 @@ BURN_FIRST = 0x26               # first frame shown; then $22, $1E, $1A, $16
 FLOAT_PAD = 2                   # roof_float: its bob (pixels up and down; its tiles are free slots of the field's archive)
 ROOF_TILE, ROOF_MAX = 0x1B0, 0x50     # roof_bg1's tiles: VRAM word $1B00 on (free in 3-1, checked in Mesen: no map names them)
 STAGES["sb6_3-2"] = STAGES.pop("sb6_3-2")      # (ids follow each other in this order: the Hall's $F8, then 3-2's $F9)
-ROOF_ARCS = {"sb6_3-1": 0xFA, "sb6_3-2": 0xFB}     # their set 4 archives (after the fields'; the type 02 scripts load them: world3.DROP_OPS)
+ROOF_ARCS = {"sb6_3-1": 0xFA, "sb6_3-2": 0xFB, **{f"sb6_{r['name']}": r["roof"] for r in world3.ROOM3.values()}}     # their set 4 archives (after the fields'; the type 02 scripts load them: world3.DROP_OPS)
 ROOF_QUAD = 32                  # roof_bg1: an 8 x 8 quadrant this many of its 64 pixels under the roof keeps the roof over a
 #                                 flame there (the others show the flame; a cell with all four keeps no flame at all)
 ROOF_PART = 1                   # pixels of an 8 x 8 tile under the roof for it to cover the bombers (any: the owner wants every
@@ -448,7 +479,18 @@ def build(rb, name, spec):
                 cell = _pic(rf, r, c, wrap)
                 fq = fquads(r, c)
                 if fq:                # (its quadrants with the float's pixels stay over a flame: world3 QUADS)
-                    qs = sum(1 << q for q, t in enumerate(_split(cell)) if q in fq and (t >= 0).sum() >= ROOF_QUAD)
+                    if spec["stage"] in world3.ROOM3:
+                        # The floating chip shares BG1 with the flames. Preserve
+                        # its rim through the entire +/-2 pixel bob, including
+                        # the passable row above the 3-4 pedestal.
+                        qs = 0
+                        for q in fq:
+                            x = 16 * (c + 1) + 8 * (q & 1)
+                            y = 16 * r + 8 * (q >> 1)
+                            if alpha[max(0, y-FLOAT_PAD):y+8+FLOAT_PAD, x:x+8].any():
+                                qs |= 1 << q
+                    else:
+                        qs = sum(1 << q for q, t in enumerate(_split(cell)) if q in fq and (t >= 0).sum() >= ROOF_QUAD)
                     if (c, r) not in float_ids:
                         cell = cell.copy()
                         for q in fq:
@@ -459,7 +501,12 @@ def build(rb, name, spec):
                     out[(c, r)] = (float_ids[(c, r)], qs)
                     continue
                 if (cell >= 0).any():
-                    qs = sum(1 << q for q, t in enumerate(_split(cell)) if (t >= 0).sum() >= ROOF_QUAD)
+                    # Preserve even the narrow curved edges of a resting igloo. While it
+                    # jumps, iglu_cell releases the entire cell for the flame.
+                    igloo = any(abs(16 * (c + 1) + 8 - cx) < 24 and abs(16 * r + 8 - cy) < 24
+                                for _, (cx, cy) in world3.ROOM3.get(spec["stage"], {}).get("iglu", ()))
+                    threshold = 1 if igloo else ROOF_QUAD
+                    qs = sum(1 << q for q, t in enumerate(_split(cell)) if (t >= 0).sum() >= threshold)
                     out[(c, r)] = (meta(cell, 0x80, None, 0xF), qs)
         return out
     def roof_rgb(nm):                # (roof_bg1: the roof picture's own colors, the field's palettes: tools/unity_stage31.py)
@@ -763,11 +810,14 @@ def build(rb, name, spec):
     if spec.get("ext"):             # pointer words ($F0, the kicked blocks' $F1..) + colors in one bank (pal_lookup
         start = rb.regions["bulk"].cursor       # in asm/bombers.asm sets it)
         blobs = [data] + [k["pal"] for k in kicks]
-        a, ptrs = start + 2 * len(blobs), []
-        for b in blobs:
-            ptrs.append(a & 0xFFFF)
-            a += len(b)
-        ext["pal"] = rb.alloc("bulk", struct.pack(f"<{len(ptrs)}H", *ptrs) + b"".join(blobs),
+        a, ptrs, seen, kept = start + 2 * len(blobs), [], {}, []
+        for b in blobs:                         # (a roof archive's id names its stage's palette: stored once)
+            if b not in seen:
+                seen[b] = a & 0xFFFF
+                kept.append(b)
+                a += len(b)
+            ptrs.append(seen[b])
+        ext["pal"] = rb.alloc("bulk", struct.pack(f"<{len(ptrs)}H", *ptrs) + b"".join(kept),
                               f"{name}: set 4 palette {pal_id:02X} (pointer words + colors; then the kicked blocks')")
         if ext["pal"] != start:
             raise BuildError(f"{name}: palette moved")
@@ -867,6 +917,16 @@ OLD_DATA = [
     # own tables now, themes 4 / 5 are named by no other played stage
     ("free_d0_themes45", 0xD00286, 256, 0xC13CDE1E, "freed SB5 theme 4/5 metatile tables"),
     ("free_d0_coll45", 0xD0809C, 32, 0x1138DEA5, "freed SB5 theme 4/5 collision tables"),
+    # set 4 palette $0C: named only by `2A 0C` in stages $2C / $2D's scripts, which 3-2 / 3-3 rewrite (2A $Fx); its table entry
+    # ($81:ABF8) is the only pointer to it, and no other set's table window reaches that entry
+    ("free_81_pal0c", 0x81B250, 132, 0xA7AC496E, "freed SB5 stage palette (set 4 palette $0C: 3-2 / 3-3's), bank $81"),
+    # set 4 archives $0B-$0F (SB5's ZONE 3 tiles of stages $2B-$35: 3-1 .. 3-8 load their own, 27 Ex / Fx; $34 / $35 are out
+    # of the chain, as World 2's $1D-$22) and palettes $0B / $0D (2A 0B / 2A 0D only in those stages' type 02 scripts; $0E stays:
+    # stage 3's script names it); their table entries ($E3:C658+, $81:ABF6 / $81:ABFA) are the only pointers (sets 3 / 6 would
+    # need ids $A1+ / $A4+, named nowhere). The first byte of $0B stays (LZ reader)
+    ("free_cd_zone3", 0xCD6EF6, 15910, 0xF2E3C094, "freed SB5 stage tiles (set 4 archives $0B-$0F: ZONE 3's, LZ)"),
+    ("free_81_pal0b", 0x81B1CC, 132, 0x1BB72C39, "freed SB5 stage palette (set 4 palette $0B: 3-1 / 3-6's), bank $81"),
+    ("free_81_pal0d", 0x81B2D4, 164, 0x342C9F91, "freed SB5 stage palette (set 4 palette $0D: 3-4 / 3-5's), bank $81"),
 ]
 
 
@@ -919,6 +979,19 @@ def kick_blocks(rb):
     return out
 
 
+EXT_LO = 0xE0                   # set 4 ids $F0-$FF, then $E0-$EF (SB5's set 4 has 69 archives): the World 1 entries
+                                # (asm/world1.asm arc_entry, asm/bombers.asm pal_lookup: !EXTLO)
+
+
+def next_id(i):
+    """The set 4 id after i in the World 1 entries' order ($F0 .. $FF, $E0 .. $EF)."""
+    if i == 0xFF:
+        return EXT_LO
+    if i == EXT_LO + 15:
+        raise BuildError("sb1_stages: no set 4 id left after $EF (asm/world1.asm arc_entry)")
+    return i + 1
+
+
 def apply(rb):
     # stages built from SB5's own archive / palette first (those are freed next), then the ones in new tables
     out = {name: build(rb, name, spec) for name, spec in STAGES.items() if not spec.get("new_theme")}
@@ -926,20 +999,21 @@ def apply(rb):
         rb.free_old(name, start, size, crc, purpose)
     out["kicks"] = kick_blocks(rb)
     ext = [n for n, s in STAGES.items() if s.get("ext")][0]
-    for name, spec in STAGES.items():       # ext_late stages' entries after the kicked blocks' ($F5: 2-5, $F6: 2-6)
+    late = []                               # ext_late stages' entries after the kicked blocks' ($F5: 2-5, $F6: 2-6, ...)
+    for name, spec in STAGES.items():       # and World 3's roof tiles (ROOF_ARCS), in id order (next_id)
         if spec.get("ext_late"):
-            kicks = STAGES[ext]["kicks"]
-            if spec["arc"] != spec["pal"] or spec["arc"] != kicks[-1]["id"] + 1:
-                raise BuildError(f"{name}: its archive / palette id must follow the kicked blocks' (${kicks[-1]['id'] + 1:02X})")
-            kicks.append(dict(id=spec["arc"], stage=spec["stage"], arc=out[name]["ext"]["arc_entry"],
-                              pal=out[name]["ext"]["pal_data"]))
-    for name, spec in STAGES.items():       # (then World 3's roof tiles: ROOF_ARCS)
+            if spec["arc"] != spec["pal"]:
+                raise BuildError(f"{name}: its archive and palette ids differ")
+            late.append(dict(id=spec["arc"], stage=spec["stage"], arc=out[name]["ext"]["arc_entry"],
+                             pal=out[name]["ext"]["pal_data"]))
         if "roof_entry" in out.get(name, {}).get("ext", {}):
-            kicks = STAGES[ext]["kicks"]
-            if kicks[-1]["id"] + 1 != ROOF_ARCS[name]:
-                raise BuildError(f"{name}: its roof archive id must be ${kicks[-1]['id'] + 1:02X}")
-            kicks.append(dict(id=ROOF_ARCS[name], stage=spec["stage"], arc=out[name]["ext"]["roof_entry"],
-                              pal=out[name]["ext"]["pal_data"]))
+            late.append(dict(id=ROOF_ARCS[name], stage=spec["stage"], arc=out[name]["ext"]["roof_entry"],
+                             pal=out[name]["ext"]["pal_data"]))
+    kicks = STAGES[ext]["kicks"]
+    for k in sorted(late, key=lambda k: (k["id"] - 0xF0) & 0xFF):
+        if k["id"] != next_id(kicks[-1]["id"]):
+            raise BuildError(f"stage ${k['stage']:02X}: set 4 id ${k['id']:02X}, ${next_id(kicks[-1]['id']):02X} expected")
+        kicks.append(k)
     out.update({name: build(rb, name, spec) for name, spec in STAGES.items() if spec.get("new_theme")})
     out["anim"] = _anim_code(rb, [(spec, a) for name, spec in STAGES.items() for a in out[name]["anim"]])
     return out
@@ -956,15 +1030,15 @@ def _anim_code(rb, anims):
     from .. import asar
     rows = []                       # (each stage's pictures and flames: one allocation, in one bank; asm/stage_anim.asm
     regs = [r for r in ("free_cd_stage2", "free_cd_stage45", "obj_f9", "obj_f8", "free_c9_sheets", "free_c8_sheets",
-                        "free_c7_sheets", "stream_ef", "bulk") if r in rb.regions]           # mvnb: up to 4 banks)
+                        "free_c7_sheets", "stream_ef", "objmap2", "free_cd_zone3", "bulk") if r in rb.regions]           # mvnb: up to 6 banks)
     for spec, a in anims:
         data = b"".join(a["frames"]) + (a.get("flames") or b"")
         at = rb.alloc(regs, data, f"World 1: animated BG tiles of stage ${spec['stage']:02X} ({len(a['frames'])} x "
                       f"{a['tiles']} tiles" + (", flames over its floor" if a.get("flames") else "") + ")")
         rows.append((spec, a, at))
     banks = sorted({at >> 16 for _, _, at in rows})
-    if len(banks) > 4:
-        raise BuildError(f"animated tiles in {len(banks)} banks (asm/stage_anim.asm mvnb: 4)")
+    if len(banks) > 6:
+        raise BuildError(f"animated tiles in {len(banks)} banks (asm/stage_anim.asm mvnb: 6)")
     src = 0
     table = bytearray()
     by_stage = {}                   # a stage's animations: consecutive rows (the task runs them all); anim_stages:
@@ -986,7 +1060,7 @@ def _anim_code(rb, anims):
     t = rb.alloc("bulk", bytes(table), "World 1: animated stages (stage, hold, frames, VRAM, size, tiles)")
     region = rb.regions["bulk"]
     defs = {"ORG": f"${region.cursor:06X}", "TABLE": f"${t:06X}", "NB": str(len(banks)),
-            **{f"BANK{k}": f"${(banks + [0] * 4)[k]:02X}" for k in range(4)},
+            **{f"BANK{k}": f"${(banks + [0] * 6)[k]:02X}" for k in range(6)},
             "FASTST": f"${world3.HALL:02X}", "FDELAYF": "6"}
     runs, syms = asar.assemble_into(rb.d, ANIM_ASM, defs)
     start, end = region.cursor, syms["end"]

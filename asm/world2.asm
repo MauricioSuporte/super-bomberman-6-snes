@@ -1108,6 +1108,8 @@ w26_shield:
     lda.l $7E1031
     cmp #!STAGE7                ; 2-7 (Unity's boss stages): no start shield either; a rejoin's stays ($C4:28CF)
     beq .none
+    cmp #!STAGE8                ; 3-8 (the Freezer Venus) as 2-7
+    beq .none
     cmp #!HALL3                 ; the World 3 Hall (nobody can be hit there, Unity's has none)
     beq .none
     cmp #!STAGE6

@@ -87,6 +87,7 @@ oam_loop:
     pha
     plb
     lda ($BD)
+    beq .hidden                  ; no pieces: avoid wrapping the clipping loop to 256 and overwriting tasks
     sta $AA
     cmp $57
     bcs .drawn

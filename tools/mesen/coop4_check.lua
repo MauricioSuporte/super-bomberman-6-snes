@@ -2,7 +2,7 @@
 -- picker, the stage COOP4_STAGE is forced (the first stage id written to $1031 is replaced, whatever the save
 -- says), every bomber is kept alive by the test ($C4:2D2B takes the "still invincible" path), and from stage
 -- frame 260 they walk and drop bombs. Measured over stage frames 300 .. END:
---   fps     main loop passes ($C0:0B4A) per 60 frames, worst window
+--   fps     main loop passes ($C0:0B4A) per 60 frames, worst window after the initial forced blank
 --   louie   frames in which an egg could not appear for lack of colors (asm/louies.asm louie_egg_ok: no Louie
 --           palette (slot set $FF) and no free slot 3-7)
 --   shared  frames (from 312 on: the screen is lit on every stage) in which P3/P4 show another seat's colors (palette slot 1/2, c0_palfail)
@@ -34,14 +34,19 @@ local function force(a, v) if not forced and v >= 0x0D and v < 0x74 then forced 
 emu.addMemoryCallback(force, emu.callbackType.write, 0x1031, 0x1031)
 emu.addMemoryCallback(force, emu.callbackType.write, 0x7E1031, 0x7E1031)
 
--- nobody dies (test side only)
-emu.addMemoryCallback(function()
-  local s = emu.getState() s["cpu.pc"] = 0x2D3E emu.setState(s)
-end, emu.callbackType.exec, 0xC42D2B, 0xC42D2B)
+-- Let the game handle hits and blinking in the hearts run. The default stress run never skips a bomb due to a hit.
+local hearts = os.getenv("COOP4_HEARTS") == "1"
+if not hearts then
+  emu.addMemoryCallback(function()
+    local s = emu.getState() s["cpu.pc"] = 0x2D3E emu.setState(s)
+  end, emu.callbackType.exec, 0xC42D2B, 0xC42D2B)
+end
 
 local f, st, cur, t = 0, nil, -1, 0
 local runs, worst, louie, shared, frames = 0, 999, 0, 0, 0
+local shared_at = {}                 -- (frame:seat:slot:$15A2 of each, first 40: the log's "sharedat" line)
 local wins = {}
+local fps_start = nil
 local enemies = 0
 local start = ""
 local snapk = nil
@@ -64,6 +69,9 @@ emu.addEventCallback(function()
   if not st then return end
   local k = f - st
   if k > 260 then
+    if hearts then
+      for seat = 0, 3 do emu.write(0x1662 + seat, 3, emu.memType.snesWorkRam) end
+    end
     for seat = 0, 3 do
       if WALK:find(tostring(seat)) then inj[seat] = {(BOMB > 0 and k % BOMB < 3) and 0x80 or 0, DIRS[((k // 50) + seat) % 4 + 1]} end
     end
@@ -76,10 +84,27 @@ emu.addEventCallback(function()
     if not ok then louie = louie + 1 end
     for seat = 2, 3 do
       local o = r(0x17FA + seat)
-      if k >= 312 and o < 0x80 and r(0x06DF + o) < 3 then shared = shared + 1 end
+      if k >= 312 and o < 0x80 and r(0x06DF + o) < 3 then
+        shared = shared + 1
+        shared_at[#shared_at + 1] = string.format("%d:%d:%d:%02X", k, seat, r(0x06DF + o), r(0x15A2 + seat))
+      end
     end
-    if k % 60 == 59 then if runs < worst then worst = runs end wins[#wins + 1] = runs runs = 0 end
-  elseif k == 299 then runs = 0 enemies = r(0x1D50) end
+    -- 1-3 still uploads graphics in forced blank at frame 300. Wait only for the
+    -- initial unblank. Subsequent stalls (including any later blank) count in full.
+    if not fps_start then
+      if r(0x0300) & 0x80 == 0 then fps_start = k else runs = 0 end
+    end
+    if fps_start and (k - fps_start) % 60 == 59 then
+      worst = math.min(worst, runs)
+      wins[#wins + 1] = runs
+      runs = 0
+    end
+  elseif k == 299 then
+    runs = 0
+    enemies = r(0x1D50)
+    -- Core rooms add !BIAS until the gate opens (asm/w3stage.asm).
+    if STG >= 0x2B and STG <= 0x30 and enemies >= 0x40 then enemies = enemies - 0x40 end
+  end
   if not snapk and (r(0x1D50) > 0 or k == 240) then snapk = k + 60 end   -- (the map is filled ~50 frames later)
   if k == snapk then                                    -- start state for the spawn-safety rule (tools/coop4_check.py)
     local t = {}
@@ -104,9 +129,11 @@ emu.addEventCallback(function()
     local slots = ""
     for i = 0, 7 do slots = slots .. string.format(" %02X", r(0x2B10 + i)) end
     local h = io.open(OUTF, "w")
-    h:write(string.format("stage %02X frames %d fps %d louie %d shared %d enemies %d slots%s\n", STG, frames, worst, louie, shared, enemies, slots))
+    h:write(string.format("stage %02X frames %d fps %d louie %d shared %d enemies %d slots%s\n", STG, frames, (#wins > 0 and worst or 0), louie, shared, enemies, slots))
     h:write("seconds " .. table.concat(wins, " ") .. "\n")
     h:write(start)
+    h:write("sharedat " .. table.concat(shared_at, " ", 1, math.min(#shared_at, 40)) .. "\n")
+    h:write("fps_start " .. (fps_start or -1) .. "\n")
     h:close()
   end
 end, emu.eventType.endFrame)

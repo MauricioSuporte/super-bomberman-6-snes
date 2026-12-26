@@ -30,6 +30,9 @@ SUN_PALS = (3, 6)
 SUN_RED = 0.4
 TILES_MAX = 64
 CENTER = (48, 48)
+VENUS = "sb6_venus"              # 3-8: its 8 pictures (the same numbers), its ground point VENUS_CENTER (the shadow)
+VENUS_CENTER = (48, 84)
+VENUS_TILES = 74                  # (98 -> 74: 5934 -> ~5.2 KB, the largest free run of one bank; tiles 1-7 pixels apart)
 
 
 def _bgr(p):
@@ -57,8 +60,10 @@ def _palettes(sets):
     return pals, which
 
 
-def sun_bg():
-    img = np.asarray(Image.open(os.path.join(ASSETS, SHEET + ".png")).convert("RGBA"))
+def sun_bg(sheet=SHEET, pool_max=None):
+    """The pictures' data (2-7's Sun Mask; VENUS: 3-8's Freezer Venus, tools/venus_assets.py, the same layout); pool_max:
+    tiles kept in all (the most alike of a palette merged: VENUS_TILES, so that it fits a free region of one bank)."""
+    img = np.asarray(Image.open(os.path.join(ASSETS, sheet + ".png")).convert("RGBA"))
     faces = [img[:, SIZE * i:SIZE * (i + 1)] for i in range(FACES)]
     cut = []                                        # (face, ty, tx, 8 x 8 BGR words or -1)
     sets = {}
@@ -101,6 +106,35 @@ def sun_bg():
             found = (len(pool) - 1, 0)
         pics[f]["map"][12 * ty + tx] = (found[0], found[1] | (SUN_PALS[p] << 10) | 0x2000)
     merged = []
+    pool_pal = {i: p for (p, _), i in keys.items()}
+    # Only references change when two tiles merge. Rank immutable tile pairs
+    # once, keeping the same tie order (distance, a, b, flip).
+    if pool_max is not None and len(pool) > pool_max:
+        live = set(range(len(pool)))
+        pairs = []
+        for a, tile in enumerate(pool):
+            for b in range(a+1, len(pool)):
+                if pool_pal[a] != pool_pal[b]:
+                    continue
+                other = pool[b]
+                for v, fl in ((other, 0), (other[:, ::-1], 0x4000), (other[::-1], 0x8000), (other[::-1, ::-1], 0xC000)):
+                    d = np.count_nonzero(tile != v) / max(8, np.count_nonzero((tile > 0) | (v > 0)))
+                    pairs.append((d, a, b, fl))
+        for d, a, b, fl in sorted(pairs):
+            if len(live) <= pool_max:
+                break
+            if a not in live or b not in live:
+                continue
+            live.remove(b)
+            for pic in pics:
+                pic["map"] = [(a, m[1] ^ fl) if m and m[0] == b else m for m in pic["map"]]
+            merged.append(("all", round(d, 2)))
+    if pool_max is not None:                        # the pool without the tiles no picture shows
+        live = sorted({m[0] for pic in pics for m in pic["map"] if m})
+        new = {t: i for i, t in enumerate(live)}
+        pool = [pool[t] for t in live]
+        for pic in pics:
+            pic["map"] = [(new[m[0]], m[1]) if m else m for m in pic["map"]]
     for f, pic in enumerate(pics):
         used = []
         for m in pic["map"]:

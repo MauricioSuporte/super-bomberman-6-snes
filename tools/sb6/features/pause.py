@@ -231,7 +231,7 @@ def boss_numbers():
     """Stages $67-$70 (SB5's bosses, whose number SB5 does not write): world << 4 | stage (World 1's, 2-7)."""
     from . import world3, world1, world2
     out = [0] * 10
-    for world, stage, num in [(1, s, 6) for s, _ in world1.RIVALS] + [(1, 0x68, 7), (2, world2.STAGE7, 7)]:
+    for world, stage, num in [(1, s, 6) for s, _ in world1.RIVALS] + [(1, 0x68, 7), (2, world2.STAGE7, 7), (3, world3.VENUS["stage"], 8)]:
         out[stage - 0x67] = world << 4 | num
     return out
 
@@ -253,7 +253,7 @@ def apply(rb):
     blank = struct.pack("<32H", *[BLANK] * 32)
     hdma = hdma_table(box)
     blob = tiles + screens + top + blank + hdma
-    data = rb.alloc(["free_c7_sheets", "stream_ee"], blob, "pause menu: BG3 glyphs, frame, text rows, window HDMA")
+    data = rb.alloc(["free_c7_sheets", "stream_ee", "obj_f7", "free_c8_sheets", "bulk"], blob, "pause menu: BG3 glyphs, frame, text rows, window HDMA")
     if data >> 16 != (data + len(blob) - 1) >> 16:
         raise BuildError("pause: tables across a bank (one DMA source bank)")
     from . import world3

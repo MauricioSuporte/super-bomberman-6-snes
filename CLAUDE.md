@@ -107,11 +107,21 @@ Super Bomberman 6: SNES ROM hack of *Super Bomberman 5 (USA)*. See README.md
   OBJ palettes shared with the cart and the leaps, slots 3-5 only), exit portal in the enemies' tiles (`exit_kind`: no OBJ room for its own), music
   `w32sb3` = SB3's own sequence and samples (3-1's `w31sb3` too; `sb1_music.NATIVE`: SB3's Hudson driver is nearly SB5's; the way to take SB3 songs); docs/ROM_MAP.md; `qa_check.py portal` (`w32`, `w32cart`, `w32heat`, `w32en`, `w32copy`, `w32leap`, `w32play` = 4 seats bombing + the cart, >= 50 fps).
   The next World 3 stages: a `SPECS` entry each.
+* 3-3 to 3-6 (`$2D-$30`) = `world3.SPECS` entries as 3-2 (Unity's room 3 each, cores, Bubble Chip pedestal, weather `features/w3weather.py`,
+  gimmicks `asm/w3gim.asm`, enemies `asm/w3en.asm`); 3-6 = SB5's 3-12 rule; the Hall opens portals 6-8 one by one. 3-7 (`$31`) = the
+  Pretty Bomber (search bombs, rival 5, character 11: `boss_end`); 3-8 (`$6C`) = Unity's Freezer Venus as kind 2 of 2-7's engine (`v_*`,
+  `sunmask.sun_bg(VENUS, VENUS_TILES)`, hold L+R on entry for the Queen transformation below 7 HP), its death -> mode 7 = the credits (`features/credits.py`, `asm/credits.asm`, song
+  `tools/compose_credits.py` -> `credm`); docs/ROM_MAP.md; `qa_check.py boss38`. A mode reached from a stage asks its music
+  with `42 id 00` in handler 1 (not `FF A0` + `FF 9F`: that came back one byte too far there).
+* Original stage music for 3-3 through 3-8 uses `tools/compose_world3.py` then `tools/midi_song.py w33m w34m w35m w36m w37m w38m`.
+* Four-seat spawns (`asm/coop.asm`, e4_spawn) keep two UFOs in 1-4 and omit Fishman in 3-3 and Faroh in 3-4 to leave
+  time for explosions and the Bubble Chip opening. The smaller rosters retain all three.
 * OAM builder (`features/oam.py` + `asm/oam.asm`): SB5's loops over objects and sprites rewritten (~40 % less time, same OAM), every stage.
+  Empty mappings must skip the piece loop. Decrementing zero wraps and overwrites the tasks after OAM (Poyo SFX regression).
 * Title menus as Unity's: `features/options.py` (menu `$1036` 0 = GAME MODES / ACHIEVEMENTS / OPTIONS, 5 = GAME
   MODES -> NORMAL GAME / BATTLE GAME, 3 = OPTIONS: DISCORD -> QR code from `assets/options/discord_qr.png`, RESET
   SAVE -> Unity's confirm box; 4 = QR / box; BG3 set 5 arrangements 6-12); new options go in OPTIONS. SB5's Options,
-  Sound Test and Password screens are freed (mode 7 leads to the title, `$0B` is the achievements scene). Scripts
+  Sound Test and Password screens are freed (mode 7 runs the credits and returns to the title, `$0B` is the achievements scene). Scripts
   that walk the title press A twice (menu 0 then 5) and set `$7F:FD82` = `$FFFF` (no locked character).
 * Achievements: `features/achievements.py` + `asm/achievements.asm` (Unity's catalog; only TinyBomber for now,
   the cheat "kode" on the title; battery RAM `$30:7F00`): its toast (OBJ, OAM 88-123, slides down) on the idle title
@@ -267,7 +277,7 @@ exec callback at `$C0:0AF9` (end of the pad reader).
   `$0188` = 1 (R in ARAM). Research: `tools/spc_render.py` turns a Mesen log
   of S-DSP writes into a WAV.
 * SB6's stage voices (1-1, 1-3 to 1-5, 1-6's first duel, 2-1 to 2-3 with their gates' sound as clip 5; 1-2 "good" only, from its piano's ARAM after the song: `GOOD_RING`; "start" `START_DELAY` passes after the start jingle 0/`$20`, between
-  it and the music, a random "good" with the clear jingle 0/`$21`, or 0/`$22` after 1-6's / 1-7's boss (a ring
+  it and the music, a random "good" with the clear jingle 0/`$21`, or 0/`$22` after the bosses of 1-6, 1-7, 2-7 and 3-8 (a ring
   in what SB5's boss victory music leaves, `END_*`); `features/voice_sfx.py`, `vs_*` in
   `asm/game_sfx.asm`) play from a ring of BRR blocks (the cornered sound's part B ARAM below `$DD00`, B goes back
   after each voice; 1-3 / 1-6: a range of its own) that the main loop refills with Hudson's port-1 transfer, on idle

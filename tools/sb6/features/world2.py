@@ -514,7 +514,8 @@ def _stage23(rb):
     _arc_patch(rb, e, newtiles, ["free_cd_stage9", "free_cd_stage8", "free_c9_sheets"], "2-3: toy stage tiles (set 4 archive 9) + the gate")
     for a0, data, what, reg in ((0xD00000 + 2 * (THEME3 - 1), mdata, "metatiles", "free_d0_theme10"),
                                 (0xD08000 + 2 * (THEME3 - 1), coll, "collisions", "free_d0_coll10")):
-        a = rb.alloc([reg, "free_d0_theme8", "free_d0_coll8", "d0"], data, f"2-3: theme $0A {what} + the gate")
+        order = ["free_d0_coll8", "free_d0_theme8"] if what == "collisions" else ["free_d0_theme8", "free_d0_coll8"]
+        a = rb.alloc([reg] + order + ["d0"], data, f"2-3: theme $0A {what} + the gate")   # (theme 8's room left whole for 2-4)
         rb.patch(a0, bytes(rb.d[off(a0):off(a0) + 2]), rb.le16(a & 0xFFFF), f"2-3: theme $0A {what}")
     a = rb.alloc(["free_d0_map18", "free_d0_map17", "free_d4_options", "bulk"], lz.compress(bytes(grid)), "2-3: map $18 (inner springs, gate)")
     rb.patch(MAP3_PTR, b"\xf6\xaa\xd0", rb.le24(a), "2-3: map $18")
@@ -837,12 +838,15 @@ def apply(rb):
     rb.patch(at, bytes.fromhex(old), bytes.fromhex(new), "2-5: no springs (SB5's FF F3 6 / FF E3 left out)")
     _free(rb, ("free_d0_map19", "free_c2_springs6", "free_c2_fragptrs", "free_d0_maps11"))
     # the themes past SB5's, in id order from THEME5: their tables' words in bank $D0 (asm/world2.asm w2_theme)
-    themes = [THEME5_TABLES, THEME6_TABLES, world3.THEME_TABLES, world3.HALL_TABLES, world3.THEME32_TABLES]
-    if [THEME5, THEME6, world3.THEME, world3.HALL_THEME, world3.THEME32] != list(range(THEME5, THEME5 + 5)) or any(len(t) != 2 for t in themes):
+    themes = [THEME5_TABLES, THEME6_TABLES, world3.THEME_TABLES, world3.HALL_TABLES, world3.THEME32_TABLES,
+              *world3.ROOM3_TABLES.values(), *world3.BOSS3_TABLES.values(), world3.VENUS_TABLES]
+    ids = [THEME5, THEME6, world3.THEME, world3.HALL_THEME, world3.THEME32, *(r["theme"] for r in world3.ROOM3.values()),
+           *(b["theme"] for b in world3.BOSS3.values()), world3.VENUS["theme"]]
+    if ids != list(range(THEME5, THEME5 + len(ids))) or any(len(t) != 2 for t in themes):
         raise BuildError("world2: the themes past SB5's must follow each other, their tables set")
     theme_tab = rb.alloc("bulk", struct.pack(f"<{2 * len(themes)}H", *[t[0] & 0xFFFF for t in themes],
                                              *[t[1] & 0xFFFF for t in themes]),
-                         "themes past SB5's (2-5, 2-6, 3-1, the World 3 Hall, 3-2): metatile / collision table words (w2_theme)")
+                         "themes past SB5's (2-5, 2-6, 3-1, the World 3 Hall, 3-2, 3-3 on): metatile / collision table words (w2_theme)")
     reg = rb.regions["c5"]
     runs, syms = asar.assemble_into(rb.d, ASM, {
         "THEMEX": f"${THEME5:02X}", "THEMEMT": f"${THEME5_TABLES[0] & 0xFFFF:04X}", "THEMECT": f"${THEME5_TABLES[1] & 0xFFFF:04X}",
@@ -853,7 +857,7 @@ def apply(rb):
         "GATECELL": f"${16 * GATE[1] + GATE[0]:02X}", "GATECELLS": ",".join(f"${c:02X}" for c in gate_cells() * (len(GATE_IDS + HATCH_IDS + GATE3_IDS + GATE5_IDS) // 6)
                                                        + gate6_cells() * (len(GATE6_IDS) // 6)),
         "GATEIDS": ",".join(str(i) for i in GATE_IDS + HATCH_IDS + GATE3_IDS + GATE5_IDS + GATE6_IDS),
-        "STAGE6": f"${STAGE6:02X}", "STAGE7": f"${STAGE7:02X}", "HALL3": f"${world3.HALL:02X}", "GATE6OFF": str(len(GATE_IDS + HATCH_IDS + GATE3_IDS + GATE5_IDS)),
+        "STAGE6": f"${STAGE6:02X}", "STAGE7": f"${STAGE7:02X}", "STAGE8": f"${world3.VENUS['stage']:02X}", "HALL3": f"${world3.HALL:02X}", "GATE6OFF": str(len(GATE_IDS + HATCH_IDS + GATE3_IDS + GATE5_IDS)),
         "GATECELL6": f"${16 * GATE6[1] + GATE6[0]:02X}", "THEMEX6": f"${THEME6:02X}",
         "THEMETAB": f"${theme_tab:06X}", "THEMEN": str(len(themes)), "STAGE3": f"${GATE3_STAGE:02X}", "STAGE2": f"${HATCH_STAGE:02X}",
         "STAGE4": f"${GATE4_STAGE:02X}", "GATECELL4": f"${16 * GATE4[1] + GATE4[0]:02X}", "GATE4STEP": str(GATE4_STEP),
