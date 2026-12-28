@@ -1240,7 +1240,7 @@ script accumulator (`61` = add).
   HUD lines (0-20) and, once the face shows, an oval 88 x 104 around it;
   OBJ palettes dimmed in CGRAM alike (math reaches OBJ palettes 4-7 only),
   For pictures 0-10, `clown_packets` prepares both VRAM buffers at build time.
-  The 22 streams contain the 8-tile groups and mirrored map rows. The reader
+  The 22 pairs of streams contain the 8-tile groups and mirrored map rows. The reader
   in `asm/clown_packets.asm` publishes each complete entry to the queue before
   wrapping its write pointer. This avoids decoding the face during a hit.
   Pictures 11-22 still use the moving floor cutoff in `loadpic`.
@@ -1835,12 +1835,19 @@ script accumulator (`61` = add).
   op `21` (5, 10) (9, 10); P3 / P4 two cells beside: `coop_e4.asm` `anchors`), no soft block (type 01 `10 00`), no enemy
   (`$1D50` + `$40`: SB5's clear task never runs), no STAGE w-s intro (`pause.asm` `intro_which`). Op `FF 1A F6 0F`
   (`hall_start`) starts `anim_start` (the beams' tiles, `world3.hall_beams`: BG1 tiles `$010-$07F` as a stage's flames,
-  palettes 3 / 5 / 6, two beams a palette; the beams snapped to Unity's 8-pixel phase `unity_hall3.BEAM_X8 / Y8`: 40 tiles; on the Hall `anim_start` waits 6 task frames instead of 60, `!FASTST`: SB5 writes `$010-$01F` there before
+  one shared palette 3, leaving field palettes 4-6 intact. Palette 2 carries EXIT and its corner brackets. The Unity ring and the stage label share palette 3 with the portals: 15 colors in all.
+  The portals = Unity's `assets/stages/World3HallPortal.png` (`world3.hall_sheet`): 5 pictures of 22x64, 8 ticks each, their
+  19 pinks in 10 (`HALL_PINK`), their tiles shared by every portal; the chosen one's foot has the ring drawn into each
+  picture (tiles of its own), so it goes on moving. The tiles are split into animation rows of 16 (the ROM's last free holes).
+  The low-priority beams occupy separate cells. Each overlay has a paired restore metatile. The ring covers the last 16 lines
+  of its beam. The chosen stage's label = Unity's WorldMapStageLabelStyle, "WORLD 3-n" in PressStart2P under the HUD
+  (`world3.hall_label`: cells $00-$02 = "WORLD 3", list 17, erased with EXIT or nothing chosen; cell $03 = "-n", in each
+  portal's overlay; dark outline, the portal's pinks from light to strong). On the Hall `anim_start` waits 6 task frames instead of 60, `!FASTST`: SB5 writes `$010-$01F` there before
   the map is in) and `hall_task`: 22 frames after the map, once those tiles are all sent (`$7F:FBE7` = 0, `$7F:FBE3` >=
   `!FLSIZE`), every open portal's beam is drawn on BG1 (before: 100 frames, ~1.1 s after the screen lit)
   through `$C0:420A` with the metatile pointer `[$99]` set to the beams' own words (then the field's layer and pointer
-  back); the chosen one blinks (24 / 8 frames). `hall_pads` (JSL first in world1's `intro_pads`, after the pad reader):
-  P1 left / right = the next open portal (menu move sound), A / Start = every seat walks (their pads: column first,
+  back); the selected portal has a blue ring. EXIT and the chip use blue corners. `hall_pads` (JSL first in world1's `intro_pads`, after the pad reader):
+  P1 uses the Unity directional neighbors. EXIT + A / Start or B returns to the map. Portal changes (held direction and repeat counter at $7F:E02E/F, 26 frames then every 12), A / Start = every seat walks (their pads: column first,
   then row, as Unity's PlayPortalEntry) to the portal's base cell (`world3.HALL_CELLS`), hidden there (its object's and,
   mounted, its Louie's `$085F` = `$FE`: the object update counts it down to an odd value before the OAM builder);
   all in (or 250 frames): `$1031` = the stage, `$1D1E` = 4 (op `0F`'s way: items and Louies kept). B: the map
@@ -1887,9 +1894,11 @@ script accumulator (`61` = add).
   `wmap_oam` in 3-1) draws OAM slots 112-119: 6 pieces around the chip 60 frames (the upper ones under the roof:
   priority 2), their blink (15 frames), then the crash sound and 8 pieces thrown (2 tiles away with a 4-tile arc, 2
   tiles more with 3 bounces; hidden above line 24, the HUD), their blink, the page free again. The crash sound = Unity's
-  "World 3 Buble Crash.wav" as 3-1's voice clip 5 (`voice_sfx.GATE_SOUND`: 3-1 has a voice ring now, `$9110`, 2160
-  blocks with part B; "start" plays there too; PKIND 3 loads it when the pieces show, 2 plays it; the cores' portal
-  sound is PKIND 0). No clear jingle in 3-1 (its cores end it): no "good" voice. The door is (7, 5) (`world3.DOOR`),
+  "World 3 Buble Crash.wav" as clip 5 across 3-1 through 3-6 (`voice_sfx.GATE_SOUND`).
+  PKIND 3 finishes loading it when the pieces show, 2 plays it when they fly. The cores use PKIND 0.
+  In 3-3 through 3-6, `GATE_ONLY` preloads the clip below part B during the initial SPC upload.
+  The unused start pointer holds the preloaded block count. These stages keep their original jingles.
+  The door in 3-1 is (7, 5) (`world3.DOOR`),
   never drawn (world1's GATEKIND).
 * A core burnt = an enemy's death (the owner's call: no OBJ page or colors of its own): SB5's enemy death puff (type 0
   animation 6 as `bombs.remap` leaves it, read by `world3.puff_data`: tiles `$0FB` / `$104-$10B` of sheet `$23`, moved
@@ -2026,6 +2035,11 @@ script accumulator (`61` = add).
   of SB3's stems against Unity's WAV (kick x 0.7, bass / hits x 1.15, organ x 0.8). The MIDI version `w32m` is kept unused (the owner: irritating).
   `F1 n` (slide): SB3 forgets the note before it, SB5 does not, so a section's first note slid from the last section's, another instrument's
   (0.1 s of hiss at 21 s): `sb3_track` writes `F1 n` after that note.
+* 3-3 through 3-8 use the same conversion as 3-2. Run `tools/sb3_song.py extract ID NAME` with
+  (14, w33), (17, w34), (16, w35), (15, w36), (18, w37), (19, w38) from the local Japanese cartridge dump.
+  The last three are musical choices. The Unity finale did not have a clear match. World 3 hall and credits stay unchanged.
+  `sb1_music.NATIVE` keeps the SB3 sequences and resamples individual BRR instruments to fit stage voices.
+  Both boss lists share sample blocks under different SRCN indices. The earlier MIDI scores remain available offline.
 * 3-1's music (`w31sb3`) = SB3's "Swamp Attack" (its music id 12), the same way (`assets/sound/sb3_swamp_attack.bin`; loop 71.4 s). It has subroutines
   (`DF addr .. FF`: `sb3_track` / `sb3_calls`). Samples 33 -> 19 KB: `NATIVE` `slow` (hat `$16` at 0.3 of its rate: it plays at 3.8 x the S-DSP's;
   `$11` / `$18` 0.6, `$15` 0.8: -27 dB or less cut; drum loop `$1A` 0.55); 244 bytes of ARAM left. Every gain x 1.5 (as loud as the other stages').
@@ -2038,25 +2052,26 @@ script accumulator (`61` = add).
 
 * In 3-2, `e4_reserve` sets bit $10 at $7E:2771 before the random soft blocks. This leaves the Gashin
   at (1,8) a free step to (1,7) even when (1,9) has a block. Covered by `w32en`.
-* 3-3 .. 3-6 (`$2D-$30`) = SB6 Unity's room 3 of each stage (`tools/unity_room3.py` -> `assets/stages/sb6_3-N_*`; `world3.ROOM3`:
+* 3-3 .. 3-5 (`$2D-$2F`) = SB6 Unity's room 3 of each stage (`tools/unity_room3.py` -> `assets/stages/sb6_3-N_*`; `world3.ROOM3`:
   grid, pedestal = `door`, 2 cores, set 4 archive / palette ids `$FC-$FF`, `$E0-$E3`, themes `$31-$34`; SB5's own scripts minus
   `world3._room3_drops`), 3-1's rule (`asm/w3stage.asm` KIND 2 + gimmicks `asm/w3gim.asm`, chosen by `gim_defs` / `iglu_defs` /
   `elec_defs`). Enemies are stage-local (`sb1_enemies.LOCAL_KINDS`, types `$4E-$5E`, set 8 archives `$40-$47`, palettes `$3F` /
   `$40` per stage: `LOCTAB` / `LPALTAB` in asm/bombers.asm), one routine `sb6_w3e` (asm/w3en.asm: dive / hop / strike / shock);
-  SB5 holds a stage's start for ever with more than 5 enemy kinds. Original SB5 driver scores w33m through w36m (tools/compose_world3.py). Gimmicks:
-  3-3 geysers (SB5's springs, `$1152` bit `$20`), water pushers (`gim_pads`), turbulence (BG1 / BG2 waving lines by HDMA 3 / 4), a school of fish and bubbles from broken blocks (asm/ocean.asm);
+  SB5 holds a stage's start for ever with more than 5 enemy kinds. SB3 IDs 14, 15, 16, 17 in stage order. Gimmicks:
+  3-3 geysers (SB5's launch physics, `$1152` bit `$20`, Unity spray kept outside reef tile reduction), water pushers (`gim_pads`, cells $32 and $87 between solid rotors), turbulence (BG1 / BG2 waving lines by HDMA 3 / 4), a school of fish (4 pixels across and 1 up per tick) and bubbles from broken blocks (asm/ocean.asm);
   3-4 quicksand (SB5's conveyors on `$1BB2`), sandstorm; 3-5 snow, igloo roofs (a bomb's centre flame on `IGT`: the roof as OBJ, OAM
   124-127, jumps 2 s; BG1 roof cells blanked meanwhile: `iglu_cell`); weather (`features/w3weather.py`): BG3 map rows 28-55, tiles
   `$1A0+`, HDMA 3 mode 3 on `$2111` (a 40-line period, scrolled by `wx_nmi`), only while the fight is on (`$0AEE & $7F`), map sent
   again 20 frames after a pause.
-* 3-6's electricity (Unity's Stage36RoomOneElectricityController, `world3.ROOM3[$30]["elec"]`: the panel blocks (2, 8)-(4, 8),
-  (10, 8)-(12, 8), (2, 10)-(4, 10), (10, 10)-(12, 10)): one pair at a time 3-7 s apart (`!ELS` `$7F:E1C2`: 0 arm, 4 wait, 1 tiles,
-  2 blink, 3 lightning, 5 over), its 8 tile pairs into a free OBJ page (15 down to 5; none: tried again next frame), the two
-  conductors lit 60 frames (every other 6), the lightning (Unity's Ligthning.png, `assets/stages/sb6_3-6_lightning.png`) 120 frames
-  on the cell between, every seat there hit (`$15A2` bit 6); OAM 124-126, priority 3 (a soft block's BG tiles are high), OBJ palette
-  0. Silent: SB5's barrier sound (group 2 `$62`) hung the SPC with this stage's song in ARAM. `crash_start` stops it and takes its
-  page back (`elec_off`). 3-6 is in `lend_w1` (asm/coop_e4.asm): no page was free for it before. SB5's ZONE 3-12 `FF F6` barriers
-  (`$C5:58FF`: an object per pair, BG metatile `$3E`, its own sound) were not used: their metatiles are SB5's theme's.
+* 3-6 (`$30`) uses SB5 ZONE 3-12 (mode `$36`). `sb1_stages.factory` decodes map `$33`, theme `$12`
+  and archive/palette `$10` from the base ROM. Transparent pixels of soft tile 2 show floor tile 3 on BG2. The shared World 3 loader adds the two cores and the
+  3x3 Bubble Chip pedestal. `world1.py` keeps the three original type 06 `FF F6` roots and their SB5
+  routine at `$C5:58FF`. The group 2 sound at `$C5:597B` uses resident ID 07 instead of ID 62
+  (the latter locks the SPC with this music bank). `sb1_enemies._factory_colors` combines the two
+  8-color palettes into stage-local set 8 palette `$3F` to leave a slot for Louies.
+  The rebuilt theme reserves conductor IDs `$2B` and `$3E`. Native enemy types
+  `$19` and `$1A` use starts adjusted for four players. The two music asset names identify the original
+  imports: 3-4 plays w36sb3 (ID 15), 3-6 plays w34sb3 (ID 17).
 
 * 3-7 (`$31`, SB5's 3-7: map `$2D` its own; `world3.BOSS3`) = SB6 Unity's 3-7 (World3HallStageSevenSequence): the Hall with the hard
   blocks its sequence drops (`tools/unity_hall37.py` -> `assets/stages/sb6_3-7_field.png`: rows 1-2 walls, SB5's pillars on rows
@@ -2070,7 +2085,7 @@ script accumulator (`61` = add).
   two cells beside P1 (5, 11) / P2 (9, 11)). Its record (world1.chain, `world3.STAGE_ROOTS`): no door; a type 04 root `FF 1A F6 10`
   starts `boss_end` (asm/world1.asm): once seat 4 is dead (`$15A2` bit 7) and its object gone, `$1D50` = 0 (SB5's clear:
   `$1D1A` bit 6, the clear flag at the end), `world3.BOSS_END` frames later `w3_exit`, `$1031` = the Hall, `$1D1E` = 4. SB5's
-  death task never lowers `$1D50` for a rival. Pink Mischief (w37m). Pretty uses search on all three bombs with a 138-tick fuse.
+  death task never lowers `$1D50` for a rival. Music uses SB3 ID 18 (`w37sb3`). Pretty uses search on all three bombs with a 138-tick fuse.
   `qa_check.py portal` `s31_boss3`.
 * Stage voices (2026-12-21): a ring's head of "start" is no longer a copy per stage: its list holds raw entries
   `[length, ARAM, ROM long]` after its end word (then `00 00`), sent by `vs_reset` with Hudson's raw mode as `sb1m_song`'s
@@ -2080,7 +2095,7 @@ script accumulator (`61` = add).
 * 3-8 (stage `$6C`, SB5's zone 4 boss arena: its field on BG1, BG2 free; 2026-12-21): Unity's Stage_3-8 room
   (`sb1_stages` "sb6_3-8": pillars on even cells 2-12 x 2-10, the pit in the middle, theme `$36`, archive / palette `$E5`,
   no soft block: `world3.DROP_OPS`), its record `world3.VENUS` (op `FF 1A F6 0B` as 2-7's, `world3.BOSSES`), music
-  Crown of Rime (`w38m`). Unity's Freezer Venus = kind 2 of 2-7's engine (`!CKIND` = 2, `v_*` / `vp_*` in
+  SB3 ID 19 (`w38sb3`). Unity's Freezer Venus = kind 2 of 2-7's engine (`!CKIND` = 2, `v_*` / `vp_*` in
   asm/sb1_enemies.asm; body type `$5F` "venusbody", OBJ sheet `sb6_venus_fx` = set 8 archive `$48`, stage-local palette
   `$3F` through `pal_stage`): 8 BG2 pictures of 96 x 96 (`tools/venus_assets.py` -> `assets/enemies/sb6_venus*.png`:
   Opening3 / Hurt0 / DollCast4 / Cast4 / Cast0 / DollCast2 / Opening1 / Closed0), cut by `sunmask.sun_bg(VENUS,
@@ -2987,3 +3002,9 @@ every World 1 stage passes (worst second 52-57 fps; 1-4 53 with one enemy OBJ pa
 |---|---|---|---|
 | (none) | | | |
 
+### World 3 water effects and Bubble Chip priority
+
+- Floating chip tiles use BG1 high priority over players and bombs. Sparse quadrants give way to fire and are restored after the blast.
+- The current doubles the movement step in `la_speed` only while the seat's forced direction at `$7FE140,X` is nonzero on 3-3. Permanent speed stats stay unchanged.
+- On 3-3 the Hudson queue at `$018C` receives command `$61` on current entry and `$62` on launch. The spring hook at `$C44A25` retains group 2 ID `$37` elsewhere. The stage upload uses ARAM `$3600-$3DFF` for two sequences and BRR excerpts of Unity's WaterCyrcleCurrent.wav and Geyser.wav. Instruments 28/30 use SRCN $39/$3B.
+- Run `python tools/qa_check.py fx --tag=chipwalk --tag=waterprobe --tag=w3visible`. The snow bank behind 3-5 is solid. Only the layer probe opens that corridor, after testing the normal path below.

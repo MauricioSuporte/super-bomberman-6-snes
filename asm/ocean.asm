@@ -86,16 +86,29 @@ el_show:
     sta.l $7E08C1+4*127
     sep #$20
 .school:
+    ; SB5 retains unused OAM entries. Hide the school even between passes.
+    ldx #20
+    lda #$E0
+.hide:
+    sta.l $7E08C0+4*120,x
+    dex
+    dex
+    dex
+    dex
+    bpl .hide
     lda.l !ELF+1
     and #$03
     bne .out
     lda #$00
     jsr el_base
+    ; The tail travels past 255 pixels. Clip before narrowing to OAM X.
+    rep #$20
     lda.l !ELF
-    cmp #$A0
-    bcs .out
+    and #$00FF
+    asl a
     asl a
     sta.l !ELQ
+    sep #$20
     lda.l !ELF+1
     and #$04
     beq +
@@ -104,14 +117,20 @@ el_show:
     sta.l !ELE+1
 +   ldx #20
 .loop:
+    rep #$20
     lda.l !ELQ
     sec
     sbc.l .offset,x
-    bcc .next
-    cmp #$F0
+    cmp #$00F0
+    sep #$20
     bcs .next
-    ldy #$00
     pha
+    lsr a
+    lsr a
+    eor #$FF
+    sec
+    adc.l .depth,x
+    sta.l $7E08C0+4*120,x
     lda.l !ELE+1
     bit #$40
     beq +
@@ -122,11 +141,6 @@ el_show:
     bra ++
 +   pla
 ++  sta.l $7E08BF+4*120,x
-    lsr a
-    lsr a
-    clc
-    adc.l .depth,x
-    sta.l $7E08C0+4*120,x
     txa
     and #$04
     lsr a
@@ -143,6 +157,6 @@ el_show:
 .out:
     rts
 .offset:
-    db 0,0,0,0, 19,0,0,0, 23,0,0,0, 41,0,0,0, 55,0,0,0, 61
+    db 0,0,0,0, 19,0,0,0, 23,0,0,0, 41,0,0,0, 55,0,0,0, 61,0
 .depth:
-    db 87,0,0,0, 66,0,0,0, 108,0,0,0, 90,0,0,0, 58,0,0,0, 121
+    db 147,0,0,0, 126,0,0,0, 168,0,0,0, 150,0,0,0, 118,0,0,0, 181

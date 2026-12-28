@@ -5,7 +5,7 @@
 ; each seat gone into it (hidden), then the stage plays ($1031 = the portal's stage, $1D1E = 4: what op 0F does: items and
 ; Louies kept, as from one stage to the next). B: back to the world map ($631A = 1: asm/world3.asm w3_reset keeps the items).
 ;
-; hall_start (world1.s op FF 1A F6 0F (15), the Hall's type 04 root): starts hall_task (the beams, then the selected one's blink).
+; hall_start (world1.s op FF 1A F6 0F (15), the Hall's type 04 root): starts hall_task (the beams, then the selected one's cursor).
 ; hall_pads (JSL from world1's intro_pads: main loop, after the pad reader; M/X 8-bit): the input and the walk.
 ; hall_fix (A = stage, from world1's stage_last): the Hall is never the map's stage: !FOCUS instead.
 ; State $7F:FDE4-$7F:FDEB (docs/FREE_SPACE.md); !FOCUS is set by the map's START (asm/world3.asm w3_play) and a World 3
@@ -24,7 +24,7 @@ org !ORG
 !S0    = $7FFDEA            ; scratch
 !S1    = $7FFDEB
 !BT    = $7FFDEC            ; frames before the beams are drawn (their tiles: stage_anim's flames, one entry a frame)
-!OFF   = $7FFDED            ; the portal drawn without its beam (blink), $FF none
+!OFF   = $7FFDED            ; the displayed cursor, $FF none
 !CM    = $7FE020            ; the chip's parts shown (bits: part n = stage 3-(n+1); 1-7's / 2-7's clown block, docs/FREE_SPACE.md)
 !CLR   = $7FE021            ; parts of cleared stages
 !RV    = $7FE022            ; $80 + the part revealed (a first clear), 0 none
@@ -35,6 +35,8 @@ org !ORG
 !CQ    = $7FE028
 !CJ    = $7FE02A
 !CB    = $7FE02C
+!KEY   = $7FE02E
+!REP   = $7FE02F
 !CL    = (!CHIPBANK<<16)
 !CWAIT = 20                 ; frames after the map before the parts are drawn (SB5 still loads the stage then)
 !RVCELEB = 141              ; the reveal: the reverse celebration (w3celeb FRAMES), 6 blinks of 16 frames, the chimes
@@ -48,6 +50,8 @@ hall_start:
     sep #$30
     lda #$00
     sta.l !ST
+    sta.l !KEY
+    sta.l !REP
     sta.l !T
     sta.l !IN
     sta.l !BT
@@ -93,7 +97,7 @@ hall_task:
     lda #$01
     sta.l !ST
 .on:
-    jsr blink
+    jsr cursor
     jsr chip
     lda.l !BT
     cmp #!BWAIT
@@ -128,21 +132,27 @@ beams:
     jsl !LOCKED
     bcs +
     lda.l !S1
-    ldy #$00
+    ldy #$01
     jsr portal
 +   lda.l !S1
     inc a
     sta.l !S1
-    cmp #!NP
+    cmp #!NP-1
     bcc -
-    rts
+exit_label:
+    lda #!NP-1
+    ldy #$01
+    bra portal
 
-; draws portal A's beam (Y = 0) or the floor without it (Y = 1: the chosen one blinks) on BG1: its cells as metatiles
-; of the beams' own words (the metatile pointer [$99] = !BEAMS meanwhile; id !BLANK = 4 clear words)
+; Lists 0..6 are beams, 7 is EXIT, 8..16 are the nine selection overlays, 17 the label's "WORLD 3" (a portal chosen).
+overlay:
+    clc
+    adc #!NP
 portal:
     tax
     lda.l pofs,x
     tax
+portal_draw:
     lda $9B
     pha
     rep #$20
@@ -158,10 +168,13 @@ portal:
     beq .end
     phx
     pha
-    lda.l pcells+1,x
     cpy #$00
-    beq +
-    lda #!BLANK
+    bne .normal
+    lda.l pcells+1,x
+    inc a                       ; paired background for this overlay
+    bra +
+.normal:
+    lda.l pcells+1,x
 +   plx
     stx $AE
     phy
@@ -190,21 +203,16 @@ portal:
     sta $9B
     rts
 
-; the chosen portal blinks (24 frames shown, 8 not) while P1 chooses: !OFF = the portal drawn without its beam ($FF none),
-; put right here in the task (the pads' hook runs where SB5's drawing routines may not)
-blink:
+; Move the cursor only on selection changes, from the drawing task.
+cursor:
     lda.l !BT
     cmp #!BWAIT
     bne .no
     lda #$FF
-    sta.l !S0                   ; the one to hide now
+    sta.l !S0                   ; the new selection
     lda.l !ST
     cmp #$01
     bne +
-    lda $69                     ; (SB5's frame counter)
-    and #$1F
-    cmp #$08
-    bcs +
     lda.l !SEL
     sta.l !S0
 +   lda.l !S0
@@ -212,13 +220,25 @@ blink:
     beq .no
     lda.l !OFF
     bmi +
+    cmp #!NP
+    bne .erase
+    jsr exit_label
+    bra +
+.erase:
     ldy #$00
-    jsr portal
+    jsr overlay
 +   lda.l !S0
     sta.l !OFF
+    ldy #$00
+    cmp #!NP                    ; (EXIT or nothing chosen: no label, as Unity's)
+    bcs +
+    iny
++   lda #!NP+1
+    jsr overlay
+    lda.l !S0
     bmi .no
     ldy #$01
-    jsr portal
+    jsr overlay
 .no:
     rts
 
@@ -252,38 +272,63 @@ first:
 ; !TGT = the portal's cell; !FOCUS = its stage
 target:
     lda.l !SEL
-    tax
+    cmp #!NP
+    bne +
+    rts                         ; EXIT keeps the previous stage focus
++   tax
     lda.l stages,x
     sta.l !FOCUS
     lda.l cells,x
     sta.l !TGT
     rts
 
-; X = +1 / -1 (8-bit): the next open portal that way (none: as it is)
+; Unity neighbor tables: one row per direction (right, left, down, up).
+; Use sequential navigation until the central chip becomes available.
 step:
-    txa
-    sta.l !S1
-    lda.l !SEL
-    sta.l !S0
-    ldy #!NP
--   lda.l !S0
-    clc
-    adc.l !S1
-    bpl +
-    lda #!NP-1
-+   cmp #!NP
-    bcc +
+    lda.l stages+7
+    jsl !LOCKED
     lda #$00
-+   sta.l !S0
+    bcs +
+    lda #36
++   sta.l !S1
+    lda.l !KEY
+-   lsr a
+    bcs +
+    pha
+    lda.l !S1
+    clc
+    adc #9
+    sta.l !S1
+    pla
+    bra -
++   lda.l !SEL
+    ldy #9
+-   clc
+    adc.l !S1
+    tax
+    lda.l neighbors,x
+    cmp #!NP
+    beq .ok
     tax
     lda.l stages,x
     jsl !LOCKED
+    txa
     bcc .ok
+    cpx #5
+    bne +
+    lda.l !SEL
+    cmp #!NP
+    bne +
+    lda.l !KEY
+    cmp #1
+    bne +
+    lda #4
+    bra .ok
++   txa
     dey
     bne -
     rts
 .ok:
-    lda.l !S0
     cmp.l !SEL
     beq +
     sta.l !SEL
@@ -308,8 +353,9 @@ hall_pads:
     cmp #$01
     beq .choose
     cmp #$02
-    bne .hold
-    jsr walk
+    beq +
+    jmp .hold
++   jsr walk
     plp
     clc
     rtl
@@ -317,20 +363,36 @@ hall_pads:
     lda.l !RV                   ; (a part being revealed: Unity's PresentationBlocked)
     beq +
     jmp .hold
-+   lda $3B                     ; P1's new presses: right / left
-    lsr a
-    bcc +
-    ldx #$01
++   lda $31                     ; held direction, independent of the cleared pad edges
+    and #$0F
+    tax
+    lda.l directions,x
+    cmp.l !KEY
+    beq .same
+    sta.l !KEY
+    cmp #$00                    ; release must not call step
+    beq .buttons
+    lda #26
+    bra .move
+.same:
+    cmp #$00
+    beq .buttons
+    lda.l !REP
+    dec a
+    sta.l !REP
+    bne .buttons
+    lda #12
+.move:
+    sta.l !REP
     jsr step
     bra .hold
-+   lsr a
-    bcc +
-    ldx #$FF
-    jsr step
-    bra .hold
-+   lda $36
+.buttons:
+    lda $36
     and #$81                    ; A / Start: the portal
     beq .back
+    lda.l !SEL
+    cmp #!NP
+    beq .exit
     lda #$02
     sta.l !ST
     lda #$00
@@ -346,6 +408,7 @@ hall_pads:
     lda $36
     and #$08                    ; B: the world map (on the Hall, its stage !FOCUS)
     beq .hold
+.exit:
     lda #$03
     sta.l !ST
     lda #$02
@@ -715,6 +778,18 @@ hall_fix:
     lda.l !FOCUS
 +   rtl
 
+directions:
+    db 0,1,2,0,4,4,4,4,8,8,8,8,0,0,0,0
+neighbors:
+    ; zero-based 3-1..3-8, EXIT = 8. From EXIT, right tries 6..1.
+    db 1,2,6,4,5,8,3,8,5
+    db 8,0,1,6,3,4,2,8,0
+    db 8,0,1,2,3,4,5,8,6
+    db 1,2,3,4,5,6,8,8,0
+    db 7,7,6,4,5,0,3,5,5
+    db 5,0,1,6,7,7,2,0,0
+    db 8,0,1,4,5,8,7,8,6
+    db 1,2,8,8,3,4,8,6,7
 bits:
     db $01, $02, $04, $08
 stages:

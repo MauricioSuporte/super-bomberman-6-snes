@@ -22,8 +22,12 @@ def fresh_sram(rom=None):
     fixtures reached their stage 62 frames later and timed scenarios failed). Call before booting from the title."""
     rom = rom or ROM
     srm = os.path.join(os.path.dirname(MESEN), "Saves", os.path.splitext(os.path.basename(rom))[0] + ".srm")
-    if os.path.exists(srm):
+    try:
         os.replace(srm, srm + ".last")
+    except FileNotFoundError:
+        # Another fixture may already have moved the shared battery save.
+        if not os.path.isdir(os.path.dirname(srm)):
+            raise
 
 
 def rom_sha1():

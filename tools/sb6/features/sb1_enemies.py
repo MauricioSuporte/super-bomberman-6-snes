@@ -880,13 +880,16 @@ def clown_packets(rb, clown):
             def entry(addr, raw):
                 return struct.pack("<HHH", 0x84, len(raw), addr) + raw
             payload = b"".join(entry(base+i//2, tiles[i:i+256]) for i in range(0, len(tiles), 256))
-            payload += b"".join(entry(0x4800 + buf*0x400 + y*32, row) for y, row in enumerate(rows))
-            packets[2*pose + buf] = payload + bytes(4)
+            # Each stream can live in a separate bank. Publish complete queue
+            # entries in the original order, tiles before the mirrored map.
+            packets[2*pose + buf, "P"] = payload + bytes(4)
+            payload = b"".join(entry(0x4800 + buf*0x400 + y*32, row) for y, row in enumerate(rows))
+            packets[2*pose + buf, "M"] = payload + bytes(4)
     defs = {}
-    for i, data in sorted(packets.items(), key=lambda pair: -len(pair[1])):
+    for (i, kind), data in sorted(packets.items(), key=lambda pair: -len(pair[1])):
         names = sorted(rb.regions, key=lambda k: rb.regions[k].free())
-        addr = rb.alloc(names, data, f"1-7: pose {i//2} VRAM queue, buffer {i%2}")
-        defs[f"P{i}"] = f"${addr:06X}"
+        addr = rb.alloc(names, data, f"1-7: pose {i//2} VRAM queue {kind}, buffer {i%2}")
+        defs[f"{kind}{i}"] = f"${addr:06X}"
     name = max(rb.regions, key=lambda k: rb.regions[k].free())
     start = rb.regions[name].cursor
     runs, syms = asar.assemble_into(rb.d, os.path.join(os.path.dirname(ASM), "clown_packets.asm"),
@@ -1104,10 +1107,33 @@ def relocate_types(rb):
     if sorted(EXTRA_TYPES) != list(range(0x40, 0x40 + len(EXTRA_TYPES))):
         raise BuildError("SB1 enemies: new types must follow $3F")
     tab = bytes(rb.d[off(RECORDS):off(RECORDS) + 16 * 0x3F]) + b"".join(EXTRA_TYPES[t] for t in sorted(EXTRA_TYPES))
-    a = rb.alloc(W24_REGION, tab, f"enemy records, types 1-${0x3F + len(EXTRA_TYPES):02X}")
+    a = rb.alloc([W24_REGION, "free_de_battle2", "c2", "bulk"], tab, f"enemy records, types 1-${0x3F + len(EXTRA_TYPES):02X}")
     for at, opc in ((0xC3000A, 0xBF), (0xC3003E, 0xBF), (0xC34284, 0xBF), (0xC34D57, 0xBF)):
         rb.patch(at, bytes([opc, 0x5C, 0x00, 0xC3]), bytes([opc]) + rb.le24(a), "enemy records: the copy with types $40 on")
     return a
+
+
+def _factory_colors(rb, arcs, pals):
+    """Pack the two native eight-color sets. Slot 7 must stay available for Louies."""
+    colors = bytearray()
+    for pid in (0x17, 0x18):
+        p = 0x810000 + _w(rb, pals + 2*(pid-1))
+        if _w(rb, p+2) != 8:
+            raise BuildError("ZONE 3-12: unexpected enemy palette")
+        colors += rb.d[off(p)+4:off(p)+20]
+    LOCAL_PAL_DATA[0x30, LOC_PAL] = struct.pack("<HH", 0x80, 16) + colors
+    for kind in (0x19, 0x1A, 0x1B):
+        rb.patch(RECORDS + 16*(kind-1) + 1, bytes([0x17 if kind == 0x19 else 0x18]),
+                 bytes([LOC_PAL]), "ZONE 3-12: shared enemy colors")
+    e = arcs + 8*(0x1A-1)
+    src = off(int.from_bytes(rb.d[off(e)+4:off(e)+7], "little"))
+    tiles = bytearray(lz.decompress(bytes(rb.d[src:src+8192]), _w(rb, e+2))[0])
+    # Set bit 3 on opaque pixels only, keeping the original 3 low planes.
+    for start in range(0, len(tiles), 32):
+        for y in range(start, start+16, 2):
+            tiles[y+17] = tiles[y] | tiles[y+1] | tiles[y+16]
+    dest = rb.alloc(["stream_ee", "free_d5", "bulk"], lz.compress(bytes(tiles)), "ZONE 3-12: high half of shared palette")
+    rb.patch(e+4, bytes(rb.d[off(e)+4:off(e)+7]), rb.le24(dest), "ZONE 3-12: set 8 archive $1A")
 
 
 def apply(rb, po, mounts):
@@ -1246,6 +1272,7 @@ def apply(rb, po, mounts):
         local[st] = (_table(rb, maps, f"stage ${st:02X}'s own enemies: T 7 mappings from ${LOC_MAP_FIRST:02X}"),
                      _table(rb, scripts, f"stage ${st:02X}'s own enemies: T 7 animations from ${ANIM_FIRST:02X}"))
         print(f"SB1 enemies, stage ${st:02X}: {len(maps)} mappings, {len(scripts)} animations of its own")
+    _factory_colors(rb, arc_tab, pal_tab)
     rec = RECORDS + 16 * (ROBODASH - 1) + 9               # 2-4's RoboDash: hidden in a block first (asm/w24.asm)
     rb.patch(rec, b"\x5a\x4b\xc3", rb.le24(syms["w24_robo"]), "2-4: RoboDash (type $0F) hidden in a soft block first")
     print(f"SB1 enemies: animations ${ANIM_FIRST:02X}-${ANIM_FIRST + len(all_scripts) - 1:02X} (of ${ANIM_END - 1:02X}), "

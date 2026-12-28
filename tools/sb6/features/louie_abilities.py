@@ -22,6 +22,7 @@ RED_T, DASH_T, CD_T, IMP_T, PUSH_T, PUSH_F, INV_T, GHOST_T = 180, 30, 40, 16, 16
 BLACK = 6
 HOOKS = {   # address: (SB5's bytes, symbol, how)
     0xC45560: ("20 82 55", "la_red", "jsr"),
+    0xC44A25: ("A9 37 22 ED 0C C0", "la_geyser", "jsr"),
     0xC43180: ("8D C2 1C", "la_speed", "jsr"),
     0xC45797: ("BD 52 10 C9 30", "la_yahead", "jsr"),
     0xC45973: ("BD 52 10 C9 30", "la_bnext", "jsr"),

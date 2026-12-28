@@ -113,7 +113,7 @@ Super Bomberman 6: SNES ROM hack of *Super Bomberman 5 (USA)*. See README.md
   `sunmask.sun_bg(VENUS, VENUS_TILES)`, hold L+R on entry for the Queen transformation below 7 HP), its death -> mode 7 = the credits (`features/credits.py`, `asm/credits.asm`, song
   `tools/compose_credits.py` -> `credm`); docs/ROM_MAP.md; `qa_check.py boss38`. A mode reached from a stage asks its music
   with `42 id 00` in handler 1 (not `FF A0` + `FF 9F`: that came back one byte too far there).
-* Original stage music for 3-3 through 3-8 uses `tools/compose_world3.py` then `tools/midi_song.py w33m w34m w35m w36m w37m w38m`.
+* World 3 stages 3-3 through 3-8 play native SB3 sequences and BRR samples on the SB5 driver (IDs 14, 15, 16, 17, 18, 19). See docs/ROM_MAP.md and .claude/skills/sb6-sb3-music/SKILL.md. The MIDI arrangements are inactive.
 * Four-seat spawns (`asm/coop.asm`, e4_spawn) keep two UFOs in 1-4 and omit Fishman in 3-3 and Faroh in 3-4 to leave
   time for explosions and the Bubble Chip opening. The smaller rosters retain all three.
 * OAM builder (`features/oam.py` + `asm/oam.asm`): SB5's loops over objects and sprites rewritten (~40 % less time, same OAM), every stage.

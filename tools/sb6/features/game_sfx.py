@@ -312,7 +312,7 @@ def apply(rb, sound_dir, cache_dir):
             "STREAM_SET": f"${STREAM_SET:02X}", "SB1M_SONG": f"${SB1M_SONG:02X}",
             "CHEER_STAGE": "$67"}
     from . import portal_sfx
-    psize = 1 + 4 * len(portal_sfx.STAGES + portal_sfx.ROLL_STAGES)
+    psize = 1 + 4 * len(portal_sfx.STAGES + portal_sfx.ROLL_STAGES + (0x2D,))
     ptab = rb.alloc("bulk", bytes([0xFF]) * psize, "World 1 portal sound: stage -> entries list (filled by sb1_music)")
     defs.update(PORTAL_TAB=f"${ptab:06X}", CMD_PORTAL=f"${portal_sfx.CMD:02X}")
     from . import voice_sfx

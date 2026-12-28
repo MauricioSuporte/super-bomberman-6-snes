@@ -607,6 +607,12 @@ w3s_seq:
     lda.l $7E1031
     cmp #!STAGE
     bne .end
+if !STAGE == $30
+    ; Native SB5 actors decrement $1D50 even after the two cores have
+    ; cleared it. Keep zero during the opening and the door wait.
+    lda #$00
+    sta.l $7E1D50
+endif
     jsr bobtick
     lda.l !STEP
     cmp #$04                    ; a seat on the exit: on until the chip's columns are blank

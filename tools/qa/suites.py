@@ -1729,6 +1729,161 @@ def _pause_steps(stage, last):
     return st, p + PAUSE_WAIT + 10 + RESUME_WAIT
 
 
+def _w3_probe_cell(stage):
+    from sb6.features import world3
+    # The row immediately behind the pedestal. Boss rooms have no chip.
+    x, y = world3.SPECS[stage]["door"] if stage in world3.SPECS else (5, 7)
+    y += 2 if stage == 0x2F else -2
+    if stage in (0x31,0x6C):
+        x, y = 3, 3
+    return x,y
+
+
+def chip_crossing(stage):
+    from sb6.features import world3
+    x,cy = world3.SPECS[stage]["door"]
+    y = cy-2
+    steps = [[375,"read","terrain",0x1052+cell(x-1,y),3]]
+    # 3-5 has a solid snow bank above its pedestal. Exercise its real
+    # walkway first, then isolate sprite priority in a test-only corridor.
+    if stage == 0x2F:
+        steps += [[310,"place",0,x-1,cy+2],[313,"pad",0,"right",43]]
+        steps += [[k,"read","path",0x16AA,1] for k in range(315,358,3)]
+        steps += [[380,"cell",cell(col,y),0] for col in range(x-1,x+2)]
+    for seat in range(4):
+        k = 400+seat*65
+        steps += [[k,"place",seat,x-1,y],[k+3,"pad",seat,"right",42],
+                  [k+20,"shot",f"cross{seat}"],[k+20,"dump",f"cross{seat}"],
+                  [k+49,"place",seat,1,5]]
+        steps += [[j,"read",f"seat{seat}",0x16AA+seat,1] for j in range(k+2,k+45,2)]
+    return [Scenario("cross",665,steps=steps,invincible=True)]
+
+
+def chip_crossing_eval(stage):
+    from .dump import Dump
+    from .engine import OUT
+    from sb6.features import world3
+    def ev(logs,boot,tag):
+        res = Result()
+        l = logs["cross"]
+        x,y = world3.SPECS[stage]["door"]
+        y -= 2
+        name = STAGES[stage]
+        if stage == 0x2F:
+            res.ok("3-5: walkway below snow bank", cell(x,y+4) in [v[0] for _,v in l.values["path"]])
+        for seat in range(4):
+            path = [v[0] for _,v in l.values[f"seat{seat}"]]
+            d = Dump(os.path.join(OUT,f"{tag}.log_cross_cross{seat}.dump"))
+            words = [d.map_word(0,2*x+i,2*y+j) for i in (0,1) for j in (0,1)]
+            chip = [w for w in words if w & 1023 and d.tile(0,w & 1023).any()]
+            res.ok(f"{name}: P{seat+1} crosses behind chip" + (" (isolated layer)" if stage==0x2F else ""),
+                   all(cell(c,y) in path for c in range(x-1,x+2))
+                   and bool(chip) and all(w & 0x2000 for w in chip),
+                   f"{bytes(path).hex()} {[hex(w) for w in words]}")
+        return res
+    return ev
+
+
+def water_probe():
+    steps = [[385,"dsplog"],[390,"shot","spray"],[400,"place",0,2,3],
+             [470,"place",0,7,8],[540,"place",0,1,5],[640,"place",0,1,8]]
+    # Clear only random soft blocks on the exit paths.
+    steps += [[395,"cell",c,0] for c in (0x33,0x34,0x35,0x77,0x67,0x57)]
+    for k in range(395,720):
+        steps += [[k,"read","pushed",0x1E140,1],[k,"read","pos",0x16AA,1],
+                  [k,"read","air",0x1782,1],[k,"read","xy",0x55F,2],[k,"read","ystate",0x5BF,2]]
+    return [Scenario("water",725,steps=steps,invincible=True)]
+
+
+def water_eval(logs,boot,tag):
+    l = logs["water"]
+    res = Result()
+    for cmd,src in ((0x61,0x39),(0x62,0x3B)):
+        hits = [k for k,c in l.gsfx if k>=400 and c==cmd]
+        sources, keys = {}, []
+        for k,_,reg,v in l.dsp:
+            if reg%16==4:
+                sources[reg//16] = v
+            if reg==0x4C and any(v & (1<<ch) and sample==src for ch,sample in sources.items()):
+                keys.append(k)
+        res.ok(f"3-3: Unity sound ${cmd:02X}", any(0<=key-hit<=8 for key in keys for hit in hits),
+               str((hits,keys[:6])))
+    res.ok("3-3: spring sound replaced",not any(g==2 and c==0x37 for _,g,c in l.reqs))
+    res.ok("3-3: geyser launches player",any(v[0]&2 for k,v in l.values["air"] if k>=540))
+    pos = dict(l.values["xy"])
+    deltas = [pos[k+1][0]-pos[k][0] for k,v in l.values["pushed"] if v[0]==1 and 400<k<460]
+    res.ok("3-3: double horizontal step",deltas.count(2)>=12,str(deltas))
+    pos = dict(l.values["ystate"])
+    dy = [pos[k][0]-pos[k+1][0] for k,v in l.values["pushed"] if v[0]==8 and 470<k<530]
+    res.ok("3-3: double vertical step",dy.count(2)>=12,str(dy))
+    from .engine import OUT
+    from PIL import Image
+    import numpy as np
+    with Image.open(os.path.join(OUT,f"{tag}.log_water_spray.png")) as im:
+        rgb = np.asarray(im.convert("RGB"), int)
+    for row in (5,8):
+        r,g,b = rgb[19+16*row:35+16*row,24:40].transpose(2,0,1)
+        spray = int(((b>200)&(b>r+30)).sum())
+        res.ok(f"3-3: geyser visible in row {row}",spray>=70,str(spray))
+    return res
+
+
+def w3_visibility(stage):
+    x,y = _w3_probe_cell(stage)
+    st = [[395, "poke", 0x4ED5, 0], [390, "read", "grid", 0x1052, 208],
+          [399, "place", 0, x, y], [402, "pad", 0, "a", 4],
+          [410, "place", 0, 1, 5]]
+    for k in (390, 430, 460, 490, 565, 574, 582):
+        st += [[k, "readoam", "objects"], [k, "shot", f"view{k}"]]
+    if stage == 0x6C:
+        for step in st:
+            step[0] += 400
+    return [Scenario("visibility", 990 if stage == 0x6C else 590, steps=st, invincible=True)]
+
+
+def w3_visibility_eval(stage):
+    # Measure the final composite: VRAM and OAM alone miss an occluding BG.
+    from PIL import Image
+    import numpy as np
+    from .engine import OUT
+
+    def ev(logs, boot, tag):
+        res = Result()
+        x, y = _w3_probe_cell(stage)
+        name = STAGES[stage]
+        log = logs["visibility"]
+        grid = log.values["grid"][0][1]
+        if stage == 0x2D:
+            res.ok("3-3: solid rotors with two open currents",
+                   all(grid[c] == 0x80 for c in (0x22,0x42,0x86,0x88))
+                   and all(grid[c] == 0 for c in (0x32,0x87)))
+        left, top = 16*x+8, 16*y+19
+        def crop(k):
+            path = os.path.join(OUT, f"{tag}.log_visibility_view{k}.png")
+            with Image.open(path) as im:
+                return np.asarray(im.convert("RGB").crop((left,top,left+16,top+16)), int)
+        base = crop(390)
+        blue, fire = [], []
+        objects = dict(log.values["objects"])
+        for k in (430,460,490,565,574,582):
+            a = crop(k)
+            changed = abs(a-base).sum(2) > 75
+            r,g,b = a.transpose(2,0,1)
+            if k < 550:
+                spr = _oam(objects[k + (400 if stage == 0x6C else 0)])
+                if any(abs(u-left)<4 and abs(v-top)<5 and big and pal==0
+                       for u,v,_,pal,big in spr):
+                    blue.append(int(((b>r+48) & (b>g+32) & changed).sum()))
+            else:
+                fire.append(int(((r>210) & (g>65) & (b<90) & changed).sum()))
+        # The bobbing foreground chip covers part of the bomb. Require
+        # multiple visible frames instead of one unobscured peak.
+        res.ok(f"{name}: bomb visible at {(x,y)}", sum(v>=32 for v in blue)>=2, str(blue))
+        res.ok(f"{name}: blast visible at {(x,y)}", max(fire)>=32, str(fire))
+        return res
+    return ev
+
+
 def pierce_scenarios(stage):
     last = pierce_dumps(stage)[-1]
     pause, end = _pause_steps(stage, last)
@@ -2755,6 +2910,10 @@ def room3_scenarios(stage):
     st += [[k, "readoam", "oam"] for k in range(400, 860, 4)] + [[k, "read", "pages", 0x1D00, 16] for k in range(400, 860, 10)]
     st += [[k, "read", nm, a, c] for k in range(860, 1080, 4) for nm, a, c in (("celeb", W31_CELEB, 5), ("cmath", 0x0313, 2), ("bob", 0x7FFDF0, 3))]
     st += [[k, "read", nm, a, 24] for k in range(850, 1060, 10) for nm, a in (("etype", 0x16C2), ("edead", 0x15A2))]
+    if stage == 0x30:
+        st += [[235, "read", "factory", 0x16C2 + 5, 4]]
+        st += [[k, "read", "shock", 0x1BA1, 1] for k in range(200, 800, 5)]
+    st.append([580, "aramsave", "bubble"])
     return [Scenario(f"w3r{stage:02X}", n, steps=st)]
 
 
@@ -2768,6 +2927,10 @@ def room3_eval(stage):
         if not res.ok(f"{nm}: scenario ran", bool(l), ""):
             return res
         V = l.values
+        if stage == 0x30:
+            enemies = l.value("factory")
+            res.ok("3-6: ZONE 3-12 native enemies", bool(enemies) and set(enemies) == {0x19, 0x1A}, str(enemies))
+            res.ok("3-6: an SB5 shock barrier activates", any(v[0] in (1, 2) for _, v in V.get("shock", [])))
         res.ok(f"{nm}: its cores stand at the start, its enemies alive", l.value("gone0") == b"\x00" and bool(l.value("en0")) and l.value("en0")[0] > 0, "")
         tops = [v for _, v in V.get("tops", [])]
         res.ok(f"{nm}: no soft block over the top of a core (the cell above it)", len(tops) > 50 and not any(t[0] & 0x30 == 0x30 for t in tops), f"{len(tops)} reads")
@@ -2785,6 +2948,23 @@ def room3_eval(stage):
         res.ok(f"{nm} crash: the Bubble Chip's pieces run their {total} frames, then off", bool(on) and frames >= total - 2 and cr[-1][1][0] == 0,
                f"{on[:1]} frames {frames}")
         t0 = on[0][0] if on else 0
+        from sb6.features import voice_sfx as VS
+        sounds = os.path.join(os.path.dirname(engine.ROM), "..", "assets", "sound")
+        reference = VS.gate(sounds, 0x2B)
+        plan = voice_plan(stage)
+        with open(os.path.join(engine.OUT, f"{tag}.log_{l.name}_bubble.bin"), "rb") as dump:
+            dump.seek(plan["ring"])
+            actual = dump.read(len(reference))
+        res.ok(f"{nm}: SPC sample matches 3-1 bubble BRR and gain",
+               actual == VS.ring_image(reference, plan["nr"]))
+        playing = [(k, v) for k, v in V.get("vs", []) if v[2] == VS.GATE_CLIP and v[7] == 1]
+        launch = t0 + W3.CRASH_HOLD + W3.CRASH_BLINK
+        res.ok(f"{nm}: bubble sound starts when pieces fly",
+               bool(playing) and abs(playing[0][0] - launch) <= 12,
+               f"expected near {launch}, got {[k for k,_ in playing[:1]]}")
+        blocks = {v[3] | v[4] << 8 for _,v in playing}
+        res.ok(f"{nm}: complete bubble sample in the ring", len(playing) > 10 and
+               blocks == {(len(reference) // 9) & ~1}, f"{len(playing)} reads, blocks {blocks}")
         oam = dict(V.get("oam", []))
         shown = [sum(1 for s_ in range(W31_SLOT, W31_SLOT + 8) if o[4 * s_ + 1] < 0xE0) for k, o in oam.items()
                  if on and t0 + 4 <= k < t0 + W3.CRASH_HOLD - 4]
@@ -2839,6 +3019,22 @@ def room3_fps_eval(stage):
             res.ok("3-3: the school swims in front of the field", any(
                 sum(40 <= p[i+1] < 210 and p[i+3] & 0x30 == 0x30 for i in range(0,24,4)) >= 5
                 for _,p in active), f"{len(active)} samples")
+            # OAM slots retain their last coordinates unless explicitly hidden.
+            exits = [(int.from_bytes(data[22:24], "little") % 1024, data[20], p)
+                     for data, p in active if data[22] >= 60 or data[23] & 3]
+            lead = [(data[22], p[0], p[1]) for data,p in active
+                    if data[23] & 7 == 0 and 4 <= data[22] < 60
+                    and p[2] == (data[20] << 5) & 255 and p[1] < 224]
+            res.ok("3-3: school moves four pixels across and one up per tick",
+                   sum(x == 4*t and y == 147-t for t,x,y in lead) >= 6, str(lead))
+            ghosts = [(t, i) for t, page, p in exits
+                      for i, delay in enumerate((0, 19, 23, 41, 55, 61))
+                      if 4*t - delay >= 240 and p[4*i+1] < 224
+                      and p[4*i+2] == ((page << 5) & 255) + 2*(i & 1)
+                      and p[4*i+3] & 0xBF == 0x30 | (page >> 3)]
+            res.ok("3-3: fish disappear individually without wrapping",
+                   any(64 <= t <= 75 for t, _, _ in exits) and any(t > 75 for t, _, _ in exits)
+                   and not ghosts, f"{len(exits)} samples, ghosts {ghosts[:4]}")
             res.ok("3-3: bubbles rise after destruction", len({p[25] for data,p in active
                    if data[0] and p[25] == data[2]}) >= 3, f"{sum(bool(data[0]) for data,p in active)} samples")
         return res
@@ -5853,6 +6049,24 @@ def w3_scenarios():
         end = h + (W3_HALL_END if hall else 500)
         if hall:
             a = h + 20 + W3_HALL_A
+            if name in ("w3after4","w3after5","w3after6"):
+                st += [[a-45,"pad",0,"down",3],[a-15,"read","exit",0x7FFDE5,1]]
+            if name == "w3open":
+                for n in range(5):
+                    st += [[a-8, "shot", f"select{n}"], [a-8, "read", "sel", 0x7FFDE5, 1]]
+                    st += [[a, "pad", 0, "right" if n < 4 else "left", 3]]
+                    a, end = a+32, end+32
+                for _ in range(3):
+                    st += [[a, "pad", 0, "left", 3]]
+                    a, end = a+32, end+32
+            if name == "w3after7":
+                # One press, one delayed repeat, release and a fresh reverse tap.
+                st += [[a-100, "pad", 0, "left", 34],
+                       [a-80, "read", "held", 0x7FFDE5, 1],
+                       [a-68, "read", "repeat", 0x7FFDE5, 1],
+                       [a-62, "shot", "chipframe"],
+                       [a-55, "pad", 0, "right", 3],
+                       [a-35, "pad", 0, "right", 3]]
             if move:                                # another portal first
                 st += [[a, "pad", 0, move, 3], [a + 30, "read", "chosen", 0x7FFDE5, 1]]
                 a, end = a + 40, end + 60
@@ -5874,7 +6088,7 @@ def w3_scenarios():
     cleared = (0x2900 + (W3_FIRST + 3) // 8, 1 << ((W3_FIRST + 3) % 8))
     again = [bit, cleared] if bit[0] != cleared[0] else [(bit[0], bit[1] | cleared[1])]
     again = again + [(W3_PEND, 0x80)]           # (and 3-1 was just cleared for the first time: its part's reveal)
-    # Left from portal 1 wraps to the last unlocked portal. Exercise the actual transition too.
+    # Reach the last unlocked stage via EXIT, or directly from 3-1 for the chip.
     unlocks = []
     flags = dict([bit])
     for count in range(1, 8):
@@ -5882,8 +6096,9 @@ def w3_scenarios():
         addr = 0x2900 + (stage + 3) // 8
         flags[addr] = flags.get(addr, 0) | (1 << ((stage + 3) % 8))
         if count >= 4:
-            unlocks.append(sc(f"w3after{count}", flags.items(), True, "a", "left"))
+            unlocks.append(sc(f"w3after{count}", flags.items(), True, "a", "down" if count == 6 else "right"))
     return unlocks + [sc("w3closed", [], True), sc("w3open", [bit], True, "a"), sc("w3again", again, True, "a"),
+            sc("w3exit", [bit], True, "a", "down"), sc("w3exitstart", [bit], True, "start", "down"),
             sc("w3hallb", [bit], True, "b"), sc("w3second", again, True, "a", "right")]
 
 
@@ -5898,6 +6113,20 @@ def w3_eval(logs, boot, tag):
             if y < 0xE0 and (attr >> 1) & 7 == 1 and not big:
                 n += 1
         return n
+
+    def label(name, shot, n):
+        """The Hall's label on a shot = "WORLD 3-n" whole (n 0: none of its pixels)."""
+        from .engine import OUT
+        from PIL import Image
+        import numpy as np
+        from sb6.features import world3 as W3
+        look = np.array([(0, 0, 0)] + W3.HALL_PINK + [W3.HALL_DARK])
+        with Image.open(os.path.join(OUT, f"{tag}.log_{name}_{shot}.png")) as im:
+            rgb = np.asarray(im.convert("RGB"), int)[24:35, 8:72] >> 3
+        if not n:
+            return not (rgb == look[-1]).all(axis=2).any()
+        lab = W3.hall_label(n)[5:]              # (screen lines 24-34, x 8-71)
+        return np.array_equal(rgb[lab > 0], look[lab[lab > 0]])
     # (qa_check runs each scenario in its own Mesen process: an evaluator sees one log; a missing one is its failure)
     for count, stage in enumerate((0x2F, 0x30, 0x31, 0x6C), 4):
         l = logs.get(f"w3after{count}")
@@ -5905,9 +6134,21 @@ def w3_eval(logs, boot, tag):
             continue
         modes = [v[0] for _, v in l.values["m"]]
         chosen = l.value("chosen")
+        if count == 7:
+            res.ok("Hall holds one step for 20 frames", l.value("held") == bytes([5]))
+            res.ok("Hall repeats once by frame 32", l.value("repeat") == bytes([7]))
         res.ok(f"Hall after 3-{count}: last open portal is 3-{count + 1}", chosen == bytes([count]), str(chosen))
+        res.ok(f"Hall after 3-{count}: its label is WORLD 3-{count + 1}", label(f"w3after{count}", "inhall", count + 1))
         res.ok(f"Hall after 3-{count}: A enters 3-{count + 1}",
                W3_HALL in modes and stage in modes[modes.index(W3_HALL):], str(sorted(set(modes))))
+    for name in ("w3exit", "w3exitstart"):
+        l = logs.get(name)
+        if l is not None:
+            modes = [v[0] for _, v in l.values.get("m", [])]
+            after = modes[modes.index(W3_HALL):] if W3_HALL in modes else []
+            res.ok(f"{name}: down selects EXIT", l.value("chosen") == bytes([8]))
+            res.ok(f"{name}: no label with EXIT chosen", label(name, "inhall", 0))
+            res.ok(f"{name}: confirm returns to the map", 3 in after and W3_FIRST not in after)
     l = logs.get("w3hallb")
     if l is not None:
         modes = [v[0] for _, v in l.values.get("m", [])]
@@ -5943,8 +6184,8 @@ def w3_eval(logs, boot, tag):
             hs = l.value("hst")
             res.ok(f"{name}: the Hall waits for P1's choice", hs is not None and hs[0] == 1, hs.hex() if hs else "")
             walk = [v for _, v in l.values.get("cells", [])]
-            reached = any(all(c == 0x72 for c in v) for v in walk)
-            res.ok(f"{name}: A: every seat walks into 3-1's portal (cell $72)", reached,
+            reached = any(all(c == 0x71 for c in v) for v in walk)
+            res.ok(f"{name}: A: every seat walks into 3-1's portal (cell $71)", reached,
                    " ".join(v.hex() for v in walk[::6]))
             after = modes[modes.index(W3_HALL):] if W3_HALL in modes else []
             res.ok(f"{name}: then 3-1 plays (mode $2B)", W3_FIRST in after, f"modes {sorted(set(modes))}")
@@ -5979,6 +6220,40 @@ def w3_eval(logs, boot, tag):
             ch = [v for _, v in l.values.get("chip", [])]
             shown = {v[0] & 1 for v in ch[len(ch) // 2:]}
             if name == "w3open":
+                from .engine import OUT, ROOT
+                from PIL import Image
+                import numpy as np
+                badges = set()
+                positions = [(24,148),(56,116),(88,84),(168,84),(200,116)]
+                rings, poses, torn = [], set(), []
+                from sb6.features import world3 as W3
+                look = np.array([(0, 0, 0)] + W3.HALL_PINK + [W3.HALL_DARK])
+                pics = W3.hall_sheet()
+                labels = []
+                for n,(cx,bottom) in enumerate(positions):
+                    with Image.open(os.path.join(OUT, f"{tag}.log_{name}_select{n}.png")) as im:
+                        rgb = np.asarray(im.convert("RGB"), int)
+                    labels.append(label(name, f"select{n}", n + 1))
+                    badges.add(rgb[24:35,56:72].tobytes())
+                    r,g,b = rgb.transpose(2,0,1)
+                    cyan = (b>190) & (g>130) & (r<150)
+                    rings.append(int(cyan[bottom-17:bottom,cx-16:cx+16].sum()))
+                    for k,(x,y) in enumerate(positions):     # each portal = a picture of the sheet (the chosen one's pad: its ring)
+                        top = y - 65                         # (its first line on the screen; the HUD covers lines 0-23)
+                        lines = slice(max(0, 24 - top), 48 if k == n else 64)
+                        box = rgb[top+lines.start:top+lines.stop,x-16:x+16] >> 3
+                        fit = [i for i,p in enumerate(p[lines] for p in pics)
+                               if np.array_equal(box[p > 0], look[p[p > 0]])]
+                        poses.update(fit)
+                        if not fit:
+                            torn.append((n + 1, k + 1))
+                res.ok("Hall: 3-1 through 3-5 have distinct labels", len(badges)==5
+                       and [v[0] for _,v in l.values["sel"]] == list(range(5)))
+                res.ok("Hall: the label WORLD 3-n of the chosen portal, whole", all(labels), str(labels))
+                res.ok("Hall: ring at each base", min(rings)>10, str(rings))
+                res.ok("Hall: every portal on the screen is a whole picture of the sheet, whichever is chosen", not torn,
+                       f"(chosen, portal) {torn}")
+                res.ok("Hall: the portals move", len(poses) > 1, str(sorted(poses)))
                 res.ok(f"{name}: the Hall's chip: 3-1's part (not cleared) blinks under the cursor", shown == {0, 1},
                        str(sorted(shown)))
             else:

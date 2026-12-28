@@ -558,10 +558,34 @@ louie_anim:
 
 ; $C4:3180 (was STA $1CC2: A = pixels walked this frame, X = actor; Z by A for the BEQ after): a dash goes
 ; 1.6 pixels a frame (2 2 1 2 1)
+; SB5 calls this at the spring launch. Keep the original command elsewhere.
+la_geyser:
+    lda.l $7E1031
+    cmp #$2D
+    beq +
+    lda #$37
+    jsl $C00CED
+    rts
++   lda.l $00018C
+    bne +
+    lda #$62
+    sta.l $00018C
++
+    rts
+
 la_speed:
     cpx #$04
     bcs .st
     pha
+    lda.l $7E1031
+    cmp #$2D
+    bne .dash
+    lda.l $7FE140,x
+    beq .dash
+    pla
+    asl a                       ; double this tick's step, leave stats intact
+    bra .st
+.dash:
     lda.l !DASH,x
     beq .n
     lda.l !IMP,x
@@ -1629,6 +1653,7 @@ print "SYM la_lanim ", hex(la_lanim)
 print "SYM la_hatch ", hex(la_hatch)
 print "SYM la_frozen ", hex(la_frozen)
 print "SYM la_black ", hex(la_black)
+print "SYM la_geyser ", hex(la_geyser)
 print "SYM la_speed ", hex(la_speed)
 print "SYM la_pads ", hex(la_pads)
 print "SYM la_oam ", hex(la_oam)

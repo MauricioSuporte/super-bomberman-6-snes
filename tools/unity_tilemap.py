@@ -117,7 +117,20 @@ def tilemaps(scene, unity=UNITY, frame=0, frames=None):
         for m in re.finditer(r"m_Data: \{fileID: (-?\d+)(?:, guid: ([0-9a-f]+))?", ta):
             assets.append(m.group(2))
         cells, an = {}, ASSETS.setdefault(name, {})
-        tl = body.split("m_Tiles:")[1].split("m_AnimatedTiles:")[0]
+        if "m_TileChunks:" in body:
+            # New Unity scenes store row-major cells in 16x16 chunks.
+            chunks = re.split(r"m_ChunkCoord: \{x: (-?\d+), y: (-?\d+), z: (-?\d+)\}", body)
+            parts = []
+            for k in range(1, len(chunks), 4):
+                cx, cy, cz = map(int, chunks[k:k+3])
+                def position(match):
+                    i = int(match[1])
+                    return ("first: {x: %d, y: %d, z: %d} second:" %
+                            (16*cx+i%16, 16*cy+i//16, cz))
+                parts.append(re.sub(r"m_LocalIndex: (\d+)\s+m_Tile:", position, chunks[k+3]))
+            tl = "\n".join(parts)
+        else:
+            tl = body.split("m_Tiles:")[1].split("m_AnimatedTiles:")[0]
         for m in re.finditer(r"first: \{x: (-?\d+), y: (-?\d+), z: (-?\d+)\}\s+second:\s+serializedVersion: 2\s+"
                              r"m_TileIndex: (\d+)\s+m_TileSpriteIndex: (\d+)\s+m_TileMatrixIndex: (\d+)", tl):
             x, y, z, ti, si, mi = (int(v) for v in m.groups())

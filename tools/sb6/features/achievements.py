@@ -59,7 +59,7 @@ FLAGS = WRAM + 2              # word: bit n = entry n obtained (valid once the f
 SET = 5                       # the hack's graphics set (features/title.py)
 ARR_FIRST = 10                # set 5 arrangements 10-12: the reset box (CANCEL / RESET SAVE selected, erased)
 SCENE_MODE = 0x0B             # SB5's Options mode, freed (features/options.py)
-CODE_REGIONS = ["free_c7_sheets", "free_c9_sheets", "free_d6", "c9", "objmap2", "music_fd", "c2", "sb1_f4"]
+CODE_REGIONS = ["wmap_f5", "free_c7_sheets", "free_c9_sheets", "free_d6", "c9", "objmap2", "music_fd", "c2", "sb1_f4"]
 DATA_REGIONS = ["music_fd", "music_fe", "free_c7_sheets", "music_ff"]
 
 

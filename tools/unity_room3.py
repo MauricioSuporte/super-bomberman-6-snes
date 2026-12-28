@@ -120,7 +120,7 @@ def grid(r):
             xy = (c + 1 + b[0], b[3] - rr)
             ind = m["Indestructibles"].get(xy)
             if ind and "WatterCicle" in ind[1]:
-                row += "w"                  # (3-3's water pushers: floor, features/world3.py PUSH)
+                row += "#"                  # solid rotors flank the current
                 continue
             row += "#" if ind or rr in (0, 12) or c in (0, 15) else "o" if xy in m["Destructibles"] else "."
         rows.append(row)
@@ -158,6 +158,30 @@ def soft_pics(r):
     return soft, burns
 
 
+def reef_tiles(pics, limit=158):
+    """Share similar still reef tiles, preserving the animated cells and pedestal."""
+    import numpy as np
+    a = np.array([np.asarray(p.convert("RGB")) for p in pics])
+    tiles = a.reshape(len(a),26,8,34,8,3).transpose(0,1,3,2,4,5)
+    still = (tiles == tiles[:1]).all(axis=(0,3,4,5))
+    still[16:22,22:28] = False
+    u, inv, counts = np.unique(tiles[0,still].reshape(-1,192), axis=0,
+                               return_inverse=True, return_counts=True)
+    rgb = u.astype(np.float32)
+    # Perceptual cost of replacing every occurrence of one tile.
+    norm = (rgb*rgb).sum(1)
+    cost = np.maximum(0, norm[:,None]+norm-2*(rgb@rgb.T))
+    np.fill_diagonal(cost, np.inf)
+    ids = np.arange(len(u))
+    for _ in range(len(u)-limit):
+        i,j = np.unravel_index(np.argmin(cost*counts[:,None]),cost.shape)
+        counts[j] += counts[i]
+        ids[ids == i] = j
+        cost[i,:] = cost[:,i] = np.inf
+    tiles[:,still] = u[ids[inv]].reshape(-1,8,8,3)
+    return [Image.fromarray(pic) for pic in a]
+
+
 def build(name):
     import numpy as np
     r = ROOMS[name]
@@ -190,7 +214,13 @@ def build(name):
     roofs = [roof(r, True), roof(r, False)]
     raw, gone = base[..., :3], np.array(pics[-1])[..., :3]
     pics, soft, roofs = u31.palettes(pics, soft, roofs, kind=kind, quant=u32.quant)
-    pics = u31.merge(pics, u32.MERGE)
+    pics = reef_tiles(pics) if name == "3-3" else u31.merge(pics, u32.MERGE)
+    if name == "3-3":
+        # The small, bright spray must not be merged into the common sand.
+        for png, x, y in r["props"]:
+            spray = Image.open(os.path.join(ut.UNITY, png)).convert("RGBA")
+            for pic in pics:
+                pic.paste(spray, (16*(x-r["x0"]), 16*(5-y)), spray)
     done, out = np.array(pics[0].convert("RGB")), np.array(pics[-1].convert("RGB"))
     for ty in range(26):                # the floor under a gone core: the same floor's colors elsewhere
         for tx in range(34):

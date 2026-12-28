@@ -137,7 +137,7 @@ ROOM3 = {
 ################
 #..o..#####o..##
 #.w.#o#.###.#.##
-#.o.o..o.o...o##
+#...o..o.o...o##
 #.wo#o#.#.###.##
 #...#.o.o.###.##
 #####.#o#o###o##
@@ -177,26 +177,25 @@ ROOM3 = {
 #.#.#.#o#o#.#.##
 #..o..o....o..##
 ################"""),
-    # 3-6: Unity's Stage_3-6 room 3 (SB5's ZONE 3-12 factory redrawn), 2 of its 3 cores ((65.5, -2.5), (57.5, 1.5)); its
-    # top right soft block left out (P2's start)
-    0x30: dict(name="3-6", door=(7, 9), cores=[(13, 8), (5, 4)], arc=0xE2, roof=0xE3, theme=0x34,
+    # ZONE 3-12. The factory loader reads map $33 from the base cartridge.
+    0x30: dict(name="3-6", exit=(0x3F, 0x19), door=(7, 9), cores=[(5, 3), (9, 9)], arc=0xE2, roof=0xE3, theme=0x34,
                script=(0xC63820, "2A 0B 27 0B 0A 25 0C"), grid="""
 ################
-#..o#######...##
-#.#.#######.#o##
-#o..#######..o##
-###.#.#####.####
-###.oo#####.####
-###.#.#####o####
-###o.o.o..o.####
-#.#o#.###.#.#.##
-#...o.###...o.##
-#.#.#.###.#.#.##
-#....o..oo.o..##
+#.............##
+#.#.#.#.#.#.#.##
+#.............##
+#.#.#.#.#.#.#.##
+#.............##
+#.#.#.#.#.#.#.##
+#.............##
+#.#.#.#.#.#.#.##
+#.............##
+#.#.#.#.#.#.#.##
+#.............##
 ################"""),
 }
 for _st, _r in ROOM3.items():
-    _r["grid"] = _r["grid"].split()
+    _r["grid"] = _r["grid"].replace("w", "#").split()
     _r["soft"] = sum(row.count("o") for row in _r["grid"])      # (Unity's destructibles: as many random ones)
     _r["roof_float"] = (2 * _r["door"][0], 2 * _r["door"][1] - 5, 5, 6)
     _r["pedestal"] = [(_r["door"][0] + dx, _r["door"][1] + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)]
@@ -204,6 +203,7 @@ for _st, _r in ROOM3.items():
     _r["core_cells"] = [(c, (c[0], c[1] - 1)) for c in _r["cores"]]
 
 
+ROOM3[0x30]["soft"] = 26
 DROP_OPS.update({st: _room3_drops(st) for st in ROOM3})
 # 3-7 ($31, SB5's 3-7: map $2D its own) = SB6 Unity's 3-7 in the Hall (World3HallStageSevenSequence: the Hall with its
 # dropped hard blocks, tools/unity_hall37.py; sb1_stages "sb6_3-7": rows 3-11, SB5's pillars), its 14 DestructibleCells as
@@ -270,9 +270,9 @@ SAND34 = {**{(3, r): 2 for r in range(3, 9)}, **{(5, r): 2 for r in range(3, 9)}
           **{(9, r): 4 for r in range(4, 10)}, **{(11, r): 4 for r in range(4, 10)}, **{(c, 9): 1 for c in (3, 4, 5, 6, 7, 8, 10)}}
 ROOM3[0x2E]["conv"] = SAND34
 # 3-3's geysers (Unity's Gayser1 / Gayser2: SpringLauncher, 4 tiles) = SB5's springs; its water pushers (WatterCicleRigth /
-# WatterCicleUp: Unity's WaterCycleCurrent, 3 cells each)
+# WatterCicleUp: only the gap between the solid rotors starts a current)
 ROOM3[0x2D]["geysers"] = [(1, 5), (1, 8)]
-ROOM3[0x2D]["push"] = {(2, 2): 1, (2, 3): 1, (2, 4): 1, (6, 8): 4, (7, 8): 4, (8, 8): 4}
+ROOM3[0x2D]["push"] = {(2, 3): 1, (7, 8): 4}
 # 3-3 underwater: Unity's turbulence = the field's lines waving (3-2's heat by HDMA 3 / 4: 2 pixels, 32 lines a wave, a line
 # down every 4 frames)
 ROOM3[0x2D]["heat"] = dict(amp=1.6, period=32, step=4)
@@ -340,11 +340,6 @@ def iglu_defs(rb, stage, info):
 
 IGLU_DY = 18                       # (roof picture line -> OAM y)
 
-# 3-6's electricity (Unity's Stage36RoomOneElectricityController: two conductors with one floor cell between them; every 10-20 s
-# they blink 1 s (0.1 s pictures), then a lightning stays 2 s on that cell and kills who stands there): here the room's panel
-# blocks, one pair at a time every 3-7 s (4 pairs: about as often as Unity's), drawn in OBJ (OAM 124-126, OBJ palette 0, a free
-# OBJ page while it lasts: asm/w3gim.asm !ELEC). (left conductor, right conductor); the lightning on the cell between
-ROOM3[0x30]["elec"] = [((2, 8), (4, 8)), ((10, 8), (12, 8)), ((2, 10), (4, 10)), ((10, 10), (12, 10))]
 ELEC_WARM = (248, 240, 150)        # the blinking conductor: its picture lit toward this (70 %)
 
 
@@ -451,10 +446,7 @@ ENEMIES = {0x2B: [(7, 7, "fly"), (9, 7, "toad"), (5, 7, "flower"), (7, 9, "slime
            0x2E: [(7, 9, "sandi"), (7, 3, "faroh"), (3, 7, "crawler"), (8, 5, "despider")],
            # 3-5: Unity's room 3 (IceTower (57.5, -1.5), Pengo (53.5, 0.5), Korobokkuru (59.5, -3.5), Pygmin (55.5, -0.5)), round the
            # middle
-           0x2F: [(8, 7, "icetower"), (8, 9, "pengo"), (7, 11, "korobok"), (5, 7, "pygmin")],
-           # 3-6: Unity's room 3 (Roboido (59.5, -5.5): 48 x 48, out; MechaBombSB3 (65.5, 5.5), Machinda x 3, Gurun (65.5, -5.5), Dash
-           # (53.5, -3.5)), one each round the middle
-           0x30: [(6, 7, "mechab"), (4, 7, "gurun"), (9, 7, "machinda"), (8, 7, "dash")]}
+           0x2F: [(8, 7, "icetower"), (8, 9, "pengo"), (7, 11, "korobok"), (5, 7, "pygmin")]}
 # 3-2's starts = Unity's PlayersSpawner overrides (x -5 / -1, y 0 / -4): the corners of the square inside the rails; P3 / P4 in
 # asm/coop_e4.asm anchors
 SPAWN32, SPAWN32_AT = ((3, 5), (7, 5), (3, 9), (7, 9)), 0xC63462
@@ -505,60 +497,187 @@ def code(rb):
 HALL_ASM = os.path.join(ROOT, "asm", "w3hall.asm")
 # the Hall's portals (Unity's Portal_3-n positions; 3-8 = the chip at (-0.5, -0.5)) as SB5 cells: column = x + 8 (a half
 # toward the middle), row = 5 - y; the seats walk to these
-HALL_CELLS = [(2, 7), (3, 5), (5, 3), (9, 3), (11, 5), (12, 7), (7, 3), (7, 6)]
+HALL_CELLS = [(1, 7), (3, 5), (5, 3), (9, 3), (11, 5), (13, 7), (7, 3), (7, 6)]
 HALL_SPAWN = ((5, 10), (9, 10))    # P1 / P2 (Unity's PlayersSpawner overrides x -3 / 1, y -5); P3 / P4 two cells beside
 
 
-BEAM_PALS = (3, 5, 6)               # the Hall's BG palettes for its beams (no burning block; the field's 2nd / 3rd palette)
 BEAM_TILE = 0x010                  # BG1 tiles $010-$07F (SB5's see-through flames: the Hall has none), sent by stage_anim
 
 
+# The Hall's pinks: the portal picture's 19 shades in 9 + white (the ring's), the label's outline
+HALL_PINK = [(27, 0, 27), (31, 2, 31), (31, 8, 31), (31, 14, 31), (31, 16, 31), (31, 18, 31), (31, 20, 31), (31, 22, 31),
+             (31, 24, 31), (31, 31, 31)]
+HALL_DARK = (9, 0, 11)
+# The chosen stage's label as Unity's WorldMapStageLabelStyle ("WORLD 3 - 1": PressStart2P at 8 pixels, light up-left edge,
+# dark down-right one), in the portal's pinks: the font's 7 lines a letter, its x (64 pixels = 4 cells beside 3-3's portal)
+HALL_FONT = {"W": "D6D6D6D6FEEE44", "O": "7CC6C6C6C6C67C", "R": "FCC6C6CEF8DCCE", "L": "6060606060607E", "D": "F8CCC6C6C6CCF8",
+             "-": "00000078000000", "1": "1838181818187E", "2": "7CC60E3C78E0FE", "3": "7E0C183C06C67C", "4": "1C3C6CCCFE0C0C",
+             "5": "FCC0FC0606C67C", "6": "3C60C0FCC6C67C", "7": "FEC60C18303030", "8": "78C4E4789E867C"}
+HALL_LABEL = (("W", 1), ("O", 9), ("R", 17), ("L", 24), ("D", 32), ("3", 43), ("-", 50))
+HALL_LABEL_AT = (56, 7)            # its number's x, its first line in the field's row 0 (under the HUD: Unity's place)
+HALL_LABEL_ROWS = (8, 7, 6, 4, 3, 2, 1)     # a letter's lines, from light to strong (HALL_PINK)
+
+
+def hall_label(n):
+    """The label "WORLD 3-n" (n 0: without its number), 16 x 64 indices of HALL_PINK + 1 (dark = 11)."""
+    import numpy as np
+    glyph = np.zeros((16, 64), dtype=bool)
+    for ch, x in HALL_LABEL + (((str(n), HALL_LABEL_AT[0]),) if n else ()):
+        for y in range(7):
+            bits = int(HALL_FONT[ch][2 * y:2 * y + 2], 16)
+            for k in range(8):
+                if bits >> (7 - k) & 1:
+                    glyph[HALL_LABEL_AT[1] + y, x + k] = True
+    pad = np.pad(glyph, 1)
+    at = lambda dy, dx: pad[1 + dy:17 + dy, 1 + dx:65 + dx]
+    near = np.any([at(dy, dx) for dy in (-1, 0, 1) for dx in (-1, 0, 1)], axis=0)
+    out = np.where(near, len(HALL_PINK) + 1, 0).astype(np.uint8)
+    for y in range(7):
+        line = HALL_LABEL_AT[1] + y
+        out[line][glyph[line]] = HALL_LABEL_ROWS[y] + 1
+    out[glyph & ~at(-1, 0) & ~at(0, -1)] = len(HALL_PINK)            # (lit corners, up-left)
+    return out
+
+
+def hall_sheet():
+    """assets/stages/World3HallPortal.png (Unity's: 5 pictures of 22 x 64): [5, 64, 32] indices of HALL_PINK + 1."""
+    import numpy as np
+    from PIL import Image
+    with Image.open(os.path.join(ROOT, "assets", "stages", "World3HallPortal.png")) as im:
+        if im.size != (110, 64):
+            raise BuildError("expected five 22x64 Hall portal pictures side by side")
+        sheet = np.asarray(im.convert("RGBA"), dtype=np.int32)
+    dist = ((sheet[:, :, None, :3] >> 3) - np.array(HALL_PINK)) ** 2
+    idx = np.where(sheet[:, :, 3], 1 + dist.sum(axis=3).argmin(axis=2), 0).astype(np.uint8)
+    return np.pad(np.stack(np.split(idx, 5, axis=1)), ((0, 0), (0, 0), (5, 5)))
+
+
 def hall_beams():
-    """The Hall's portal beams on BG1 (tools/unity_hall3.py sb6_hall3_beam<n>.png): two beams per palette of BEAM_PALS
-    (entries 1-7 / 8-14), 8x8 tiles from BEAM_TILE (flips shared). Returns (tile bytes, {palette row: 15 colors},
-    per portal 3-1.. [(SB5 cell, 4 BG1 words top left, top right, bottom left, bottom right)])."""
+    """The portals' shared frames (hall_sheet), the chosen stage's label and the Unity Hall selection sprites; the
+    selected portal's ring is drawn into every frame of its foot."""
     import numpy as np
     from PIL import Image
     from .. import snesgfx
-    sdir = os.path.join(ROOT, "assets", "stages")
     ts = snesgfx.TileSet()
-    pals, per = {}, []
-    for n in range(1, len(STAGES) + 1):
-        path = os.path.join(sdir, f"sb6_hall3_beam{n}.png")
-        if not os.path.exists(path):
-            per.append([])
-            continue
-        k = n - 1
-        row, base = BEAM_PALS[k // 2], 1 + 7 * (k % 2)
-        a = np.array(Image.open(path).convert("RGBA"))
-        src = np.array(Image.open(path.replace(".png", "_idx.png")))      # (the untinted sprite's shade, 1..)
-        if src.max() > 7:
-            raise BuildError(f"world3: the Hall's beam has {src.max()} shades (7 at most)")
-        pal = pals.setdefault(row, [0] * 15)
-        for v in range(1, int(src.max()) + 1):
-            ys, xs = np.nonzero(src == v)
-            if len(ys):
-                pal[base - 1 + v - 1] = snesgfx.bgr555(tuple(int(c) >> 3 for c in a[ys[0], xs[0], :3]))
-        idx = np.where(src > 0, src + base - 1, 0).astype(np.int32)
+    row = 3
+    # one palette for the portals, the ring over them and the label (BG3 uses the HUD palette; EXIT has the flame palette)
+    pcols = [snesgfx.bgr555(c) for c in HALL_PINK + [HALL_DARK]]
+    shaft = hall_sheet()
+    nf = len(shaft)
+    with Image.open(os.path.join(ROOT, "assets", "stages", "World3HallPortalCursor.png")) as im:
+        rgba = np.asarray(im.convert("RGBA"))
+    pring = np.zeros(rgba.shape[:2], dtype=np.uint8)
+    for y, x in zip(*np.nonzero(rgba[:,:,3])):
+        color = snesgfx.bgr555(tuple(int(v) >> 3 for v in rgba[y,x,:3]))
+        if color not in pcols:
+            pcols.append(color)
+        pring[y,x] = pcols.index(color) + 1
+    if len(pcols) > 15:
+        raise BuildError(f"the Hall's portals and their ring have {len(pcols)} colors (15 at most)")
+    pals = {row: pcols}
+    sequences = {}
+    colors = []
+    def sprite(name):
+        with Image.open(os.path.join(ROOT, "assets", "stages", name + ".png")) as im:
+            rgba = np.asarray(im.convert("RGBA"))
+        out = np.zeros(rgba.shape[:2], dtype=np.uint8)
+        for y, x in zip(*np.nonzero(rgba[:,:,3])):
+            color = snesgfx.bgr555(tuple(int(v) >> 3 for v in rgba[y,x,:3]))
+            if color not in colors:
+                colors.append(color)
+            out[y,x] = colors.index(color) + 1
+        return out
+
+    ring = sprite("World3HallPortalCursor")
+    label = sprite("Exit")
+    corner = sprite("ExitCursorCorner")
+    if len(colors) > 15:
+        raise BuildError("Hall cursor and EXIT exceed one palette")
+    pals[2] = colors
+    def ui(cx, y, size=None, exit_label=False):
+        img = np.zeros((208,256), dtype=np.uint8)
+        if exit_label:
+            img[176:192,116:156] = label
+        if size:
+            w, h = size
+            for right in (False,True):
+                for top in (False,True):
+                    x = cx + (w//2-14 if right else -w//2)
+                    v = y + (-h//2 if top else h//2-14)
+                    patch = corner[::-1 if top else 1,::-1 if right else 1]
+                    np.copyto(img[v:v+14,x:x+14], patch, where=patch != 0)
+        elif not exit_label:
+            img[y:y+14,cx-15:cx+16] = ring
         cells = []
-        for r in range(13):
-            for c in range(16):
-                sub = idx[16 * r:16 * r + 16, 16 * (c + 1):16 * (c + 1) + 16]      # (SB5 cell = picture cell - 1 column)
-                if not sub.any():
-                    continue
+        for r,c in sorted(set((int(v)//16,int(u)//16) for v,u in zip(*np.nonzero(img)))):
+            words = []
+            for dy,dx in ((0,0),(0,8),(8,0),(8,8)):
+                v,u = r*16+dy,c*16+dx
+                tile = img[v:v+8,u:u+8]
+                tn,hf,vf = ts.add(tile)
+                words.append((BEAM_TILE-1+tn) | 0x2800 | hf<<14 | vf<<15 if tile.any() else 0)
+            cells.append((16*r+c-1,words))
+        return cells
+
+    # Align the six outer beams to whole metatiles. Their bottom row
+    # can then be restored without touching a locked or adjacent beam.
+    centers = ((32,128), (64,96), (96,64), (176,64), (208,96), (240,128), (136,64))
+    def label_cells(img, cols):                 # (row 0, SB5 columns; BG1 over the field, palette 3)
+        cells = []
+        for c in cols:
+            words = []
+            for dy, dx in ((0,0),(0,8),(8,0),(8,8)):
+                tile = img[dy:dy+8,16*c+dx:16*c+dx+8]
+                tn,hf,vf = ts.add(tile)
+                words.append((BEAM_TILE-1+tn) | 0x2000 | row<<10 | hf<<14 | vf<<15 if tile.any() else 0)
+            cells.append((c, words))
+        return cells
+    badges = [label_cells(hall_label(n), (3,)) for n in range(1,9)]
+    world = label_cells(hall_label(0), (0,1,2))     # (list 17: with every portal chosen, not with EXIT)
+    chip_cursor = ui(136,104,(80,80))
+    normal = dict(ui(136,184,exit_label=True))
+    selected = ui(136,184,(64,32),True)
+    exit_cells = [(cell,normal.get(cell,[0]*4)) for cell,_ in selected]
+    static = ts.data()[32:]
+    first = BEAM_TILE + len(static) // 32
+    def cells_of(canvas, x0, y0, x1, y1):       # (animated cells: a tile = its pictures in every frame)
+        cells = []
+        for y in range(y0, y1, 16):
+            for x in range(x0 // 16 * 16, x1, 16):
                 words = []
-                for qy, qx in ((0, 0), (0, 8), (8, 0), (8, 8)):
-                    t = sub[qy:qy + 8, qx:qx + 8]
-                    if not t.any():
+                for dy, dx in ((0,0), (0,8), (8,0), (8,8)):
+                    tiles = canvas[:,y+dy:y+dy+8,x+dx:x+dx+8]
+                    if not tiles.any():
                         words.append(0)
                         continue
-                    tn, hf, vf = ts.add(t)
-                    words.append((BEAM_TILE - 1 + tn) | row << 10 | hf << 14 | vf << 15)
-                cells.append((16 * r + c, words))
-        per.append(cells)
-    if len(ts.tiles) - 1 > 0x80 - BEAM_TILE:
-        raise BuildError(f"world3: the Hall's beams need {len(ts.tiles) - 1} tiles (BG1 $010-$07F)")
-    return ts.data()[32:], pals, per
+                    seq = tuple(snesgfx.encode_4bpp(t) for t in tiles)
+                    tile = sequences.setdefault(seq, first + len(sequences))
+                    words.append(tile | row << 10)
+                cells.append((y+x//16-1, words))
+        return cells
+    per, cursors = [], []
+    # Each beam owns its metatiles, even when the center unlocks.
+    canvas = np.zeros((nf, 208, 256), dtype=np.uint8)
+    for cx, bottom in centers:
+        area = canvas[:,bottom-64:bottom,cx-16:cx+16]
+        if area.any():
+            raise BuildError("Hall portal sprites overlap")
+        area[:] = shaft
+        per.append(cells_of(canvas, cx-16, bottom-64, cx+16, bottom))
+    for cx, bottom in centers:                  # its pad with the ring round it, never an empty replacement cell
+        img = canvas.copy()
+        part = img[:,bottom-15:bottom-1,cx-15:cx+16]
+        np.copyto(part, np.broadcast_to(pring, part.shape), where=pring != 0)
+        cursors.append(cells_of(img, cx-16, bottom-16, cx+16, bottom))
+    cursors = [c+b for c,b in zip(cursors+[chip_cursor],badges)] + [selected, world]
+    per.append(exit_cells)
+    per.extend(cursors)
+    print(f"world3: the Hall's portals = {len(sequences)} tiles x {nf} frames, {len(pcols)} colors, "
+          f"BG1 tiles up to ${first + len(sequences) - 1:02X} of $7F")
+    if first + len(sequences) > 0x80:
+        raise BuildError("Hall portal tiles exceed BG1 space")
+    frames = [b"".join(seq[k] for seq in sequences) for k in range(nf)]
+    return static, pals, per, frames
 
 
 # The Hall's chip (Unity's World3HallChipAssembly: 7 ChipPart_n, 42 x 42 over its middle, order -1 = the floor): the Hall's
@@ -637,20 +756,23 @@ def hall_code(rb, info, anim_start):
     metatiles per open portal's cells (assets/stages/sb6_hall3_portals.json, tools/unity_hall3.py)."""
     import json
     region = rb.regions[CODE_REGION]
-    _, _, per = hall_beams()
+    _, _, per, _ = hall_beams()
     words = []                     # the beams' cells as metatiles of their own ([$99] = BEAMS while drawn: w3hall beams)
     pofs, pcells = [], []
-    for cells in per:
+    restore = dict(pair for cells in per[:7] for pair in cells)
+    for index, cells in enumerate(per):
         pofs.append(len(pcells))
         for cell, w in cells:
             pcells += [cell, len(words) // 4]
             words += w
+            if index >= 8:
+                words += restore.get(cell, [0]*4)
         pcells.append(0xFF)
     if len(pcells) > 255 or len(words) // 4 > 255:
         raise BuildError("world3: the Hall's portal cells list is over 255 bytes")
     blank = len(words) // 4
     words += [0, 0, 0, 0]
-    beams = rb.alloc("bulk", b"".join(w.to_bytes(2, "little") for w in words),
+    beams = rb.alloc("free_d5", b"".join(w.to_bytes(2, "little") for w in words),
                      "World 3 Hall: its beams' cells (BG1 words, 4 per cell)")
     defs = {"ORG": f"${region.cursor:06X}", "HALL": f"${HALL:02X}", "NP": str(len(STAGES)),
             "STAGES": ",".join(f"${s:02X}" for s in STAGES), "LOCKED": f"${SYMS['w3_locked']:06X}",
@@ -1016,7 +1138,7 @@ def exit_defs(rb, gate):
         kinds[0x2C] = exit_kind(rb, gate, E.W32_PAL, E.W32A_ARC)
         for st, r in ROOM3.items():
             pal, arc = r.get("exit", (E.W31S_PAL, E.W31_ARC))
-            if st in E.LOCAL:                        # (its own enemies' first sheet: loaded all along; another one would be loaded again
+            if st in E.LOCAL and "exit" not in r:    # (its own enemies' first sheet: loaded all along; another one would be loaded again
                 arc, pal = E.KINDS[E.LOCAL[st][0]]["use"]    # and again, decompressed each time: 3-3 at 32 fps)
             kinds[st] = exit_kind(rb, gate, pal, arc, r["name"]) if (pal, arc) != (E.W31S_PAL, E.W31_ARC) else kinds[0x2B]
     doors = [SPECS.get(st, SPECS[FIRST])["door"] for st in STAGES]
@@ -1244,6 +1366,10 @@ def markers():
 def stage_enemies(stage):
     """Type 04 scripts placing the stage's enemies (A2 x y type), or None to keep SB5's (3-7 / 3-8: the rival, FF 7B 1 first as
     2-6's, and the fixed soft blocks)."""
+    if stage == 0x30:
+        # SB5 ZONE 3-12's $19 and $1A, away from the four corner pockets.
+        return [bytes((0xA2, x, y, kind, 0)) for x, y, kind in
+                ((5, 6, 0x19), (9, 4, 0x19), (5, 9, 0x1A), (11, 7, 0x1A))]
     if stage in BOSS3:
         b = BOSS3[stage]
         return [bytes([0xFF, 0x7B, 0x01, 0xFF, 0x7C, 0x03, *b["at"], BOSS_RIVAL, 0x00]),

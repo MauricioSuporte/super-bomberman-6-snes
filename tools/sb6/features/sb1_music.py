@@ -44,15 +44,16 @@ STAGES = [(0x0D, "w1", 0x2300), (0x11, "w2", 0x2300), (0x18, "w3", 0x2400), (0x1
           # World 2: SB2's own songs, what Unity's WAVs are rips of: SB2's sequences and samples (SB2_NATIVE; 2-1 = its stage $10's, 2-2
           # $20's, 2-3 $30's, 2-4 $40's, 2-5 $50's, 2-6 "Boss", 2-7 "Boss Machine"; "w21m" - "w27m" = the versions before, unused)
           (0x1C, "w21sb2", 0x5800), (0x23, "w22sb2", 0x5800), (0x24, "w23sb2", 0x5800), (0x27, "w24sb2", 0x5800),
-          (0x25, "w25sb2", 0x5800), (0x26, "w26sb2", 0x5800), (0x6A, "w27sb2", 0x5800), (0x6C, "w38m", 0x5800),
+          (0x25, "w25sb2", 0x5800), (0x26, "w26sb2", 0x5800), (0x6A, "w27sb2", 0x5800),
           (0x2B, "w31sb3", 0xFD00),        # 3-1: SB3's own "Swamp Attack" (its music id 12), as 3-2's; "w31m" = the MIDI version
           (0x2C, "w32sb3", 0xFD00),        # 3-2: SB3's own "Firestorm" (its music id 13, what Unity's Stage_3-2Room3.wav is a rip of):
                                            # its sequence and samples (NATIVE; "w32m" = the MIDI version the owner found irritating)
-          (0x2D, "w33m", 0x5800),
-          (0x2E, "w34m", 0x5800),
-          (0x2F, "w35m", 0x5800),
-          (0x30, "w36m", 0x5800),
-          (0x31, "w37m", 0x5800),
+          (0x2D, "w33sb3", 0xFD00),
+          (0x30, "w34sb3", 0xFD00),
+          (0x2F, "w35sb3", 0xFD00),
+          (0x2E, "w36sb3", 0xFD00),
+          (0x31, "w37sb3", 0xFD00),
+          (0x6C, "w38sb3", 0xFD00),
           (0x33, "w3hm", 0x5800),          # the World 3 Hall (a stage, features/world3.py HALL): level-warp-screen.mid
           (0x0B, "achm", 0x5800),          # not a stage: mode $0B, the achievements scene (tools/compose_ach.py, an original piece)
           (0x07, "credm", 0x5800),         # not a stage: mode 7, the credits after 3-8 (tools/compose_credits.py, an original piece)
@@ -70,7 +71,7 @@ IMAGE_FILES = {"w21m": "sb2_world_map.bin", "w22m": "sb2_world_map.bin", "w23m":
                "w25m": "sb2_world_map.bin", "w26m": "sb2_world_map.bin", "w27m": "sb2_world_map.bin",
                "achm": "sb2_world_map.bin", "credm": "sb2_world_map.bin", "w31m": "sb2_world_map.bin", "w32m": "sb2_world_map.bin", "w3hm": "sb2_world_map.bin",
                "w3mapm": "sb2_world_map.bin", "w3map3": "sb3_planets.bin", "w31sb3": "sb3_swamp_attack.bin", "w32sb3": "sb3_firestorm.bin",
-               "w33sb3": "sb3_w33.bin", "w34sb3": "sb3_w34.bin", "w35sb3": "sb3_w35.bin", "w36sb3": "sb3_w36.bin", "w37sb3": "sb3_w37.bin"}
+               "w33sb3": "sb3_w33.bin", "w34sb3": "sb3_w34.bin", "w35sb3": "sb3_w35.bin", "w36sb3": "sb3_w36.bin", "w37sb3": "sb3_w37.bin", "w38sb3": "sb3_w38.bin"}
 SONG_DRUMS = {"w21m": (0x02, 0x0B), "w22m": (0x02, 0x03, 0x07, 0x0B, 0x0C), "w23m": (0x02, 0x07, 0x0B, 0x0C, 0x1C),
               "w24m": (0x02, 0x03, 0x07, 0x0B), "w25m": (0x02,), "w26m": (0x02, 0x0B), "w27m": (0x02, 0x0B),
               "achm": (0x02, 0x0B), "credm": (0x02, 0x0B), "w31m": (0x02, 0x07, 0x0B), "w32m": (0x02, 0x0B), "w3hm": (), "w3mapm": (0x02, 0x07, 0x0B), "w3map3": ()}
@@ -99,7 +100,7 @@ GOOD_RING = {"w2": 0x00}
 VOICE_INST_CROWD = 30   # 1-6 (the crowd owns instrument 29 / entry $3E): instrument nothing of its set defines
 SONG_UNITS = {"w5": (12,), "w5m": (12,), "w3m": (16,), "w6m": (12,), "w21m": (12,), "w22m": (12,), "w23m": (12,), "w24m": (12,), "w25m": (12,), "w26m": (12,), "w27m": (12,), "achm": (12,), "credm": (12,), "w31m": (12,), "w32m": (12,), "w3hm": (12,), "w3mapm": (12,)}
 MUSIC_SCRIPTS = {0x68: (0xC71D71, 0xC71D80), 0x67: (0xC71B93, 0xC71BA2), 0x69: (0xC71F1D, 0xC71F2C), 0x6B: (0xC7215A, 0xC72169),
-                 0x6A: (0xC7200E, 0xC7201D), 0x6C: (0xC722EA, 0xC722F9)}   # (3-8: Crown of Rime)
+                 0x6A: (0xC7200E, 0xC7201D), 0x6C: (0xC722EA, 0xC722F9)}   # (3-8: SB3 id 19)
 # 2-1's and 2-2's scripts: load (FF A0 07) and play (42 07 00) music id 7, ZONE2's -> id 6, as World 1's
 # 3-1's (SB5's $2B: ZONE3's id 8) load and play, the World 3 Hall's too (its record copies 3-1's scripts: world3.hall_record)
 ZONE3_SCRIPTS = {0x2B: (0xC632AE, 0xC632BA), 0x2C: (0xC633A3, 0xC633B3), 0x2D: (0xC634A6, 0xC634B6), 0x2E: (0xC6357B, 0xC63583),
@@ -616,7 +617,10 @@ NATIVE = {"w31sb3": dict(head=0x400E, slow=((0x11, 0.6), (0x15, 0.8), (0x16, 0.3
           "w35sb3": dict(head=0x400E, slow=((0x10, 0.3), (0x13, 0.6), (0x11, 0.8)), gain={0: 1.15}),
           "w36sb3": dict(head=0x400E, slow=((0x11, 0.3), (0x12, 0.3), (0x19, 0.5), (0x1A, 0.5), (0x17, 0.8)), gain={0: 1.1}),
           "w37sb3": dict(head=0x400C, slow=((0x10, 0.3), (0x12, 0.5), (0x13, 0.5), (0x14, 0.8), (0x16, 0.6), (0x19, 0.6), (0x17, 0.8)),
-                         gain={0: 1.0})}
+                         gain={0: 1.0}),
+          # SB3 id 19 shares five instruments with id 18 under different sample numbers.
+          "w38sb3": dict(head=0x400C, slide_scale={0x13: 0.5, 0x16: 0.5}, slow=((0x10, 0.6), (0x11, 0.5), (0x13, 0.5), (0x15, 0.6),
+                                           (0x16, 0.5), (0x17, 0.5), (0x19, 0.8)), gain={0: 1.0})}
 # SB3's EE n (volume, ARAM $2049): raw 0-255; its D9 / percussion volumes are raw too. SB5's volumes = an index into VOL
 SB3_VOL = [0, 1] + [2] * 8 + [3] * 6 + [4] * 4 + [5] * 4 + [6] * 3 + [7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 13, 14, 14, 15, 16, 17, 18,
            19, 20, 21, 23, 24, 26, 27, 29, 30, 32, 34, 36, 38, 40, 43, 45, 48, 51, 54, 57, 60, 64, 68, 72, 76, 81, 85, 90,
@@ -635,14 +639,14 @@ def sb3_volume(raw, gain=1.0):
     return min(range(0x50), key=lambda v: (abs(VOL[v] - raw * SB3_GAIN * gain), v))
 
 
-def sb3_track(a, p, gains, subs, st=None, echo=False):
+def sb3_track(a, p, gains, subs, st=None, echo=False, slide_rates=()):
     """SB3's track at p -> SB5's (gains: volume factor per instrument; its ops that differ: volumes, vibrato's third byte = SB3's FE 5-7; no echo: SB6 keeps 2 KB
     for the driver's buffer, SB3's song 6 KB). subs: the subroutines found, {(address, state before): (index, bytes, state after)}
     (DF's operand = the index, build() puts the addresses in); st: the state a subroutine starts with. -> bytes, tempo, state"""
     out, tempo = bytearray(), None
     if st is None:
         out += bytes([0xD5, 0x08, 0xE7, 0x00, 0xE1, 0x00, 0xFE, 0x04, 0xFE, 0x01])
-    vib, raw, gain, slide = st or (0, None, 1.0, b"")
+    vib, raw, gain, slide, rate = st or (0, None, 1.0, b"", 1.0)
     while True:
         b = a[p]
         if b < 0xD0:
@@ -667,6 +671,10 @@ def sb3_track(a, p, gains, subs, st=None, echo=False):
         elif b == 0xDA:                   # its pan goes the other way
             out += bytes([0xDA, 30 - min(30, arg[0])])
         elif b == 0xF1:
+            # F1 increments absolute DSP pitch by (n+1) times the octave
+            # factor. Scale the increment too when using half-rate BRR.
+            if arg[0] and rate != 1:
+                arg[0] = max(1, round((arg[0] + 1) * rate) - 1)
             slide = bytes([b, *arg]) if arg[0] else b""
             out += bytes([b, 0, 0])
         elif b == 0xFE and arg[0] >= 5:
@@ -679,12 +687,12 @@ def sb3_track(a, p, gains, subs, st=None, echo=False):
             if b == 0xE6 and echo:
                 out.append(b)
         elif b == 0xDF:
-            key = (arg[0] | arg[1] << 8, (vib, raw, gain, slide))
+            key = (arg[0] | arg[1] << 8, (vib, raw, gain, slide, rate))
             if key not in subs:
-                data, t, after = sb3_track(a, key[0], gains, subs, key[1], echo)
+                data, t, after = sb3_track(a, key[0], gains, subs, key[1], echo, slide_rates)
                 tempo = t or tempo
                 subs[key] = (len(subs), data, after)
-            vib, raw, gain, slide = subs[key][2]
+            vib, raw, gain, slide, rate = subs[key][2]
             out += bytes([0xDF, subs[key][0], 0])
         elif b == 0xE0 or b not in SB3_OPS:
             raise BuildError(f"SB3 song: op {b:02X} not handled")
@@ -694,8 +702,10 @@ def sb3_track(a, p, gains, subs, st=None, echo=False):
                 tempo = arg[0]
             if b == 0xD6:
                 gain = gains[arg[0]]
+                if slide_rates:
+                    rate = slide_rates[arg[0]]
         if b in (0xEC, 0xFF):
-            return bytes(out), tempo, (vib, raw, gain, slide)
+            return bytes(out), tempo, (vib, raw, gain, slide, rate)
 
 
 # SB2 (USA)'s songs: its driver is an older build of the same one ($12BC = its op table), its ops are SB5's but for E2 (vibrato: no
@@ -821,7 +831,7 @@ def sb3_calls(data, sub_addr):
     return bytes(out)
 
 
-def sb3_song(image, head, gain, echo=False):
+def sb3_song(image, head, gain, echo=False, slide_scale=None):
     """-> dict: instruments [(dir, ADSR1, ADSR2, GAIN)], percussion [(inst, note, SB5 volume, pan)], timebase, tracks {channel: bytes},
     tempo, tunings {dir: 4 bytes}, from the header at `head` ([mask][pointers] 01 timebase, 02, 04 n + instruments, 03 bytes + percussion, 00)."""
     a = bytearray(0x10000)
@@ -835,7 +845,8 @@ def sb3_song(image, head, gain, echo=False):
     inst = [tuple(a[p + 4 + 4 * k:p + 8 + 4 * k]) for k in range(n)]
     gains = [gain.get(i[0], gain[0]) for i in inst]
     for ch, q in ptrs.items():
-        tracks[ch], t, _ = sb3_track(a, q, gains, subs, None, echo)
+        rates = [slide_scale.get(i[0], 1.0) for i in inst] if slide_scale else ()
+        tracks[ch], t, _ = sb3_track(a, q, gains, subs, None, echo, rates)
         tempo = t or tempo
     p += 4 + 4 * n
     if a[p] != 3 or a[p + 2 + a[p + 1]] != 0:
@@ -895,7 +906,7 @@ def build(image, path, rom, sb1_dir, unit_choices=(24, 16, 12), cheer_dir=None, 
             a[SB2_SEQ:SB2_SEQ + len(own)] = own
             song = sb2_song(a, native["song"], native["gain"], native.get("swap", {}), native.get("channels", {}))
         else:
-            song = sb3_song(image, native["head"], native["gain"], bool(echo))
+            song = sb3_song(image, native["head"], native["gain"], bool(echo), native.get("slide_scale"))
         notes, meta = [], dict(alias={})
         loop = end = row = 0
     else:
@@ -928,8 +939,9 @@ def build(image, path, rom, sb1_dir, unit_choices=(24, 16, 12), cheer_dir=None, 
         raise BuildError(f"SB1 music: SB5's jingles at ${jlo:04X}-${jhi:04X} leave no room for the table")
     n_dirs = 0x15 if native else 0x12       # (entries 0-$14 are the songs', docs/ROM_MAP.md; more than $12 only where needed)
     free_dirs = [d for d in range(n_dirs) if d not in jdirs]
-    # entries with the same sample (2-3's 0E: 00 with another ADSR) share its directory entry and tuning
-    root = {s: next(r for r in srcns if smp[r] == smp[s]) for s in srcns}
+    # BRR bytes can be shared, but 3-4's $15 and $16 are tuned two octaves apart.
+    root = {s: next(r for r in srcns if smp[r] == smp[s] and
+                    (not native or song["tunings"][r] == song["tunings"][s])) for s in srcns}
     if len(set(root.values())) > len(free_dirs):
         raise BuildError("SB1 music: too many samples")
     dir_of = {s: free_dirs[k] for k, s in enumerate(sorted(set(root.values())))}
@@ -946,9 +958,15 @@ def build(image, path, rom, sb1_dir, unit_choices=(24, 16, 12), cheer_dir=None, 
         if len(cblocks) > 1:
             high_lo = cblocks[1][0] + len(cblocks[1][1])
     lo, hi, n_smp = SAMPLE_BASE, high_lo, 0
+    uploaded = {}
     for s in srcns if not native else sorted(srcns, key=lambda s: -len(smp[s][0])):
         data, loop_off = smp[s]
         if root[s] != s:
+            continue
+        key = (bytes(data), loop_off)
+        if key in uploaded:
+            a = uploaded[key]
+            struct.pack_into("<HH", dirs, 4 * dir_of[s], a, a + loop_off)
             continue
         # (an SB3 song: above B first, so that the range below it stays for the voices' ring)
         if lo + len(data) <= low_top and not (native and hi + len(data) <= echo_base):
@@ -959,6 +977,7 @@ def build(image, path, rom, sb1_dir, unit_choices=(24, 16, 12), cheer_dir=None, 
             raise BuildError(f"SB1 music {os.path.basename(path)}: no room for SB1 sample {s:02X} "
                              f"around the cornered sound's part B")
         struct.pack_into("<HH", dirs, 4 * dir_of[s], a, a + loop_off)
+        uploaded[key] = a
         blocks.append((a, bytes(data)))
         n_smp += len(data)
     space = Space([(table_end, jlo), (jhi, SEQ_END), (lo, low_top), (hi, echo_base)])
@@ -1165,6 +1184,9 @@ def build(image, path, rom, sb1_dir, unit_choices=(24, 16, 12), cheer_dir=None, 
         if nr < voice_sfx.MIN_RING or (shared and (crowd.HIGH_LO - b_lo) % 18):
             raise BuildError(f"SB1 music {os.path.basename(path)}: ring ${ring:04X} for the stage voices")
         voice_info = (tuple(va), ring, nr, shared, voice_steps, inst, src, None)
+    if os.path.basename(path) == "sb1_w33sb3_song.txt":
+        if not any(lo <= 0x3600 and hi >= 0x3E00 for lo,hi in space.ranges):
+            raise BuildError("3-3 needs ARAM $3600-$3DFF for the water effects")
     blocks.append((head, header(taddr, instruments, echo, *extra)))
     blocks += [(taddr[ch], tr[ch]) for ch in sorted(tr)]
     # song table: command 1 = SB1's song, 2.. = SB5's (their headers where SB5 has them)
@@ -1254,11 +1276,12 @@ for _n, _region in enumerate(("free_d6", "music_fd", "c2", "sb1_f4", "c2", "obj_
 # lists put in a region that only exists after bombers.free_stock_sheets (the first thing there, at that
 # address): 1-7's boss song (no room left in the OBJ / stream banks)
 # (address None: right after the list before it there; ZONE3's SB3 song: its samples take 25 KB)
-LATE = {"boss": ("free_c7_sheets", 0xC74000), "w3map3": ("free_c7_sheets", None), "w32sb3": ("free_c7_sheets", None)}
+LATE = {"boss": ("free_c7_sheets", 0xC74000), "w3map3": ("free_c7_sheets", None), "w32sb3": ("free_c7_sheets", None),
+        "w38sb3": ("free_c7_sheets", None)}
 # SB3 songs' big samples: sent raw from another bank (the list then stays in one): those over this size, their region
 # (None: RAW_TAIL, the end of $C8, free only after bombers.free_stock_sheets: late_alloc puts them there)
 RAW_OVER = {"w31sb3": (1500, None), "w32sb3": (8192, "music_fd"), "w33sb3": (1500, "objmap2"), "w34sb3": (1500, "c9"),
-            "w35sb3": (1500, None), "w36sb3": (1500, "c9"), "w37sb3": (1500, "stream_ec")}
+            "w35sb3": (1500, None), "w36sb3": (500, None), "w37sb3": (1500, "e3_audio"), "w38sb3": (1500, "e3_audio")}
 # the late tails (key: RAW_OVER's region): (region cut, its first address, the new region's name, its end)
 RAW_TAILS = {None: ("free_c8_sheets", 0xC88C00, "free_c8_sb3", 0xC90000),
              "c9": ("free_c9_sheets", 0xC95C00, "free_c9_sb3", 0xC98000)}
@@ -1294,7 +1317,7 @@ def apply(rb, sound_dir, b_lo, portal_table=None, voice_table=None, corner_table
                     "chime" if stage in portal_sfx.CHIME_STAGES else "bell"
                     for stage, name, _ in STAGES if stage in portal_sfx.STAGES}
     from . import voice_sfx
-    voice_songs = {name for stage, name, _ in STAGES if stage in voice_sfx.STAGES}
+    voice_songs = {name for stage, name, _ in STAGES if stage in voice_sfx.RING_STAGES}
     vinfo, built = {}, {}
     for stage, name, sb1_dir in STAGES:
         if name not in built:       # one list per song, shared by its stages
@@ -1397,13 +1420,13 @@ def apply(rb, sound_dir, b_lo, portal_table=None, voice_table=None, corner_table
     t = rb.alloc("bulk", bytes(table), "SB1 music: stage -> upload list")
     if corner_table is not None:      # stages whose song keeps B free, without voices: B sent with the song
         cst = [stage for stage, name, _ in STAGES if name not in NO_PART_B
-               and (stage not in voice_sfx.STAGES or not vinfo[name][3])]
+               and (stage not in voice_sfx.RING_STAGES or not vinfo[name][3])]
         if len(cst) >= 16:
             raise BuildError("SB1 music: CORNER_TAB too small")
         rb.d[corner_table & 0x3FFFFF:(corner_table & 0x3FFFFF) + len(cst) + 1] = bytes(cst) + b"\xFF"
     if voice_table is not None:
         voice_sfx.fill(rb, voice_table, [(stage, vinfo[name]) for stage, name, _ in STAGES
-                                         if stage in voice_sfx.STAGES], sound_dir)
+                                         if stage in voice_sfx.RING_STAGES], sound_dir)
     if portal_table is not None:
         ptab = bytearray()
         for stage, name, _ in STAGES:
@@ -1416,6 +1439,8 @@ def apply(rb, sound_dir, b_lo, portal_table=None, voice_table=None, corner_table
         for stage in portal_sfx.ROLL_STAGES:
             pl = rb.alloc("bulk", tm._list(portal_sfx.roll_entries(rb)), f"stage ${stage:02X}: its mine cart's rolling sound (portal_sfx.ROLL)")
             ptab += bytes([stage]) + pl.to_bytes(3, "little")
+        pl = rb.alloc("c0", tm._list(water_entries(sound_dir)), "3-3 Unity current and geyser SFX")
+        ptab += bytes([0x2D]) + pl.to_bytes(3, "little")
         ptab.append(0xFF)
         at, size = portal_table
         if len(ptab) > size:
@@ -1427,3 +1452,32 @@ def apply(rb, sound_dir, b_lo, portal_table=None, voice_table=None, corner_table
     defs = {"SB1M_SB5SONG": f"${SB5_SONG:02X}", "SB1M_SB5SET": f"${SB5_SET:02X}", "SB1M_TABLE": f"${t:06X}",
             "SB1M_FLAG": "$7FFBFA"}       # docs/FREE_SPACE.md
     return defs, infos
+
+def water_entries(sound_dir):
+    """Stage-local Hudson effects in the gap before the jingle sequences."""
+    import numpy as np
+    from . import poyo_sfx as ps
+    entries = []
+    for i, name in enumerate(("WaterCyrcleCurrent", "Geyser")):
+        addr, cmd = 0x3600 + i*1024, 0x61+i
+        inst, src = (28, 30)[i], (0x39, 0x3B)[i]
+        rate, x = tm.read_wav(os.path.join(sound_dir, name+".wav"))
+        x = x.astype(float)
+        x = x[np.flatnonzero(abs(x) > .015*abs(x).max())[0]:]
+        hz = 4600
+        pcm = tm.resampled(x, rate, hz)[:111*16]
+        pcm[-200:] *= np.linspace(1,0,200)
+        pcm = np.rint(pcm * (26000/abs(pcm).max())).astype(np.int64)
+        sample = bytearray(tm.encoded_pcm(pcm, ps.CACHE, name))
+        sample[-9] = (sample[-9] & 0xFC) | 1
+        seq = bytearray(ps.sequence(ps.HURT, addr))
+        seq[0], seq[6], seq[-2] = (4,8)[i], inst, round(400/tm.SFX_TICK_MS)
+        start = addr + len(seq)
+        mult = round(ps.BASE_MULT * hz*4096/32000 / (ps.SFX_PITCH24 * 2**((ps.NOTE-24)/12)))
+        entries += [(addr, bytes(seq+sample)),
+                    (0x4410+2*(cmd-0x21), struct.pack("<H", addr)),
+                    (0x4550+cmd-0x21, bytes([0x12])),
+                    (0x44D0+4*inst, bytes([src,0xFF,0xE0,0x9E])),
+                    (0xFD00+4*src, struct.pack("<HH", start,start)),
+                    (0xFE00+4*src, struct.pack(">H",mult)+bytes([0,0xCE]))]
+    return entries

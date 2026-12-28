@@ -44,7 +44,8 @@ def main():
 
     # Free space (verified to be unused $FF in the base ROM).
     rb.add_region("bulk", 0xE40000, 0xE50000, "hack code, scripts and small data (E4); streamed audio from $E5")
-    rb.add_region("e3_tables", 0xE3DD60, 0xE40000, "graphics archive tables (must be in bank $E3)")
+    rb.add_region("e3_audio", 0xE3E200, 0xE40000, "World 3 boss samples after the archive tables")
+    rb.add_region("e3_tables", 0xE3DD60, 0xE3E200, "graphics archive tables (must be in bank $E3)")
     rb.add_region("bank81", 0xC1FA00, 0xC20000, "palette tables/colors (must be in bank $81)")
     rb.add_region("d0", 0xD06300, 0xD08000, "stage theme tables (metatiles, collisions: must be in bank $D0)")
     for bank in range(0xF0, 0xF3):

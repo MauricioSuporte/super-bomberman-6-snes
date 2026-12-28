@@ -248,6 +248,18 @@ def apply(rb, louie_tick, pick):
     """`louie_tick`: per-frame routine of features/louies.py (called by e4_tick).
     `pick`: symbols of features/picker.py (per-frame routine, choices applied
     after the player reset and at the stage spawn)."""
+    # The object-to-field conversion runs for each player and bomb, often
+    # repeatedly per tick. Add both coordinates as words. The byte caller
+    # keeps B and returns A/N/Z from the high Y byte as in the original.
+    old = bytes.fromhex("18 B9 5F 05 6D 3B 1D 8D 4E 10 B9 60 05 6D 3C 1D 8D 4F 10 "
+                        "18 B9 BF 05 6D 3D 1D 8D 50 10 B9 C0 05 6D 3E 1D 8D 51 10 60")
+    save = bytes.fromhex("EB 48 20 F2 3E E2 20 68 EB AD 51 10 60")
+    coords = bytes.fromhex("C2 20 18 B9 5F 05 6D 3B 1D 8D 4E 10 18 B9 BF 05 6D 3D 1D 8D 50 10 60")
+    rb.patch(0xC53EE5, old, (save + coords).ljust(len(old), b"\xea"),
+             "field coordinates: word additions retaining byte caller ABI")
+    # This caller immediately switches to 16-bit A and reads both sums.
+    rb.patch(0xC53E25, bytes.fromhex("20 E5 3E C2 20"), bytes.fromhex("20 F2 3E EA EA"),
+             "field coordinates: enter word routine directly")
     syms = _assemble(rb, louie_tick, pick)
     s = lambda name: syms[name] & 0xFFFF
 

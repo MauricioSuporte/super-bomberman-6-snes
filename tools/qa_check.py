@@ -144,6 +144,11 @@ def _jobs():
         for fx in (S.Fixture(f"s{st:02X}_4p_hold", stage=st, ready=30), S.mount_fx(st), S.black_fx(st)):
             out[name].append((fx, sc, S.hold_eval_for(st, fx), f"{fx.name}_{name}"))
     out["fx"] = [(S.FX_A, S.fx_scenarios(), S.fx_eval(S.FX_A))]
+    out["fx"] += [(S.stage_fx(st), S.chip_crossing(st), S.chip_crossing_eval(st),
+                   f"s{st:02X}_chipwalk") for st in range(0x2B,0x31)]
+    out["fx"].append((S.stage_fx(0x2D), S.water_probe(), S.water_eval, "s2D_waterprobe"))
+    out["fx"] += [(S.stage_fx(st), S.w3_visibility(st), S.w3_visibility_eval(st),
+                   f"s{st:02X}_w3visible") for st in (*range(0x2B,0x32), 0x6C)]
     out["fx"] += [(S.stage_fx(st), S.pierce_scenarios(st), S.pierce_eval(st), f"s{st:02X}_4p_pierce") for st in S.STAGES]
     out["hud"] = [(S.stage_fx(st), S.hud_scenarios(st), S.hud_eval(st), f"s{st:02X}_4p_hud") for st in S.STAGES]
     out["hud"].append((S.out_fx(0x0D), S.hud_out_scenarios(), S.hud_out_eval, "s0D_4p_hud_out"))

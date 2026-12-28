@@ -384,12 +384,12 @@ def _stage(rb):
         grid[16 * y + x] = MAGNET_ID + way
     for k, c in enumerate(gate_cells()):
         grid[c] = ids[k]
-    _free(rb, STAGE_DATA)
+    _free(rb, STAGE_DATA + ("free_d0_maps11",))
     regs = ["free_cd_stage7", "free_d4_options", "free_d0_map10", "bulk"]
     _arc_patch(rb, e, newtiles, regs, "2-1: castle tiles (set 4 archive 7) + the magnet")
     for at, data, what in ((0xD00000 + 2 * (THEME - 1), meta, "metatiles"),
                            (0xD08000 + 2 * (THEME - 1), coll, "collisions")):
-        a = rb.alloc("d0", data, f"2-1: theme 7 {what} + the magnet")
+        a = rb.alloc(["free_d0_maps11", "d0"], data, f"2-1: theme 7 {what} + the magnet")
         rb.patch(at, bytes(rb.d[off(at):off(at) + 2]), rb.le16(a & 0xFFFF), f"2-1: theme 7 {what}")
     a = rb.alloc(["free_d0_map10", "free_d4_options", "bulk"], lz.compress(bytes(grid)), "2-1: map $10 with the magnets")
     rb.patch(0xD0A2C4, b"\x02\xa8\xd0", rb.le24(a), "2-1: map $10")
@@ -836,7 +836,7 @@ def apply(rb):
         raise BuildError("world2: 2-5's / 2-6's theme tables are not set (build.py, from sb1_stages)")
     at, old, new = SPRINGS5
     rb.patch(at, bytes.fromhex(old), bytes.fromhex(new), "2-5: no springs (SB5's FF F3 6 / FF E3 left out)")
-    _free(rb, ("free_d0_map19", "free_c2_springs6", "free_c2_fragptrs", "free_d0_maps11"))
+    _free(rb, ("free_d0_map19", "free_c2_springs6", "free_c2_fragptrs"))
     # the themes past SB5's, in id order from THEME5: their tables' words in bank $D0 (asm/world2.asm w2_theme)
     themes = [THEME5_TABLES, THEME6_TABLES, world3.THEME_TABLES, world3.HALL_TABLES, world3.THEME32_TABLES,
               *world3.ROOM3_TABLES.values(), *world3.BOSS3_TABLES.values(), world3.VENUS_TABLES]

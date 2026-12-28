@@ -137,6 +137,8 @@ def water_floor():
 
 
 def analyse(recs, fire, stage=None):
+    from sb6.features import world3
+    door = world3.SPECS[stage]["door"] if stage in world3.SPECS else None
     water = water_floor() if stage == 0x2B else None
     res = dict(records=len(recs), tiles=0, bad_fire=0, bad_colors=0, pierce=0, bad_floor=0, common_floor=0, unchecked=0, on_cell=0,
                misplaced=0, examples=[], flame_layers=set())
@@ -212,6 +214,18 @@ def analyse(recs, fire, stage=None):
                 after = next((j for j in range(i + 1, len(recs)) if not flame[j][layer][ty, tx]), None)
                 if before is None or after is None:
                     res["unchecked"] += 1
+                    continue
+                # The bobbing chip is an overlay, never the floor. Flames replace
+                # sparse BG1 quadrants temporarily and must expose BG2 there.
+                if (door and layer == 0 and field == 1 and abs(c-door[0]) <= 1
+                        and door[1]-3 <= r_ <= door[1]):
+                    old = int(maps[before][layer][ty, tx])
+                    restored = int(maps[after][layer][ty, tx])
+                    if (col[~fmask] != -1).any() or (old & 0x3FF >= 0x100 and old != restored):
+                        res["bad_floor"] += 1
+                        if len(res["examples"]) < 8:
+                            res["examples"].append(f"{where}: chip overlay {old:04X} -> {restored:04X}, "
+                                                   f"{(col[~fmask] != -1).sum()} opaque background pixels")
                     continue
                 cb, _ = _tile(recs[before], layer, int(maps[before][layer][ty, tx]))
                 ca, _ = _tile(recs[after], layer, int(maps[after][layer][ty, tx]))

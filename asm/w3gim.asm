@@ -763,6 +763,7 @@ push:                           ; X = seat (kept)
     jsr pcell
     beq .keep
     sta.l !PSD,x
+    jsr current_sound
     lda $31,x                   ; entered with the current (its way held): until shut, else 3 cells
     and #$0F
     cmp.l !PSD,x
@@ -818,6 +819,13 @@ push:                           ; X = seat (kept)
     stz $2C,x
     stz $36,x
     rts
+
+current_sound:
+    lda.l $00018C               ; queue a Hudson command, not a group-2 ID
+    bne +
+    lda #$61
+    sta.l $00018C
++   rts
 
 pcell:                          ; A = cell: its pusher's way (Z set: none); keeps X
     phx

@@ -262,10 +262,11 @@ gs_sound:
     beq .gate
     cmp #!GATE_STAGE6
     beq .gate
-    cmp #!GATE_STAGE7
-    beq .gate
-    cmp #!GATE_STAGE8
-    beq .gate
+    cmp #!GATE_STAGE7       ; World 3 normal stages $2B through $30
+    bcc .notgate
+    cmp #$31
+    bcc .gate
+.notgate:
     cmp #$1C
     pla
     bcs .no
@@ -552,7 +553,12 @@ vs_ask:
 +   lda.l !vs_on
     cmp #$A5
     bne .out
-    lda $01,s
+    lda.l $7E1031
+    cmp #$2D
+    bcc +
+    cmp #$31
+    bcc .out                ; bubble-only rings: leave the jingles alone
++   lda $01,s
     cmp #$20
     bne +
     php                     ; a record without "start" (1-2: its ring is a
@@ -677,7 +683,8 @@ vs_gate:
     sta.l !vs_pos
     sta.l !vs_pos+1
     bra .done
-+   lda #$00                ; (the rest of it, if any)
++   jsr vs_bout             ; a partial preload can now overwrite B
+    lda #$00                ; (the rest of it, if any)
     sta.l !vs_play
     bra .done
 
@@ -823,6 +830,20 @@ vs_reset:
     bne +
 ++  lda #$01
     sta.l !vs_bok
++   lda.l !vs_key
+    cmp #$2D
+    bcc +
+    cmp #$31
+    bcs +
+    rep #$20
+    lda.l !VOICE_TAB+11,x   ; gate-only: preloaded BRR blocks below B
+    sta.l !vs_sent
+    sta.l !vs_pos
+    sep #$20
+    lda #!VS_GATE
+    sta.l !vs_clip
+    lda #$02                ; parked until the chip starts to break
+    sta.l !vs_play
 +   sep #$10
     lda #$A5
     sta.l !vs_on

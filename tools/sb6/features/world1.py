@@ -592,6 +592,15 @@ def chain(rb):
                 r = rb.alloc("bulk", b"".join(bytes([t]) + p(a) for t, a in ents) + bytes(1),
                              f"World 1: stage ${stage:02X} root with new scripts")
             kept.append(r)
+        if stage == 0x30:
+            # Keep the original object scripts, timers, sound and hit detection.
+            barriers = [r for r, es in _roots(rb, 0x36)[1] for t, a in es
+                        if t == 6 and rb.d[off(a):off(a)+2] == b"\xff\xf6"]
+            if len(barriers) != 3:
+                raise BuildError("ZONE 3-12: missing shock barriers")
+            kept.extend(barriers)
+            # Group 2 $62 needs a stock SPC bank. Use the resident kick transient.
+            rb.patch(0xC5597B, b"\x62", b"\x07", "ZONE 3-12: barrier sound in the campaign bank")
         for n, what in STAGE_OPS.get(stage, []):     # 1-4's bumpers (n = 6): a type 04 root with FF 1A F6 n
             op = rb.alloc("bulk", bytes([0xFF, 0x1A, 0xF6, n, 0x00]), f"World 1: stage ${stage:02X} {what} (op)")
             kept.append(rb.alloc("bulk", bytes([0x04]) + p(op) + bytes(1), f"World 1: stage ${stage:02X} {what} (root)"))
@@ -636,6 +645,15 @@ def chain(rb):
                          if t in repl else a) for t, a in entries]
                 kept[i] = rb.alloc("bulk", b"".join(bytes([t]) + p(a) for t, a in ents) + bytes(1),
                                    f"World 1: boss ${stage:02X} root with new scripts")
+        if stage == 0x30:
+            # Keep the original object scripts, timers, sound and hit detection.
+            barriers = [r for r, es in _roots(rb, 0x36)[1] for t, a in es
+                        if t == 6 and rb.d[off(a):off(a)+2] == b"\xff\xf6"]
+            if len(barriers) != 3:
+                raise BuildError("ZONE 3-12: missing shock barriers")
+            kept.extend(barriers)
+            # Group 2 $62 needs a stock SPC bank. Use the resident kick transient.
+            rb.patch(0xC5597B, b"\x62", b"\x07", "ZONE 3-12: barrier sound in the campaign bank")
         for n, what in STAGE_OPS.get(stage, []):     # 1-6's stands (4) / intro (7), 1-7's fence (5): FF 1A F6 n
             op = rb.alloc("bulk", bytes([0xFF, 0x1A, 0xF6, n, 0x00]), f"World 1: stage ${stage:02X} {what} (op)")
             kept.append(rb.alloc("bulk", bytes([0x04]) + p(op) + bytes(1), f"World 1: stage ${stage:02X} {what} (root)"))

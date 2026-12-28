@@ -43,14 +43,17 @@ STAGES = (0x0D, 0x11, 0x18, 0x10, 0x17, 0x67, 0x1C, 0x23, 0x24, 0x27, 0x25, 0x26
 END_SONG, END_SET, END_KEY, END_STAGES = 0x0E, 0x35, 0xFE, (0x67, 0x68, 0x6A, 0x6C)   # tournament, 1-7, 2-7, 3-8
 # stages whose start plays no "start" (2-6: Unity's boss intro, the music right after the jingle; its record's
 # clip 0 count = 0, as 1-2's: asm/game_sfx.asm vs_ask)
-NO_START = (0x26,)
+# 3-3 through 3-6 share the bubble clip but keep their existing jingles.
+GATE_ONLY = (0x2D, 0x2E, 0x2F, 0x30)
+RING_STAGES = STAGES + GATE_ONLY
+NO_START = (0x26,) + GATE_ONLY
 CLIPS = [("start", 0.5), ("good1", 0.5), ("good2", 0.5), ("good3", 1.0)]   # Unity's volumes
 # 2-1 to 2-5 gates (features/world2.py): the fan game's Sounds/Exit Open.mp3 as clip GATE_CLIP, played like a good one when
 # the gate opens (group 2 $33 with $7F:FB14 = 2 in those stages; 3 = loads it into the ring before: asm/game_sfx.asm vs_gate)
-GATE, GATE_STAGES, GATE_CLIP = ("exit_open", 1.0), (0x1C, 0x23, 0x24, 0x27, 0x25, 0x26, 0x2B, 0x2C), 5      # (4 = part B)
+GATE, GATE_STAGES, GATE_CLIP = ("exit_open", 1.0), (0x1C, 0x23, 0x24, 0x27, 0x25, 0x26, 0x2B, 0x2C) + GATE_ONLY, 5      # (4 = part B)
 # World 3's stages: their clip 5 is Unity's bubble crash (World3GateOpenedSequenceController's bubbleCrashSfx, volume 3:
 # as loud as the voices allow), played by asm/w3stage.asm when the thrown pieces fly
-GATE_SOUND = {st: ("w3_bubble_crash", 3.0) for st in (0x2B, 0x2C)}
+GATE_SOUND = {st: ("w3_bubble_crash", 3.0) for st in (0x2B, 0x2C) + GATE_ONLY}
 K_OFF = 41                  # K in a VOICE_TAB record (after 6 clips)
 CMD, CMD_GOOD = 0x63, 0x64  # Hudson SFX (pointer table entries $42-$43: SB5 points $63-$66 at a dummy)
 # "start" keys on START_DELAY main-loop passes after the start jingle's request: in 1-1 (measured in Mesen) the
@@ -210,9 +213,9 @@ def entries(seqs, ring, inst=INST, src=SRC):
 
 
 def table_size():
-    if REC * len(STAGES) > 4 * 0xFF or REC % 4:       # (asm/game_sfx.asm vs_rec: a record's offset / 4)
+    if REC * len(RING_STAGES) > 4 * 0xFF or REC % 4:       # (asm/game_sfx.asm vs_rec: a record's offset / 4)
         raise BuildError("voice SFX: VOICE_TAB's records past vs_rec's reach")
-    return 1 + REC * (len(STAGES) + 1)
+    return 1 + REC * (len(RING_STAGES) + 1)
 
 
 def end_layout(rom):
@@ -235,7 +238,7 @@ def fill(rb, table, stage_infos, sound_dir=None):
     if any(b != 0xFF for b in rb.d[o:o + table_size()]):
         raise BuildError("voice SFX: VOICE_TAB is not blank")
     for k, (stage, (seq, ring, nr, shared, steps, inst, src, head)) in enumerate(stage_infos):
-        el = rb.alloc("bulk", tm._list(entries(seq, ring, inst, src)), f"voice SFX: stage ${stage:02X} table entries")
+        el = rb.alloc("free_d5" if stage in GATE_ONLY else "bulk", tm._list(entries(seq, ring, inst, src)), f"voice SFX: stage ${stage:02X} table entries")
         rec = table + REC * k
         r = rec & 0x3FFFFF
         rb.d[r] = stage
@@ -278,6 +281,17 @@ def late(rb, sound_dir, part_b):
     ring's last blocks after a voice; 0 blocks for a ring of its own) and the head lists. -> info"""
     images = {}
     total = 0
+    # Reserve the long contiguous clips before the smaller pitch variants and
+    # ring headers fragment the remaining banks. Each BRR stream stays whole.
+    fixed = clips(sound_dir)
+    blocks = [((i, 0), fixed[i][0], CLIPS[i][0]) for i in range(len(CLIPS))]
+    for stage in (None, 0x2B):
+        spec = GATE_SOUND.get(stage, GATE)
+        blocks.append((("gate",) + spec, gate(sound_dir, stage), spec[0]))
+    for key, raw, label in sorted(blocks, key=lambda b: -len(b[1])):
+        regions = sorted(REGIONS + ["music_ff"], key=lambda name: rb.regions[name].free())
+        images[key] = rb.alloc(regions, ring_image(raw, 1 << 20), f"voice SFX: {label} (BRR)")
+        total += len(raw)
     for rec, ring, nr, shared, steps, head_blocks in _pending:
         cl = clips(sound_dir, steps)
         # the clips as they are (asm/game_sfx.asm vs_edge sets END + LOOP on a ring's last block as it sends it)
@@ -309,7 +323,19 @@ def late(rb, sound_dir, part_b):
             imgs.append((images[gk], len(g) // 9))
         else:
             imgs.append((0, 0))
-        if head_blocks is not None:
+        if rb.d[rec & 0x3FFFFF] in GATE_ONLY:
+            # Preload the bubble below B while the screen is blank. The unused
+            # start pointer stores the number of blocks ready for vs_reset.
+            addr, blocks = imgs[GATE_CLIP]
+            ready = min(blocks, nr - imgs[4][1]) & ~1
+            if ready <= 0:
+                raise BuildError("World 3: no room to preload the bubble sound")
+            imgs[0] = (ready, 0)
+            head = struct.pack("<HH", 9 * ready, ring) + addr.to_bytes(3, "little")
+            block = (struct.pack("<HH", len(part_b), ring + 9*nr - len(part_b))
+                     + images["b"].to_bytes(3, "little")) if shared else b""
+            hl = rb.alloc(REGIONS, tm._list([]) + head + block + RAW_END, "World 3: bubble-only ring")
+        elif head_blocks is not None:
             imgs[0] = (imgs[0][0], 0)
             hl = rb.alloc(REGIONS, tm._list(head_blocks) + RAW_END, f"voice SFX: ring {ring:04X}: the sequences (no 'start')")
             total += sum(len(b) + 4 for _, b in head_blocks)
