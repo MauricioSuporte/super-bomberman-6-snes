@@ -19,13 +19,14 @@ arrangements any more: features/title_anim.py + asm/title_anim.asm send them
 frame by frame (intro and idle animation of the Unity title).
 """
 import os
+import re
 
 from .. import lz
 from ..romlib import off, Rom
 from .. import asar
 from ..rombuild import BuildError
 from . import title_anim
-from . import achievements, options
+from . import achievements, options, unpack
 from .title_text import text_tiles
 
 ASM = os.path.join(os.path.dirname(__file__), "..", "..", "..", "asm", "title_anim.asm")
@@ -181,7 +182,13 @@ def apply(rb, asset_dir, out_dir, starts, version_text, boot=None, cache_dir=Non
     reserved = {k: rb.rw(text_pal + 4 + 2 * k) for k in range(4)}
 
     # ---- animated scene (BG1/BG2): tiles, maps and tables of asm/title_anim.asm
+    pack_ = bytearray()                      # (what packs best, up to the room in $7F: features/unpack.py)
+
     def put(data, label):
+        if re.match(r"title(: (BG1 map|BG2 map|sky tiles|Yellow alternate pose \d+ tiles)| cursor: 63)", label):
+            at = unpack.wram(len(pack_) + len(data)) + len(pack_)
+            pack_.extend(data)
+            return at
         return rb.alloc(ANIM_REGIONS, data, label)
 
     anim = title_anim.build(asset_dir, starts, reserved, put, cache_dir)
@@ -193,12 +200,13 @@ def apply(rb, asset_dir, out_dir, starts, version_text, boot=None, cache_dir=Non
                     for k in range(anim["consts"]["NLOGO"]))
     tab["logoptr"] = rb.alloc(ANIM_REGIONS, ptrs, "title: table logoptr")
     poses, cur_pal, cur_steps, cur_seqs = cursor_tables(asset_dir)
-    tab["curposes"] = rb.alloc(ANIM_REGIONS, poses, "title cursor: 63 poses (7 faces x 9 heads), 4 OBJ tiles each")
+    tab["curposes"] = put(poses, "title cursor: 63 poses (7 faces x 9 heads), 4 OBJ tiles each")
     tab["curpal"] = rb.alloc(ANIM_REGIONS, cur_pal, "title cursor: OBJ palette 0, colors 1-15")
     tab["cursteps"] = rb.alloc(ANIM_REGIONS, cur_steps, "title cursor: sequence step per animation frame")
     tab["curseqs"] = rb.alloc(ANIM_REGIONS, cur_seqs, "title cursor: head sequences (4 looks around, confirmation)")
     if (tab["curposes"] & 0xFFFF) + len(poses) > 0x10000:
         raise BuildError("title cursor poses cross a bank")
+    packed = unpack.store(rb, ANIM_REGIONS, pack_, unpack.wram(len(pack_)), "title: sky, maps, Yellow's poses, the cursor's")
     region = next(r for r in (rb.regions[n] for n in ANIM_REGIONS) if r.free() >= 0x800)
     defines = {"ORG": f"${region.cursor:06X}", "SET": str(SET), "CURY": f"${0xA0 - TEXT_SHIFT:02X}",
                "PLAYERS_ARR": str(PLAYERS_ARR),
@@ -210,6 +218,7 @@ def apply(rb, asset_dir, out_dir, starts, version_text, boot=None, cache_dir=Non
                "CURHEADS": str(CURSOR_HEADS), "CURSEQLEN": str(len(CURSOR_SEQS[0])),
                "CURANIM": str(CURSOR_ANIM_FRAMES), "CURIDLE": str(CURSOR_IDLE_FRAMES),
                "CUREYE": str(CURSOR_CONFIRM_EYE), "CURCONFIRM": str(len(CURSOR_SEQS))}
+    defines.update(unpack.defs("TPK", packed))
     defines.update({k: str(v) for k, v in anim["consts"].items()})
     if title_anim.SCRATCH != 2 or title_anim.ALTREC != 8 or anim["consts"]["NCHAR"] > 8:
         raise BuildError("title: asm/title_anim.asm expects 2 scratch areas, 8-byte !ALT records and at most 8 characters")
@@ -245,8 +254,8 @@ def apply(rb, asset_dir, out_dir, starts, version_text, boot=None, cache_dir=Non
     glyphs = rb.le16(BG3_CHR + VERSION_TILE * 8) + rb.le16(len(ver_tiles)) + rb.le24(ver_addr) + bytes([0x83])
     arc_entry = glyphs + glyphs
     if boot:
-        boot_addr = rb.alloc(["music_ff", "bulk"], boot["tiles"], "boot logo: BG1 4bpp tiles (raw)")
-        arc_entry += rb.le16(0x0000) + rb.le16(len(boot["tiles"])) + rb.le24(boot_addr) + bytes([0x82])
+        boot_addr = rb.alloc(["music_ff", "bulk"], lz.compress(boot["tiles"]), "boot logo: BG1 4bpp tiles (LZ)")
+        arc_entry += rb.le16(0x0000) + rb.le16(len(boot["tiles"])) + rb.le24(boot_addr) + bytes([0x02])
     arc_table = rb.alloc("e3_tables", arc_entry,
                          "set 5 archive table (1, 2 = version glyphs, 3 = boot logo)")
 
@@ -270,6 +279,7 @@ def apply(rb, asset_dir, out_dir, starts, version_text, boot=None, cache_dir=Non
             arrangement(32, 28, 0, 0, boot["words"]) if boot else arr3]
     arrs += options.arrangements(arrangement, discord, qr)       # 6 OPTIONS, 7 QR, 8 title menu, 9 GAME MODES
     arrs += achievements.arrangements(arrangement)              # 10-12 RESET SAVE box
+    arrs += options.late_arrangements(arrangement, discord)     # 13 GAME MODES with BOSS RUSH
     blob = bytearray(2 * len(arrs)) + b"".join(arrs)
     arr_table = rb.alloc("bulk", bytes(blob),
                          "set 5 arrangement table: 3 (version, BG3), 4 (1-4 PLAYER GAME, BG3), 5 (boot logo), "

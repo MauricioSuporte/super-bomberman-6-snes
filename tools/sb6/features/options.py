@@ -31,6 +31,7 @@ from .achievements import ARR_FIRST as ARR_RESET, RESET_BOX, RESET_DONE_FRAMES, 
 from .title_text import text_tiles
 
 SUBMENU, QRMENU, MODES = 3, 4, 5   # $1036 values: 0 the title menu, 1 players, 3 OPTIONS, 4 modal, 5 GAME MODES
+ARR_RUSH = 13                     # after the reset box's (features/achievements.py)
 ARR_OPTIONS, ARR_QR, ARR_TOP, ARR_MODES = 6, 7, 8, 9   # set 5 arrangements (features/title.py builds the table)
 QR_SCALE = 4                      # pixels per module: one BG3 tile = 2 x 2 modules
 QR_TILES = (20, 20)               # arrangement size in tiles (even width, quiet zone >= 4 modules)
@@ -51,6 +52,7 @@ SB5_LETTERS = {"I": (0x2128, 0x2127), "S": (0x2129, 0x212B), "O": (0x2116, 0x211
 SUB_W = 12                        # menu arrangements' width (ACHIEVEMENTS)
 # Unity's TitleScreenController menus (Main, GameModes, Options) as far as the hack has them
 MENUS = {"top": ("GAME MODES", "ACHIEVEMENTS", "OPTIONS"), "modes": ("NORMAL GAME", "BATTLE GAME"),
+         "rush": ("NORMAL GAME", "BATTLE GAME", "BOSS RUSH"),   # once the Boss Rush is open (features/modes.py)
          "options": ("DISCORD", "RESET SAVE")}
 
 # SB5's menu block (title.py moves it up 7 rows, coop.py makes it 8 rows high): FF 91 x y w h layer.
@@ -121,9 +123,9 @@ def glyphs(asset_dir, first_tile, rom=None):
 
     D, C, H and V are drawn (title_text.ART, SB5's letter style); the others are SB5's own menu tiles (set 4
     arrangement 5). The QR uses one tile per 2 x 2 modules (16 tiles)."""
-    art, top, bottom = text_tiles("DCHV", first_tile, ATTR, art=True)
+    art, top, bottom = text_tiles("DCHVU", first_tile, ATTR, art=True)
     d, c = (0x2117, bottom[0]), (0x211B, bottom[1])     # tops: SB5's B/R/P and G tiles
-    letters = dict(SB5_LETTERS, D=d, C=c, H=(top[2], bottom[2]), V=(top[3], bottom[3]))
+    letters = dict(SB5_LETTERS, D=d, C=c, H=(top[2], bottom[2]), V=(top[3], bottom[3]), U=(top[4], bottom[4]))
     blank = 0x2105                                       # SB5's blank cell in the menu text
     menus = {}
     for name, words in MENUS.items():
@@ -204,6 +206,11 @@ def arrangements(arrangement, menus, qr):
     return [arr("options"), arrangement(QR_TILES[0], QR_TILES[1], QR_POS[0], QR_POS[1], qr), arr("top"), arr("modes")]
 
 
+def late_arrangements(arrangement, menus):
+    """Arrangement ARR_RUSH: GAME MODES with BOSS RUSH."""
+    return [arrangement(SUB_W, 2 * len(MENUS["rush"]), MENU_X, MENU_Y, menus["rush"])]
+
+
 def _skip_if_not(addr, value, body):
     """`5D addr 86 value 49 n` + body: body runs when [addr] == value."""
     if len(body) > 127:                 # the skip is signed: 128+ jumps back
@@ -244,7 +251,13 @@ def apply(rb, title_set, scene_record):
     def menu(arr, m, item, last):
         return MENU_CLEAR + draw(arr) + _set(0x1036, m) + _set(0x1032, item) + _set(0x1037, last) + cursor_y
 
-    open_modes = menu(ARR_MODES, MODES, 0, 1)
+    md = lambda n, fill=b"": bytes([0xFF, 0x1A, 0xF3, n]) + fill          # asm/modes.asm
+    three = menu(ARR_RUSH, MODES, 0, 2)
+    two = menu(ARR_MODES, MODES, 0, 1)
+    open_modes = md(0x33) + bytes([0x49, len(three) + 2]) + three + bytes([0x45, len(two)]) + two
+    # GAME MODES' items: 0 / 2 (NORMAL GAME / BOSS RUSH) both open the players menu; the op keeps which one
+    rb.patch(0xC718AF, bytes.fromhex("5D 32 10 86 00"), md(0x34, b"\x00"),
+             "title: BOSS RUSH is GAME MODES' item 2 (asm/modes.asm)")
     open_opts = menu(ARR_OPTIONS, SUBMENU, 0, 1)
     # ACHIEVEMENTS: the scene (as SB5's OPTIONS did: flag 6, the mode, then the task waits for the fade-out)
     # ($1036 = 4 on the way back: the call site ends the task at $C7:1AA3 as SB5's OPTIONS did)
@@ -265,7 +278,7 @@ def apply(rb, title_set, scene_record):
                + _skip_if_not(0x1036, SUBMENU, _skip_if_not(0x1032, 0, show + loop + close + b"\x00"))
                + _skip_if_not(0x1036, SUBMENU, _skip_if_not(0x1032, 1, bytes([0x24]) + rb.le24(s_reset)))
                + b"\x00")
-    s_confirm = rb.alloc("bulk", confirm, "script: title menus (features/options.py)")
+    s_confirm = rb.alloc("free_c7_options", confirm, "script: title menus (features/options.py)")
 
     # $C7:18D5: 5D 36 10 86 00 49 11 5D 32 10 86 02 49 0A 06 06 0F 0B 44 B9 01 (OPTIONS -> mode $0B)
     old = bytes.fromhex("5D 36 10 86 00 49 11 5D 32 10 86 02 49 0A 06 06 0F 0B 44 B9 01")
@@ -285,7 +298,7 @@ def apply(rb, title_set, scene_record):
               + _skip_if_not(0x1036, 1, back_sfx + open_modes + b"\x00")
               + _skip_if_not(0x1036, MODES, back_sfx + menu(ARR_TOP, 0, 0, 2) + b"\x00")
               + _skip_if_not(0x1036, SUBMENU, back_sfx + menu(ARR_TOP, 0, 2, 2)) + b"\x00")
-    s_back = rb.alloc("bulk", back_s, "script: title B in the SB6 menus (features/options.py)")
+    s_back = rb.alloc("free_c7_options", back_s, "script: title B in the SB6 menus (features/options.py)")
     # Attract demo: SB5's title timer ($C5:6ECA, 30 x 64 frames without new input, then $C5:6EF3
     # switches to a demo mode) would cut a QR scan short. Its "new action?" test (JSR $6F2C) answers
     # yes while the title (mode 2) shows menu 3 or more (OPTIONS, QR / box, GAME MODES). M 8-bit, DBR in WRAM range.

@@ -46,6 +46,12 @@ Suites (tools/qa/suites.py has the scenarios and the ids they look for):
            (4 sets), the HUD during and after the pause menu; every stage again with 4 other characters / colors
            (all 9 characters over World 1) and every seat given items; every stage, on foot and on Louies: the
            seats walk into the top row (two under the lives tab) and pass under the HUD (no sprite pixel in it)
+  rules    1-1 with 4 players on each difficulty and in a Boss Rush: a dead seat back at once (EASY), out (NORMAL, HARDCORE,
+           Boss Rush), back with Start for a life (HARD); everybody dead: the stage again, or GAME OVER (HARDCORE)
+  modes    the title's side of them with one player (tools/modes_check.py): the difficulty page and its locks, the save file,
+           lives, enemies' hits and speed, GAME OVER / CONTINUE, the whole Boss Rush on 4 difficulties (order, loadout, time,
+           best times in battery RAM), every achievement / character these unlock
+  wram     nothing writes the WRAM where a stage's packed data is opened ($7F:1000-$DFFF, features/unpack.py)
   wmap     every stage with a pause: RETURN TO WORLD MAP -> YES, the map's 7 stage markers drawn from the
            marker sheet (SB5 loaded it with the stage's last sprite width: 1-3 showed stage tiles); the map
            music: ZONE1 on SB1's driver (its song's samples, the move SFX), ZONE2 (R) on SB2's
@@ -105,7 +111,7 @@ ROOT = engine.ROOT
 JOBS = int(os.environ.get("JOBS", "6"))
 SLOW = {"perf", "flames"}
 EXTERNAL = {"perf": ["tools/coop4_check.py"], "flames": ["tools/flame_check.py"], "menus": ["tools/menu_check.py"],
-            "ach": ["tools/ach_check.py"]}
+            "ach": ["tools/ach_check.py"], "modes": ["tools/modes_check.py"]}
 
 
 def _jobs():
@@ -150,6 +156,8 @@ def _jobs():
     out["fx"] += [(S.stage_fx(st), S.w3_visibility(st), S.w3_visibility_eval(st),
                    f"s{st:02X}_w3visible") for st in (*range(0x2B,0x32), 0x6C)]
     out["fx"] += [(S.stage_fx(st), S.pierce_scenarios(st), S.pierce_eval(st), f"s{st:02X}_4p_pierce") for st in S.STAGES]
+    out["rules"] = [(S.stage_fx(0x0D), S.rules_scenarios(v), S.rules_eval(v), f"s0D_4p_rules_{v}") for v in S.RULES]
+    out["wram"] = [(S.stage_fx(st), S.wram_scenarios(st), S.wram_eval(st), f"s{st:02X}_4p_wram") for st in S.STAGES]
     out["hud"] = [(S.stage_fx(st), S.hud_scenarios(st), S.hud_eval(st), f"s{st:02X}_4p_hud") for st in S.STAGES]
     out["hud"].append((S.out_fx(0x0D), S.hud_out_scenarios(), S.hud_out_eval, "s0D_4p_hud_out"))
     out["hud"].append((S.stage_fx(0x0D), S.hud_dead_scenarios(), S.hud_dead_eval, "s0D_4p_hud_dead"))
@@ -201,7 +209,7 @@ def _jobs():
                  (f, S.po_mix_scenarios(), S.po_mix_eval(f.mounts, f in S.PO_MIX_FX), f.name) for f in S.PO_MIX_FX + S.PO_NEXT_FX] + [
                  (f, S.po_sfx_scenarios(400 if f.stage in (0x68, S.SUN_STAGE, S.VENUS_STAGE) else 0, f.stage in (S.SUN_STAGE, S.VENUS_STAGE),
                                                 3 if f.stage in (0x26, S.SUN_STAGE, S.VENUS_STAGE) else 1, f.stage in (0x26, 0x31),
-                                                f.stage in (0x10, 0x11, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F, 0x30)), S.po_sfx_eval(f.stage), f"{f.name}_sfx") for f in S.PO_SFX_FX]
+                                                f.stage in (0x10, 0x11, 0x25, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F, 0x30)), S.po_sfx_eval(f.stage), f"{f.name}_sfx") for f in S.PO_SFX_FX]
     out["items"].append((S.FX_A, S.magnet_scenarios(), S.magnet_eval(S.FX_A), f"{S.FX_A.name}_magnet"))
     out["items"].append((S.LA_FX, S.magnet_louie_scenarios(), S.magnet_louie_eval, "s0D_la_magnet"))
     out["louies"] = [(S.LA_FX, S.louie_scenarios_a(), S.louie_eval("a")), (S.LB_FX, S.louie_scenarios_b(), S.louie_eval("b")),

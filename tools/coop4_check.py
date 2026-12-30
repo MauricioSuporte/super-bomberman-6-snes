@@ -3,6 +3,7 @@
 
     python tools/coop4_check.py [STAGE_HEX ...]          (default: the whole campaign)
     COOP4_HEARTS=1 python tools/coop4_check.py 6C       (normal damage, hearts replenished)
+    COOP4_DIFF=2 python tools/coop4_check.py             (on HARD: enemies 1.5 times as fast, 2 hits)
     PLAYERS=3 python tools/coop4_check.py 18            (2-4 players; default 4)
 
 Runs tools/mesen/stage_test.lua with tools/mesen/coop4_check.lua on build/Super Bomberman 6.sfc (4 seats, nobody

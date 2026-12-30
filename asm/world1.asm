@@ -823,6 +823,7 @@ rival_stats:
     rtl
 .found:
     lda.l .hp,x
+    jsl !MD_RIVAL               ; (HARD: one more)
     sta $1662+4
     lda.l .fire,x
     sta $17CA+4
@@ -872,7 +873,22 @@ boss_row:
     asl a
     tay
     cpx #$04
+    beq .rival
+    bcs .stock
+    lda $16C2,x                 ; a character past SB5's ten (features/bombers.py EXTRA_CHARS)
+    cmp #!XBASE
     bne .stock
+    lda.l !XSEAT,x
+    beq .stock
+    phx
+    tyx
+    lda.l !XTAB,x
+    sta $AB
+    lda.l !XTAB+1,x
+    sta $AC
+    plx
+    rtl
+.rival:
     lda.l $7E1031
     cmp #!RIVAL5                ; 3-7 / 3-8: the Pretty Bomber's table
     beq .two
@@ -1882,6 +1898,7 @@ rows:
 ; leads to ($1031, written by the door's op 0F / exit_task / the clown), so the next stage is open on the map
 ; after a reset too (1-6 -> 1-7); the stage played when $1031 is not a stage
 stage_last:
+    jsl !MD_CLEAR               ; (unlocks, dead seats, the Boss Rush's next stage: asm/modes.asm)
     lda $1031
     cmp #$0D
     bcc .played

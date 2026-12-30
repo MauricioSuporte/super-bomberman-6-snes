@@ -180,7 +180,7 @@ def track_bytes(events):
     return b"MTrk" + struct.pack(">I", len(data)) + data
 
 
-def write(v):
+def write(v, name=None):
     bpm, bars, tracks = VERSIONS[v]()
     tempo = round(60e6 / bpm)
     chunks = [track_bytes([(0, b"\xFF\x51\x03" + tempo.to_bytes(3, "big")), (0, b"\xFF\x58\x04\x04\x02\x18\x08"),
@@ -191,7 +191,7 @@ def write(v):
             ev.append((round(s * 24), bytes([0x90 | ch, n, vel])))
             ev.append((round((s + ln) * 24) - 2, bytes([0x80 | ch, n, 0])))
         chunks.append(track_bytes(ev))
-    out = os.path.join(OUT_DIR, f"achievements_{v}.mid")
+    out = os.path.join(OUT_DIR, f"{name or 'achievements_' + v}.mid")
     os.makedirs(OUT_DIR, exist_ok=True)
     with open(out, "wb") as f:
         f.write(b"MThd" + struct.pack(">IHHH", 6, 1, len(chunks), DIV) + b"".join(chunks))

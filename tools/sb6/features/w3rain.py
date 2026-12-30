@@ -187,13 +187,13 @@ def apply(rb):
     tab.append(len(body))
     head = 2 * len(tab)
     blob = len(chr_) + head + len(body)
-    at = rb.alloc(REGION, bytes(blob), "World 3: 3-1's rain (features/w3rain.py): tiles, frames")
+    from . import unpack, world3
+    at = unpack.stage_put(world3.FIRST, bytes(blob), "World 3: 3-1's rain (features/w3rain.py): tiles, frames")
     if (at & 0xFFFF) + blob > 0x10000:
         raise BuildError("3-1's rain crosses a bank")
     base = (at & 0xFFFF) + len(chr_) + head       # [a frame's entries, those on the panel, on the text, its ripples, those on the panel] ... the last one's end
     tab = b"".join(w(base + a) for a in tab)
-    o = at & 0x3FFFFF
-    rb.d[o:o + blob] = chr_ + tab + body
+    unpack.stage_write(world3.FIRST, at, chr_ + tab + body)
     most = max(4 * len(f) + 6 * len(r) for f, r in frames)
     print(f"3-1's rain: {DROPS} drops in {LOOP} frames, {n} BG3 tiles, {blob} bytes; a frame sends "
           f"{sum(4 * len(f) for f, _ in frames) / LOOP:.0f} bytes (at most {most}), "

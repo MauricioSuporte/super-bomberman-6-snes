@@ -49,7 +49,24 @@ FX_A = Fixture("w1_0D_A", picks=((0, 0), (1, 1), (2, 2), (5, 3)))
 FX_B = Fixture("w1_0D_B", picks=((3, 1), (4, 2), (6, 1), (0, 4)))
 FX_C = Fixture("w1_0D_C", picks=((7, 30), (1, 0), (7, 3), (2, 5)))
 FX_D = Fixture("w1_0D_D", picks=((8, 0), (7, 1), (8, 6), (0, 2)))
-CHAR_FX = (FX_A, FX_B, FX_C, FX_D)
+# (a pick's character = its cell of the character select; the 11th, Bonsaber Bomber, is SB5's character 9 with tables of its
+# own: features/bombers.py EXTRA_CHARS, sheet char12)
+FX_E = Fixture("w1_0D_E", picks=((9, 0), (10, 0), (10, 30), (9, 5)))
+CHAR_FX = (FX_A, FX_B, FX_C, FX_D, FX_E)
+
+
+def sheet_char(cell):
+    """The sheet of a cell of the character select."""
+    from sb6.features import bombers
+    return bombers.PICK_CHARS[cell]
+
+
+def stock_char(cell):
+    """$16C2 of a seat that chose this cell."""
+    from sb6.features import bombers
+    c = bombers.PICK_CHARS[cell]
+    return bombers.EXTRA_BASE if c in bombers.EXTRA_CHARS else c
+DIFF = 0x1FCA2                          # asm/modes.asm: 0 EASY, 1 NORMAL, 2 HARD (limited lives), 3 HARDCORE; 1 in the fixtures
 QUAD = ((3, 3), (11, 3), (3, 9), (11, 9))          # each seat's own 5 x 5 arena in 1-1 (no shared flames)
 STAGES = {0x0D: "1-1", 0x11: "1-2", 0x18: "1-3", 0x10: "1-4", 0x17: "1-5", 0x67: "1-6", 0x68: "1-7",
           0x1C: "2-1", 0x23: "2-2", 0x24: "2-3", 0x27: "2-4", 0x25: "2-5", 0x26: "2-6", 0x6A: "2-7", 0x6C: "3-8",
@@ -107,7 +124,7 @@ def picker_eval(fx):
         slots = l.value("slots")
         cg = l.value("cg")
         for s, (c, k) in enumerate(fx.picks):
-            res.ok(f"P{s + 1} character {c}", chars[s] == c, f"$16C2 = {chars[s]}")
+            res.ok(f"P{s + 1} character {c}", chars[s] == stock_char(c), f"$16C2 = {chars[s]}")
         res.ok("4 different palettes", len(set(pals[:4])) == 4, " ".join(f"{p:02X}" for p in pals[:4]))
         pk = boot.get("picker_cg")
         for s in range(4):
@@ -187,7 +204,7 @@ def anim_scenarios():
 
 
 def anim_eval(fx):
-    chars = {s: c for s, (c, _) in enumerate(fx.picks)}
+    chars = {s: sheet_char(c) for s, (c, _) in enumerate(fx.picks)}
 
     def poses(res, tag, name, logs):
         """One check per scenario: every seat's frames are poses of its character's sheet."""
@@ -362,7 +379,7 @@ def music_eval(stage):
             top = sorted(range(256), key=lambda p: -pages[p])[:3]
             res.ok(f"{STAGES[stage]}: music plays (voices sounding)", busy >= frames // SPARSE.get(stage, 2),
                    f"{busy} of {frames} frames with a voice sounding")
-            res.ok(f"{STAGES[stage]}: the save menu stream was released (SPC PC never $70xx-$77xx)",
+            res.ok(f"{STAGES[stage]}: no stream runs (SPC PC never $70xx-$77xx)",
                    not any(pages[0x70:0x78]),
                    "PC pages " + " ".join(f"${p:02X}:{pages[p] * 4}" for p in top))
         else:
@@ -374,8 +391,8 @@ def music_eval(stage):
             res.ok("title: music streams ($0100 = 1, SPC PC in the stream driver $70xx-$77xx)", t and t[0] == 1 and 0x70 <= t[1] < 0x78,
                    f"$0100 = {t[0] if t else '?'}, SPC PC page ${t[1] if t else 0:02X}")
             p = boot.get("picker_music")
-            res.ok("character selection (before the save files): the save menu music streams ($010A = 2, $0100 = 1)",
-                   p and p[0] == 2 and p[1] == 1, f"$010A = {p[0] if p else '?'}, $0100 = {p[1] if p else '?'}")
+            res.ok("character selection (before the save files): the save menu song plays ($010A = 2, $019C = 1)",
+                   p and p[0] == 2 and p[1] == 1, f"$010A = {p[0] if p else '?'}, $019C = {p[1] if p else '?'}")
             m = boot.get("menu_music")
             res.ok("Normal Game menu after the picker: save menu music ($010A = 2)", m and m[0] == 2,
                    f"$010A = {m[0] if m else '?'}")
@@ -487,7 +504,7 @@ def spawn_eval(stage):
 # c4_tail). $1D25 was co-op's participant mask then ($04): it left !count ($0129) 1 and a stage with no bomber,
 # retried forever. Continue (Start on the game over screen and the world map) must bring the 4 seats back.
 def gameover_scenarios():
-    st = [[5, "poke", 0x1D23, 0]] + [[400 + 120 * i, "burn", 30, s] for i, s in enumerate((0, 1, 3, 2))]
+    st = [[5, "poke", 0x1D23, 0], [5, "poke", DIFF, 2]] + [[400 + 120 * i, "burn", 30, s] for i, s in enumerate((0, 1, 3, 2))]
     st += [[k, "read", "m", 0x1031, 1] for k in range(0, 2100, 10)]
     st += [[k, "read", "c", 0x0129, 4] for k in range(0, 2100, 10)]
     st += [[k, "read", "o", 0x17FA, 4] for k in range(0, 2100, 10)]
@@ -585,7 +602,7 @@ def b16_eval(fx):
 # y = row * 16 ($182A / $1872); intro phase $7F:FBD4 (3 = the stands blink, then 0 / 1 the Golden walks in).
 def b16_out_scenarios():
     st = [[0, "read", "sx", 0x4E8D, 4], [0, "read", "sy", 0x4EA5, 4], [0, "read", "x0", 0x182A, 4],
-          [0, "read", "y0", 0x1872, 4], [265, "poke", 0x1D23, 3], [270, "pad", 2, "start", 3], [300, "pad", 3, "start", 3]]
+          [0, "read", "y0", 0x1872, 4], [265, "poke", 0x1D23, 3], [265, "poke", DIFF, 2], [270, "pad", 2, "start", 3], [300, "pad", 3, "start", 3]]
     st += [[k, "burn", 10, 4] for k in range(400, 3000, 150)]
     st += [[k, "pad", s, ("left", "right", "up", "down")[s], 20] for k in range(340, 1200, 40) for s in range(4)]
     st += [[k, "read", "iph", 0x1FBD4, 1] for k in range(0, 3600, 5)]
@@ -1217,7 +1234,8 @@ LOUIE_KINDS = (0, 2, 4, 5)                # three riding animation groups
 RIDE_UP = (0x08, 0x0C, 0x10, 0x14)
 HOLD_SKIP = range(0x16, 0x1B)             # death, jumping onto / thrown off a Louie: left alone
 MOUNT0 = 19                               # mount actors = seat + $0128 (19 with 4 players)
-LOUIE_FROM = 105                          # stage frame from which a Louie's facing is checked
+LOUIE_FROM = 113                          # stage frame from which a Louie's facing is checked (the load is 7-9 frames longer since
+                                          # the stages' data is stored packed, features/unpack.py)
 HOLD_GRACE = 6
 
 
@@ -1325,7 +1343,7 @@ def hold_eval_for(stage, fx):
 # Every chameleon (asm/chameleon.asm, state $7F:F800: set up +$000 = 1, phase +$018: 0 frog, 1 copy, 2 changing) has
 # sprites on its spot ($182A/$1872 + (0-24, 0-32) in OAM) every frame while alive, as a frog, a copy of a player or
 # changing (SB5's stand routine blanked the id $049F every few frames: copies walked unseen until they turned).
-CHAM_FX = (Fixture("s18_4p_chamA", stage=0x18, ready=120, picks=((0, 0), (7, 1), (1, 2), (0, 3))),
+CHAM_FX = (Fixture("s18_4p_chamA", stage=0x18, ready=120, picks=((9, 0), (7, 1), (1, 2), (10, 3))),
            Fixture("s18_4p_chamB", stage=0x18, ready=120, picks=((3, 1), (4, 2), (6, 1), (8, 4))))
 
 
@@ -1396,7 +1414,7 @@ def one_fx(stage):
 def spawn_out_scenarios(stage, out=(2, 3)):
     t = 600 if stage in (0x68, 0x6A, 0x26, 0x6C) else 270     # (1-7 / 2-7 / 2-6: the boss's intro holds every pad, Start too)
     st = [[k, "spawn"] for k in range(0, 260, 5)]
-    st += [[t - 5, "poke", 0x1D23, 3]] + [[t + 30 * i, "pad", s, "start", 3] for i, s in enumerate(out)]
+    st += [[t - 5, "poke", 0x1D23, 3], [t - 5, "poke", DIFF, 2]] + [[t + 30 * i, "pad", s, "start", 3] for i, s in enumerate(out)]
     end = t + 30 * len(out) + 40
     if stage == SUN_STAGE:           # 2-7: the Sun Mask at the top middle, no wink / kiss: its bounce reaches a seat that stands
         st += [[k, "poke", 0x1E000 + i, v] for k in range(300, end, 4) for i, v in ((0x0B, 0x78), (0x0D, 0x48), (0xB9, 0x7F))]
@@ -1983,7 +2001,7 @@ def pierce_eval(stage):
 # types, kick / bomb pass, punch, glove, heart, soft block pass) and the lives digit; with P3/P4 out of the
 # stage their blocks are empty until they join with Start.
 HUD_ON = 0x1FB40                     # asm/hud.asm !on ($A5 = shown); poke / read: >= $10000 = bank $7F
-HUD_READS = (("bombs", 0x4EBD, 4), ("ab", 0x4ED5, 4), ("on", HUD_ON, 1), ("picks", 0x1FF00, 16))
+HUD_READS = (("diff", 0x1FCA2, 1), ("bombs", 0x4EBD, 4), ("ab", 0x4ED5, 4), ("on", HUD_ON, 1), ("picks", 0x1FF00, 16))
 # (frame, seat, item): SB5 item ids (features/items.py ICONS)
 HUD_ITEMS = ((300, 0, 0x01), (300, 1, 0x0B), (300, 2, 0x10), (300, 3, 0x14),
              (310, 0, 0x0E), (310, 1, 0x11), (310, 2, 0x06), (310, 3, 0x03),
@@ -2002,23 +2020,23 @@ def hud_scenarios(stage):
     sc = [Scenario("h_base", 410, steps=st)]
     if stage == 0x0D:
         st = [[1, "invincible", 1]] + [[k, "item", s, i] for k, s, i in HUD_ITEMS]
-        st += [[330, "poke", 0x1D23, 4]] + _hud_shot(370, "items")
+        st += [[330, "poke", 0x1D23, 4], [330, "poke", DIFF, 2]] + _hud_shot(370, "items")
         sc.append(Scenario("h_items", 375, steps=st))
     return sc
 
 
 def hud_var_fx(stage):
     """Every stage with other characters / colors than stage_fx's: each stage 4 different characters of the
-    character select's 9 (all 9 over World 1) and colors spread over their first 25."""
+    character select's 11 (all of them over World 1) and colors spread over their first 25."""
     i = list(STAGES).index(stage)
     return Fixture(f"s{stage:02X}_4p_hudvar", stage=stage, ready=120,
-                   picks=tuple(((i + 2 * s) % 9, (5 * i + 7 * s + 3) % 25) for s in range(4)))
+                   picks=tuple(((i + 2 * s) % 11, (5 * i + 7 * s + 3) % 25) for s in range(4)))
 
 
 def hud_var_scenarios(stage):
     """The HUD with those picks, then every seat given items (as 1-1's h_items) on this stage."""
     st = [[1, "invincible", 1]] + _hud_shot(HUD_SHOT, "base")
-    st += [[k + 40, "item", s, i] for k, s, i in HUD_ITEMS] + [[370, "poke", 0x1D23, 4]] + _hud_shot(410, "items")
+    st += [[k + 40, "item", s, i] for k, s, i in HUD_ITEMS] + [[370, "poke", 0x1D23, 4], [370, "poke", DIFF, 2]] + _hud_shot(410, "items")
     return [Scenario("h_var", 415, steps=st)]
 
 
@@ -2069,7 +2087,7 @@ def hud_pause_scenarios():
 def hud_dead_scenarios():
     """1-1 with no life left: P2 dies (its own bomb, the start shield off), then P1 pauses and resumes; no DMA into
     VRAM on a visible line meanwhile (vramlate: lost on the console), the HUD drawn again whole (P2's GAME OVER)."""
-    st = [[1, "vramlate"], [5, "poke", 0x1D23, 0], [200, "pad", 1, "a", 3]]
+    st = [[1, "vramlate"], [5, "poke", 0x1D23, 0], [5, "poke", DIFF, 2], [200, "pad", 1, "a", 3]]
     st += [[k, "poke", 0x15A3, 1] for k in range(190, 260, 2)] + [[k, "poke", 0x170B, 0] for k in range(190, 260, 2)]
     st += [[450, "pad", 0, "start", 3], [526, "pad", 0, "start", 3]] + _hud_shot(620, "dead") + _hud_shot(684, "dead2")
     return [Scenario("h_dead", 690, steps=st, invincible=False)]
@@ -2092,12 +2110,12 @@ def hud_dead_eval(logs, boot, tag):
 
 
 def hud_out_scenarios():
-    st = [[1, "invincible", 1], [5, "poke", 0x1D23, 3]] + _hud_shot(HUD_SHOT, "out")
+    st = [[1, "invincible", 1], [5, "poke", 0x1D23, 3], [5, "poke", DIFF, 2]] + _hud_shot(HUD_SHOT, "out")
     st += _hud_shot(HUD_SHOT + 64, "out2")             # PUSH START's other blink phase
     st += [[380, "pad", 2, "start", 3]] + _hud_shot(470, "join")
-    st += [[480, "poke", 0x1D23, 0]] + _hud_shot(540, "over")     # no life left: P4 (out) shows GAME OVER,
+    st += [[480, "poke", 0x1D23, 0], [480, "poke", DIFF, 2]] + _hud_shot(540, "over")     # no life left: P4 (out) shows GAME OVER,
     st += _hud_shot(604, "over2")                                  # blinking as PUSH START
-    st += [[620, "poke", 0x1D23, 1]] + _hud_shot(668, "life") + _hud_shot(732, "life2")   # a life: PUSH START
+    st += [[620, "poke", 0x1D23, 1], [620, "poke", DIFF, 2]] + _hud_shot(668, "life") + _hud_shot(732, "life2")   # a life: PUSH START
     return [Scenario("h_out", 740, steps=st)]
 
 
@@ -2125,7 +2143,7 @@ def _hud_recs(d, l, name):
         act = d.wram[0x17FA + s] < 0x80 and not d.wram[0x15A2 + s] & 0x80
         recs.append(hud.record(act, d.wram[0x17CA + s], d.wram[0x15D2 + s] | d.wram[0x15EA + s] << 8, bombs[s], ab[s],
                                d.wram[0x167A + s], d.wram[0x1662 + s], d.wram[0x0069], d.wram[0x1D23]))
-    return recs, min(d.wram[0x1D23], 9)
+    return recs, min(d.wram[0x1D23], 9) if l.value(f"{name}_diff")[0] >= 2 else hud.NO_END
 
 
 def _hud_screen(res, label, tag, sc, name, l):
@@ -2881,10 +2899,11 @@ def w32_scenarios():
     en += [[k, "read", nm, a, c] for k in range(200, 1500, 4) for nm, a, c in
            (("t", 0x16C2, 24), ("fl", 0x15A2, 24), ("x", 0x182A, 24), ("y", 0x1872, 24), ("wspd", 0x1F770, 24), ("map", 0x1052, 208))]
     # the Gashin of (1, 8) shut in (1, 7)-(1, 9), P1's bomb put on (1, 7)
-    ga = [[1, "invincible", 1]] + [[k, "cell", 16 * r + 1, v] for k in (200, 240) for r, v in ((6, 0x80), (7, 0), (8, 0), (9, 0), (10, 0x80))]
+    ga = [[1, "invincible", 1]] + [[k, "cell", 16 * r + 1, v] for k in range(40, 250, 15)
+                                    for r, v in ((6, 0x80), (7, 0), (8, 0), (9, 0), (10, 0x80))]
     # Drop before the earliest arrival. A bomb placed under Gashin is eaten
     # within one tick and never appears in a frame-end capture.
-    ga += [[270, "place", 0, 1, 7], [272, "pad", 0, "a", 3], [278, "place", 0, 3, 5]]
+    ga += [[264, "place", 8, 1, 9], [270, "place", 0, 1, 7], [272, "pad", 0, "a", 3], [278, "place", 0, 3, 5]]
     ga += [[k, "read", nm, a, c] for k in range(272, 470) for nm, a, c in
            (("t", 0x16C2, 24), ("x", 0x182A, 24), ("y", 0x1872, 24), ("wspd", 0x1F770, 24), ("bomb", 0x1052 + 0x71, 1), ("obj", 0x17FA, 24), ("map", 0x049F, 0x60))]
     return [Scenario("w32", n, steps=st), Scenario("w32cart", 1400, steps=ca), Scenario("w32heat", 700, steps=he),
@@ -3613,7 +3632,7 @@ REJOIN_AT, REJOIN_LEN = 270, 700
 
 
 def shield_rejoin_scenarios():
-    st = [[REJOIN_AT - 5, "poke", 0x1D23, 3], [REJOIN_AT, "pad", 2, "start", 3]]
+    st = [[REJOIN_AT - 5, "poke", 0x1D23, 3], [REJOIN_AT - 5, "poke", DIFF, 2], [REJOIN_AT, "pad", 2, "start", 3]]
     st += [[k, "read", "st", 0x15A2, 4] for k in range(REJOIN_AT - 10, REJOIN_LEN)]
     st += [[k, "read", "t", 0x170A, 4] for k in range(REJOIN_AT - 10, REJOIN_LEN)]
     return [Scenario("shield_rejoin", REJOIN_LEN, steps=st, invincible=False)]
@@ -4846,7 +4865,7 @@ SND_PUNCH, SND_BLACK, SND_PINK = (2, 0x38), (2, 0x35), (2, 0x23)   # sound reque
 #                                                                     the Black dash, SB5's pink jump
 GSLOT, GHOST_T = 104, 12
 ROW = 5                                       # a free row (odd): the tests clear it
-T0 = 60                                       # (these fixtures' main loop runs from scenario frame ~52: steps at T0 + k)
+T0 = 70                                       # (these fixtures' main loop runs from scenario frame ~60: steps at T0 + k)
 
 
 def _at(sc):
@@ -6405,5 +6424,95 @@ def b38_eval():
                f"{held[:1]} .. {held[-1:]}")
         res.ok("3-8: fade back to title after the hold", held and title is not None and
                CR.HOLD <= title - held[0][0] + held[0][1] <= CR.HOLD + 120, f"title frame {title}")
+        return res
+    return ev
+
+
+# ---------------------------------------------------------------- $7F:1000-$DFFF (features/unpack.py)
+# A screen's packed data lies there while it runs: nothing of the stage (bombs, explosions, items, the pause menu, bosses)
+# may write it.
+def wram_scenarios(stage):
+    st = [[1, "invincible", 1], [190, "wsnap"]]            # (the load is over: its last block, the HUD's, is open)
+    st += [[k + 7 * s, "pad", s, "a", 3] for k in range(10, 620, 60) for s in range(4)]
+    st += [[k + 5 * s, "pad", s, d, 20] for k, d in zip(range(20, 600, 60), ("left", "up", "right", "down") * 3) for s in range(4)]
+    st += [[640, "pad", 0, "start", 4], [700, "pad", 0, "start", 4], [790, "wcmp", "pages"]]
+    return [Scenario("wram", 800, steps=st)]
+
+
+def wram_eval(stage):
+    def ev(logs, boot, tag):
+        res = Result()
+        v = logs["wram"].value("pages")
+        res.ok(f"stage {stage:02X}: nothing writes $7F:1000-$DFFF (unpacked data) in 790 frames of play and a pause", v and v[0] == 0,
+               " ".join(f"{b:02X}" for b in v[1:40]) if v else "no value")
+        return res
+    return ev
+
+
+# Difficulties and Boss Rush with 4 players (asm/modes.asm; the menus' side: tools/modes_check.py). $7F:FCA0 block.
+BRUSH = 0x1FCA3                         # 2 = a Boss Rush runs
+SEAT_OBJ, SEAT_ST, SEAT_SHIELD = 0x17FA, 0x15A2, 0x170A
+RULES = {"easy": (0, 9, 0), "normal": (1, 9, 0), "hard": (2, 3, 0), "hardcore": (3, 0, 0), "rush": (1, 0, 2)}
+
+
+def _kill(k, seats):
+    """The seats hit by a flame at frame k, their shield off."""
+    st = []
+    for s in seats:
+        st += [[f, "poke", SEAT_SHIELD + s, 0] for f in range(k - 2, k + 3)] + [[f, "poke", SEAT_ST + s, 0x40] for f in range(k, k + 3)]
+    return st
+
+
+def rules_scenarios(level):
+    diff, lives, br = RULES[level]
+    setup = [[1, "poke", DIFF, diff], [1, "poke", BRUSH, br], [1, "poke", BRUSH + 1, 0], [1, "poke", 0x1D23, lives]]
+
+    def look(k, n):
+        return [[k, "read", f"{n}_o", SEAT_OBJ, 4], [k, "read", f"{n}_s", SEAT_ST, 4], [k, "read", f"{n}_l", 0x1D23, 1],
+                [k, "read", f"{n}_m", 0x1031, 1]]
+    one = setup + _kill(200, (1,)) + [[k, "read", f"d{k}", SEAT_OBJ + 1, 1] for k in range(256, 300)] + look(620, "wait") + [[630, "pad", 1, "start", 4]] + look(720, "start")
+    out = [Scenario("one", 730, steps=one, invincible=False)]
+    if level != "easy":
+        out.append(Scenario("all", 1100, steps=setup + _kill(200, (0, 1, 2, 3)) + look(1090, "end")
+                            + [[1090, "read", "load", 0x1662, 4], [1090, "read", "loadb", 0x4EBD, 4], [1090, "read", "loadf", 0x17CA, 4]],
+                            invincible=False))
+    return out
+
+
+def rules_eval(level):
+    def ev(logs, boot, tag):
+        res = Result()
+        diff, lives, br = RULES[level]
+        l = logs.get("one")
+        if not res.ok(f"{level}, 4 players: P2 dies: ran", l, ""):
+            return res
+
+        def alive(l, n):
+            o, st = l.value(f"{n}_o"), l.value(f"{n}_s")
+            return [not (a | b) & 0x80 for a, b in zip(o, st)]
+        others = [True, False, True, True]
+        got = {n: (alive(l, n), l.value(f"{n}_l")[0], l.value(f"{n}_m")[0]) for n in ("wait", "start")}
+        gone = [k for k in range(256, 300) if l.value(f"d{k}")[0] & 0x80]
+        res.ok(f"{level}: P2 hit at frame 200: dead", gone, f"out from {gone[:1]} to {gone[-1:]}")
+        back = level == "easy"
+        res.ok(f"{level}: P2 {'comes back at once' if back else 'stays out'} without Start, no life used",
+               got["wait"] == ([True] * 4 if back else others, lives, 0x0D), str(got["wait"]))
+        back = level in ("easy", "hard")
+        res.ok(f"{level}: P2's Start: {'in the game' if back else 'still out'}"
+               + (", one life of the party's less" if level == "hard" else ""),
+               got["start"] == ([True] * 4 if back else others, lives - (level == "hard"), 0x0D), str(got["start"]))
+        if level != "easy" and res.ok(f"{level}: everybody dies: ran", logs.get("all"), ""):
+            l = logs["all"]
+            mode, left = l.value("end_m")[0], l.value("end_l")[0]
+            if level == "hardcore":
+                res.ok("hardcore: everybody dead: GAME OVER", mode == 8, f"mode {mode:02X}")
+            else:
+                res.ok(f"{level}: everybody dead: the stage again, 4 players in it, lives {lives - (level == 'hard')}",
+                       mode == 0x0D and alive(l, "end") == [True] * 4 and left == lives - (level == "hard"),
+                       f"mode {mode:02X}, {alive(l, 'end')}, lives {left}")
+            if level == "rush":
+                res.ok("rush: ... with the loadout again (EASY: 5 hearts, 4 bombs, fire 4)", l.value("load") == b"\4" * 4
+                       and l.value("loadb") == b"\4" * 4 and l.value("loadf") == b"\4" * 4,
+                       f"{l.value('load').hex()} {l.value('loadb').hex()} {l.value('loadf').hex()}")
         return res
     return ev

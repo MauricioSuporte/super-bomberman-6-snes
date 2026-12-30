@@ -74,6 +74,7 @@ org !ORG
 ; ---------------------------------------------------------------------------
 ; Scripts.
 s_load:
+    db $FF,$1A,$F3,$31              ; Boss Rush off, NORMAL (asm/modes.asm; not back from the character selection)
     db $26,!SET,$27,$02             ; version glyphs (BG3)
     db $2A,$01                      ; the title's 128 BG colors
     db $26,$03,$27,$96,$2A,$08      ; SB5's BG3 font and text colors
@@ -116,6 +117,17 @@ s_accept:
 
 ; ---------------------------------------------------------------------------
 ; FF 1A F8-FA (from pick_op: A = the operand, M/X 8-bit, $0A-$0C = next op).
+unpack_scene:
+    phb
+    rep #$30                        ; the scene's data into $7F (features/unpack.py)
+    lda.w #!TPK_BANK
+    ldx.w #!TPK_SRC
+    ldy.w #!TPK_DST
+    jsl !UNPACK
+    sep #$30
+    plb
+    rts
+
 title_op:
     cmp #$FD
     bne +
@@ -155,6 +167,7 @@ endif
     ora #$0001
     sta.l !rng
     sep #$20
+    jsr unpack_scene
     lda #$00
     sta.l !done
     sta.l !final

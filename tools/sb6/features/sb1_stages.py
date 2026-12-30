@@ -1081,14 +1081,18 @@ def _anim_code(rb, anims):
     if not anims:
         return 0
     from .. import asar
+    from . import unpack
     rows = []                       # (each stage's pictures and flames: one allocation, in one bank; asm/stage_anim.asm
     regs = [r for r in ("free_cd_stage2", "free_cd_stage45", "obj_f9", "obj_f8", "free_c9_sheets", "free_c8_sheets",
                         "free_c7_sheets", "stream_ef", "objmap2", "free_cd_zone3", "bulk") if r in rb.regions]           # mvnb: up to 6 banks)
     for spec, a in anims:
         a["stored"] = b"" if spec.get("anim_unsent") and not a["hold"] else b"".join(a["frames"])   # (the Hall's chip: its
         data = a["stored"] + (a.get("flames") or b"")                    # tiles are written by asm/w3hall.asm, never from here)
-        at = rb.alloc(a.get("regs", regs), data, f"World 1: animated BG tiles of stage ${spec['stage']:02X} ({len(a['frames'])} x "
-                      f"{a['tiles']} tiles" + (", flames over its floor" if a.get("flames") else "") + ")")
+        name = (f"World 1: animated BG tiles of stage ${spec['stage']:02X} ({len(a['frames'])} x {a['tiles']} tiles"
+                + (", flames over its floor" if a.get("flames") else "") + ")")
+        at = unpack.stage_put(spec.get("anim_stages", (spec["stage"],)), data, name, need=False)
+        if at is None:
+            at = rb.alloc(a.get("regs", regs), data, name)
         rows.append((spec, a, at))
     banks = sorted({at >> 16 for _, _, at in rows})
     if len(banks) > 6:

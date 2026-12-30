@@ -555,6 +555,40 @@ TABLE["credm"] = dict(
             ((5, 36), 0x0B, None, .36, .10, .10), ((5, 37), 0x02, None, 1.36, .055, .046), (3, 0x22, 48, 0, .012, .012)])
 
 
+# The menus' songs (tools/compose_menus.py: original pieces in the mood of SB6 Unity's save file / Battle menu music, which
+# they replace: 2026-12-30). Tracks: 1 lead, 2 echo / harmony, 3 bass, 4-5 comping, 6 kick / snare / hat. Leads: odd
+# harmonics $13 ($24, ~10 ms attack: $27), saw-like $05 ($28), SB2's lead $04 ($04); flute $14 ($29); gains balanced by the voices' own loudness.
+_MENU_INST = {**_ACH_INST, 0x27: (0xFD, 0xE0, 0x13), 0x28: (0xFD, 0xE0, 0x05), 0x29: (0xFB, 0xE0, 0x14),
+              0x2A: (0xFF, 0xF0, 0x05), 0x04: (0xFF, 0xF2)}
+_MENU_GAIN = {     # (per track line, A-weighted loudness of each voice)
+    "battle_a": [0.0603, 0.0545, 0.11, 0.129, 0.018, 0.1116, 0.11, 0.0779],
+    "battle_b": [0.029, 0.0622, 0.11, 0.1271, 0.0355, 0.0613, 0.0441, 0.0779],
+    "battle_c": [0.1173, 0.0641, 0.11, 0.1536, 0.0183, 0.1137, 0.1147, 0.0779],
+    "save_a": [0.0292, 0.0429, 0.085, 0.1088, 0.0172, 0.1105, 0.1032, 0.0619],
+    "save_b": [0.0323, 0.0549, 0.085, 0.1404, 0.0186, 0.1184, 0.1236, 0.0743],
+    "save_c": [0.032, 0.0469, 0.085, 0.1196, 0.018, 0.1163, 0.1171, 0.0619],
+}
+
+
+def _menu(name, bpm, lead, second, comp, snare=1.0):
+    g = _MENU_GAIN.get(name, [.02] * 8)
+    per = lambda e: 48.4 if e == 0x0A else 48
+    return dict(midi=f"sound/compose/{name}.mid", row=_ach_row(bpm), level=0x148, beats=(0, 0, 128), inst=_MENU_INST,
+                release=0xB6,
+                tracks=[(1, lead, per(lead), 0, g[0] * .96, g[0]), (3, 0x26, 48, 0, g[1], g[1]),
+                        ((6, 36), 0x0B, None, .40, g[2], g[2]), ((6, 38), 0x02, None, snare, g[3], g[3] * .92),
+                        (2, second, per(second), 0, g[4] * .7, g[4] * 1.2), (4, comp, per(comp), 0, g[5] * 1.2, g[5] * .8),
+                        (5, comp, per(comp), 0, g[6] * 1.2, g[6] * .8), ((6, 42), 0x07, None, 1.7, g[7] * .8, g[7] * 1.1)])
+
+
+for _n, _a in {"save_a": (138, 0x27, 0x29, 0x0A), "save_b": (118, 0x24, 0x29, 0x0A), "save_c": (122, 0x23, 0x24, 0x0A),
+               "battle_a": (160, 0x28, 0x27, 0x0A), "battle_b": (148, 0x27, 0x28, 0x2A),
+               "battle_c": (132, 0x04, 0x27, 0x0A)}.items():
+    TABLE[_n] = _menu(_n, *_a)
+SAVE_VERSION, BATTLE_VERSION = "a", "a"     # the ones in the ROM (the owner picks by ear)
+TABLE["savem"], TABLE["battlem"] = TABLE["save_" + SAVE_VERSION], TABLE["battle_" + BATTLE_VERSION]
+
+
 # World 3: 6 independent voices. The mallet and pad flank the centred melody.
 for _stage, _tempo, _lead, _pad, _rim in (
         (3,108,0x23,0x22,1.08), (4,126,0x24,0x25,1.54), (5,116,0x0A,0x22,1.68),

@@ -43,8 +43,20 @@ hirom
 !bg2sc  = !WRAM+$22     ; BG2SC of the picture shown
 !curt   = !WRAM+$23     ; frames to the cursor's next step
 !curi   = !WRAM+$24     ; its step in the sequence
-!scst   = !WRAM+$25     ; the scene's state (0 locked, 1 all obtained)
+!red    = !WRAM+$25     ; 1 = the scene's texts to draw
 !sfade  = !WRAM+$26     ; 1 = the scene is fading out (every sprite hidden until the screen is black)
+
+!sel    = !WRAM+$27     ; the entry selected
+!top    = !WRAM+$28     ; the first of the 4 rows
+!ent    = !WRAM+$29     ; scratch: a row's entry
+!row    = !WRAM+$2A     ; scratch: a row
+!got    = !WRAM+$2B     ; scratch: 2 = the entry is obtained, 0 = not
+!sp     = !WRAM+$2C     ; word, scratch
+!vw     = !WRAM+$2E     ; word, scratch (WRAM +$30-$34: asm/world3.asm)
+
+!tcol   = !TBUF+$680    ; word, word: scratch of toast_text
+!tcnt   = !TBUF+$682
+!cntw   = !TBUF+$684    ; word: scratch
 
 !TSIG   = $7FFD00       ; asm/title_anim.asm: $5AA5, state (4 idle), logo landed
 !TSTATE = $7FFD02
@@ -70,6 +82,7 @@ init:
     dex
     bpl -
     jsr rd_sram
+    jsl !MD_INIT                    ; (difficulties, Boss Rush: asm/modes.asm)
     rep #$20
     lda #$5AA5
     sta.l !sig
@@ -177,13 +190,41 @@ unlock:
     jsr wr_sram
     rts
 
+; JSL, A = entry (M/X 8-bit, X / Y kept): obtained, with its toast on the next idle title; nothing when it was already
+ach_unlock:
+    phx
+    phy
+    pha
+    jsr init
+    pla
+    pha
+    rep #$20
+    and #$00FF
+    asl
+    tax
+    lda.l !T_BITS,x
+    and.l !flags
+    sep #$20
+    bne .had
+    pla
+    tax
+    jsr unlock
+    ply
+    plx
+    rtl
+.had:
+    pla
+    ply
+    plx
+    rtl
+
 ; A = SFX id (group 2: 1 move, 3 back, 4 accept). M/X 8-bit.
 sfx:
     phx
     phy
     phb
     pha
-    lda #$7E
+    lda #$80                        ; (WRAM and the S-SMP's ports)
     pha
     plb
     lda #$02
@@ -459,9 +500,12 @@ toast:
     eor #$FFFF
     and.l !pend
     sta.l !pend
+    phx
+    jsr toast_text
+    plx
     lda.l !T_TOAST_JOBS,x
     jsr start_jobs
-    rep #$30                        ; its palettes (6, 7) to SB5's CGRAM shadow
+    rep #$30                        ; its palettes (6: the background and texts, 7: the icon) to SB5's CGRAM shadow
     lda.l !tent
     and #$00FF
     asl
@@ -469,16 +513,20 @@ toast:
     asl
     asl
     asl
-    asl
     tax
     ldy #$0000
--   lda.l !T_TOAST_PALS,x
+-   lda.l !T_ICON_PALS,x
+    sta.w !CGSH+2*(128+16*7),y
+    phx
+    tyx
+    lda.l !T_TOAST_PAL,x
+    plx
     sta.w !CGSH+2*(128+16*6),y
     inx
     inx
     iny
     iny
-    cpy.w #64
+    cpy.w #32
     bcc -
     sep #$30
     lda.l !cgp
@@ -578,19 +626,7 @@ toast:
 ; The toast's 36 sprites (OAM !TOAST_OAMI on, DBR $7E): Y = TOAST_Y + dy + !toy, hidden above -15.
 draw_toast:
     rep #$30
-    lda.l !tent
-    and #$00FF
-    asl
-    asl
-    asl
-    asl
-    sta.l !tmp
-    asl
-    asl
-    asl
-    clc
-    adc.l !tmp                      ; * 144
-    tax
+    ldx.w #$0000
     ldy.w #4*!TOAST_OAMI
     sep #$20
     lda #36
@@ -640,6 +676,124 @@ draw_toast:
     cpx.w #(!TOAST_OAMI+36)/4
     bcc -
     sep #$30
+    rts
+
+; The toast's three lines of !TCOLS characters over a copy of the background under them (!TBUF: 4 rows of 4bpp tiles).
+; M 16-bit, X/Y 8-bit; kept (X lost).
+toast_text:
+    php
+    rep #$30
+    phb
+    ldx.w #!TBASE
+    ldy.w #!TBUF
+    lda.w #4*32*!TCOLS-1
+    mvn !TBUF>>16,!TBASE>>16
+    pea.w (!TBUF>>16)|((!TBUF>>16)<<8)
+    plb
+    plb
+    lda.l !tent                     ; its characters: 3 * TCOLS an entry
+    and #$00FF
+    sta.l !sp
+    asl
+    clc
+    adc.l !sp
+    sta.l !sp
+    lda.w #$0000
+    ldx.w #!TCOLS
+-   clc
+    adc.l !sp
+    dex
+    bne -
+    sta.l !sp
+    lda.w #$0000                    ; !vw = 0 / 20 / 40: the line's row offsets
+.line:
+    sta.l !vw
+    ldy.w #!TBUF
+.char:
+    jsr toast_char
+    tya
+    clc
+    adc.w #32
+    tay
+    lda.l !sp
+    inc a
+    sta.l !sp
+    cpy.w #!TBUF+32*!TCOLS
+    bcc .char
+    lda.l !vw
+    clc
+    adc.w #2*!TGROWS
+    cmp.w #6*!TGROWS
+    bcc .line
+    plb
+    plp
+    rts
+
+; character !sp of T_TOAST_TEXT at column address Y, line offsets !vw. M/X 16-bit, DB = the buffer's bank; Y kept
+toast_char:
+    phy
+    lda.l !sp
+    tax
+    lda.l !T_TOAST_TEXT,x
+    and #$00FF
+    sta.l !tmp
+    asl
+    asl
+    clc
+    adc.l !tmp
+    asl                             ; * TGROWS (10)
+    sta.l !tmp
+    tya
+    sta.l !tcol
+    lda.w #!TGROWS
+    sta.l !tcnt
+    lda.l !vw
+    tax
+.r:
+    phx
+    lda.l !T_TG_ROWS,x
+    clc
+    adc.l !tcol
+    tay
+    lda.l !tmp
+    tax
+    inc a
+    sta.l !tmp
+    sep #$20
+    lda.l !T_TG_MASK,x
+    beq .none
+    eor #$FF
+    pha
+    and $0010,y                     ; planes 2, 3: off under the letter
+    sta $0010,y
+    lda $01,s
+    and $0011,y
+    sta $0011,y
+    lda $01,s
+    and $0001,y                     ; plane 1: the letter
+    ora.l !T_TG_LET,x
+    sta $0001,y
+    pla
+    and $0000,y                     ; plane 0: the outline (title), all of it (subtitle)
+    sta $0000,y
+    lda.l !vw
+    beq +
+    lda.l !T_TG_MASK,x
+    bra ++
++   lda.l !T_TG_MASK,x
+    eor.l !T_TG_LET,x
+++  ora $0000,y
+    sta $0000,y
+.none:
+    rep #$20
+    plx
+    inx
+    inx
+    lda.l !tcnt
+    dec a
+    sta.l !tcnt
+    bne .r
+    ply
     rts
 
 hide_toast:
@@ -701,10 +855,19 @@ scene_tick:
     lda #!CURRX
     sta.w !OAM+4*!SC_OAM+8
     sta.w !OAM+4*!SC_OAM+12
-    lda #!CURY
+    lda.l !sel                      ; the selected row: * 24
+    sec
+    sbc.l !top
+    sta.l !row
+    jsr row24
+    pha
+    clc
+    adc #!CURY
     sta.w !OAM+4*!SC_OAM+1
     sta.w !OAM+4*!SC_OAM+9
-    lda #!CURYB
+    pla
+    clc
+    adc #!CURYB
     sta.w !OAM+4*!SC_OAM+5
     sta.w !OAM+4*!SC_OAM+13
     lda #$30|(!CURPAL<<1)           ; priority 3, its OBJ palette (not 0: SB5's title cursor object loads its colors there)
@@ -715,6 +878,452 @@ scene_tick:
     sta.w !OAM+4*!SC_OAM+15
     lda #$00                        ; small (16x16), X < 256
     sta.w !OAMHI+!SC_OAM/4
+    sta.w !OAMHI+!SC_OAM/4+1
+    sta.w !OAMHI+!SC_OAM/4+2
+    lda.l !red
+    beq .icons
+    rep #$20                        ; its texts once SB5's VRAM queue is empty
+    lda.w $0355
+    cmp.w $0357
+    sep #$20
+    bne .icons
+    jsr draw
+    lda #$00
+    sta.l !red
+.icons:
+    jmp icons
+
+; A = !row -> A * 24. M/X 8-bit
+row24:
+    lda.l !row
+    asl
+    clc
+    adc.l !row
+    asl
+    asl
+    asl
+    rts
+
+; X = !ent -> !got = 2 obtained, 0 not
+is_got:
+    rep #$30
+    lda.l !ent
+    and #$00FF
+    asl
+    tax
+    lda.l !T_BITS,x
+    and.l !flags
+    sep #$30
+    beq +
+    lda #$02
++   sta.l !got
+    rts
+
+; The 4 rows' icons (OAM +4..+7, tiles !SMALLT) and the detail's (+8..+11, tiles !BIGT)
+icons:
+    lda #$00
+    sta.l !row
+.one:
+    lda.l !row
+    clc
+    adc.l !top
+    sta.l !ent
+    lda.l !row
+    asl
+    asl
+    tay
+    jsr row24
+    clc
+    adc #!ICONY
+    sta.w !OAM+4*!SC_OAM+17,y
+    lda #!ICONX
+    sta.w !OAM+4*!SC_OAM+16,y
+    lda.l !ent                      ; tile = SMALLT + 32 * (n / 8) + 2 * (n & 7)
+    and #$08
+    asl
+    asl
+    sta.l !tmp
+    lda.l !ent
+    and #$07
+    asl
+    ora.l !tmp
+    clc
+    adc.b #!SMALLT
+    sta.w !OAM+4*!SC_OAM+18,y
+    lda #$00
+    adc.b #!SMALLT>>8
+    ora #$30
+    sta.l !tmp
+    lda.l !row
+    clc
+    adc #!ICONPAL
+    asl
+    ora.l !tmp
+    sta.w !OAM+4*!SC_OAM+19,y
+    lda.l !row
+    inc a
+    sta.l !row
+    cmp #!ROWS
+    bcc .one
+    lda.l !sel                      ; the detail's: BIGT + 32 * (n / 2) + 8 * (n & 1), 4 sprites
+    lsr
+    php
+    asl
+    asl
+    asl
+    asl
+    asl
+    plp
+    php
+    bcc +
+    ora #$08
++   clc
+    adc.b #!BIGT
+    sta.w !OAM+4*!SC_OAM+34
+    inc a
+    inc a
+    sta.w !OAM+4*!SC_OAM+38
+    inc a
+    inc a
+    sta.w !OAM+4*!SC_OAM+42
+    inc a
+    inc a
+    sta.w !OAM+4*!SC_OAM+46
+    plp
+    lda #!DICONX
+    sta.w !OAM+4*!SC_OAM+32
+    sta.w !OAM+4*!SC_OAM+40
+    lda #!DICONX+16
+    sta.w !OAM+4*!SC_OAM+36
+    sta.w !OAM+4*!SC_OAM+44
+    lda #!DICONY
+    sta.w !OAM+4*!SC_OAM+33
+    sta.w !OAM+4*!SC_OAM+37
+    lda #!DICONY+16
+    sta.w !OAM+4*!SC_OAM+41
+    sta.w !OAM+4*!SC_OAM+45
+    lda.l !sel
+    sec
+    sbc.l !top
+    clc
+    adc #!ICONPAL
+    asl
+    ora #$31                        ; (every one of them is past tile $100)
+    sta.w !OAM+4*!SC_OAM+35
+    sta.w !OAM+4*!SC_OAM+39
+    sta.w !OAM+4*!SC_OAM+43
+    sta.w !OAM+4*!SC_OAM+47
+    rts
+
+; The texts of the rows and of the detail, the icons' colors (CGRAM shadow; ach_nmi sends it), the see-through bands of
+; the selected row. DB $7E, M/X 8-bit
+draw:
+    lda #$00
+    sta.l !row
+.row:
+    lda.l !row
+    clc
+    adc.l !top
+    sta.l !ent
+    jsr is_got
+    jsr icon_pal
+    rep #$30
+    jsr rec_at                      ; X = its record
+    lda.w #!FONTW                   ; the selected one in its own color
+    sta.l !tmp
+    sep #$20
+    lda.l !ent
+    cmp.l !sel
+    rep #$20
+    bne +
+    lda.w #!FONTW+$0400
+    sta.l !tmp
++   lda.l !row
+    and #$00FF
+    sta.l !vw
+    asl
+    clc
+    adc.l !vw
+    asl
+    asl
+    asl
+    asl
+    asl                             ; * 96 (3 map rows)
+    pha
+    clc
+    adc.w #!LISTV
+    sta.l !vw
+    ldy.w #!LISTN
+    jsr text
+    lda.l !vw
+    clc
+    adc.w #$0020
+    sta.l !vw
+    ldy.w #!LISTN
+    jsr text
+    pla                             ; the check box
+    clc
+    adc.w #!BOXV
+    sta.l !vw
+    lda.l !got
+    and #$00FF
+    asl
+    asl
+    tax                             ; 8 bytes a box
+    lda.l !T_BOXES+2,x
+    pha
+    lda.l !T_BOXES,x
+    phx
+    ldx $0357
+    sta.w $8006,x
+    lda $03,s
+    sta.w $8008,x
+    lda.w #$0004
+    jsr close
+    plx
+    pla
+    lda.l !vw
+    clc
+    adc.w #$0020
+    sta.l !vw
+    lda.l !T_BOXES+6,x
+    pha
+    lda.l !T_BOXES+4,x
+    ldx $0357
+    sta.w $8006,x
+    pla
+    sta.w $8008,x
+    lda.w #$0004
+    jsr close
+    sep #$30
+    lda.l !row
+    inc a
+    sta.l !row
+    cmp #!ROWS
+    bcs +
+    jmp .row
++   lda.l !sel                      ; the detail
+    sta.l !ent
+    jsr is_got
+    rep #$30
+    jsr rec_at
+    txa
+    clc
+    adc.w #2*!LISTN
+    tax
+    lda.w #!FONTW+$0400
+    sta.l !tmp
+    lda.w #!DETV
+    sta.l !vw
+    ldy.w #!DETN
+    jsr text
+    phx
+    lda.w #!FONTW+$0C00             ; LOCKED / OBTAINED
+    ldx.w #!T_WORDS-!T_REC
+    pha
+    lda.l !got
+    and #$00FF
+    beq +
+    ldx.w #!T_WORDS-!T_REC+!DETN
+    pla
+    sec
+    sbc.w #$0400
+    pha
++   pla
+    sta.l !tmp
+    lda.w #!DETV+$20
+    sta.l !vw
+    ldy.w #!DETN
+    jsr text
+    lda.w #!FONTW
+    sta.l !tmp
+    ldx.w #!T_WORDS-!T_REC+2*!DETN  ; Unlocks: / Unlocked:
+    lda.l !got
+    and #$00FF
+    beq +
+    ldx.w #!T_WORDS-!T_REC+3*!DETN
++   lda.w #!DETV+$60
+    sta.l !vw
+    ldy.w #!DETN
+    jsr text
+    plx
+    lda.w #!DETV+$80
+    sta.l !vw
+    ldy.w #!DETN
+    jsr text
+    jsr progress
+    lda.l !sel                      ; the bands of the selected row
+    sec
+    sbc.l !top
+    and #$00FF
+    asl
+    asl
+    tax
+    lda.l !T_HDMA,x
+    sta.l $004302+16*!HWIN
+    lda.l !T_HDMA+2,x
+    sta.l $004302+16*!HMATH
+    sep #$30
+    rts
+
+; "Unlocked: nn of 13 ppp%" and the bar. M/X 16-bit
+progress:
+    lda.l !flags
+    and.w #(1<<!NCAT)-1
+    ldx.w #$0000
+-   lsr
+    bcc +
+    inx
++   cmp.w #$0000
+    bne -
+    phx                             ; obtained
+    lda.w #!FONTW+$0400
+    sta.l !tmp
+    txa
+    asl
+    clc
+    adc.w #!T_NUM-!T_REC
+    tax
+    lda.w #!NUMV
+    sta.l !vw
+    ldy.w #2
+    jsr text
+    lda $01,s
+    asl
+    asl
+    clc
+    adc.w #!T_PCT-!T_REC
+    tax
+    lda.w #!PCTV
+    sta.l !vw
+    ldy.w #4
+    jsr text
+    pla
+    sta.l !vw                       ; * 2 * BARN (36)
+    asl
+    asl
+    asl
+    clc
+    adc.l !vw
+    asl
+    asl
+    tax
+    lda.w #!BARV
+    sta.l !vw
+    phb
+    ldy $0357
+-   lda.l !T_BARS,x
+    sta.w $8006,y
+    inx
+    inx
+    iny
+    iny
+    tya
+    sec
+    sbc $0357
+    cmp.w #2*!BARN
+    bcc -
+    plb
+    lda.w #2*!BARN
+    jmp close
+
+; X = the record of !ent. M/X 16-bit
+rec_at:
+    lda.l !ent
+    and #$00FF
+    tay
+    lda.w #$0000
+    cpy.w #$0000
+    beq +
+-   clc
+    adc.w #!REC
+    dey
+    bne -
++   tax
+    rts
+
+; Y characters at T_REC + X to map word !vw, each + !tmp (FONTW with its palette). X = past them. M/X 16-bit, DB $7E
+text:
+    tya
+    sta.l !cntw
+    lda $0357
+    tay
+    lda.l !cntw
+    pha
+-   lda.l !T_REC,x
+    and #$00FF
+    clc
+    adc.l !tmp
+    sta.w $8006,y
+    inx
+    iny
+    iny
+    lda.l !cntw
+    dec a
+    sta.l !cntw
+    bne -
+    pla
+    asl
+; the queue's entry closed: A = its bytes, map word !vw
+close:
+    phx
+    ldx $0357
+    sta.w $8002,x
+    pha
+    lda.w #$0084
+    sta.w $8000,x
+    lda.l !vw
+    sta.w $8004,x
+    pla
+    clc
+    adc.w #$0006
+    adc $0357
+    and #$3FFF
+    sta $0357
+    plx
+    rts
+
+; row !row's icon colors: the entry's, halved while it is locked, in the CGRAM shadow. M/X 8-bit
+icon_pal:
+    rep #$30
+    lda.l !row
+    and #$00FF
+    asl
+    asl
+    asl
+    asl
+    asl
+    tay
+    lda.l !ent
+    and #$00FF
+    asl
+    asl
+    asl
+    asl
+    asl
+    tax
+    lda.w #16
+    sta.l !cntw
+-   lda.l !got
+    lsr
+    lsr
+    lda.l !T_ICON_PALS,x
+    bcs +
+    lsr
+    and #$3DEF
++   sta.w !CGSH+2*(128+16*!ICONPAL),y
+    inx
+    inx
+    iny
+    iny
+    lda.l !cntw
+    dec a
+    sta.l !cntw
+    bne -
+    sep #$30
+    lda.l !cgp
+    ora #$02
+    sta.l !cgp
     rts
 
 ; ---------------------------------------------------------------------------
@@ -768,30 +1377,22 @@ ach_nmi:
     beq .job
     lsr
     bcc +
-    lda #128+16*6                   ; the toast's palettes: OBJ 6-7
+    lda #128+16*6                   ; the toast's palettes: OBJ 6-7, from SB5's shadow
     sta $2121
     rep #$20
-    lda.l !tent
-    and #$00FF
-    asl
-    asl
-    asl
-    asl
-    asl
-    asl
-    clc
-    adc.w #!T_TOAST_PALS
-    sta $4302
-    lda.w #64
-    sta $4305
-    sep #$20
-    lda.b #!T_TOAST_PALS>>16
-    sta $4304
-    stz $4300
-    lda #$22
-    sta $4301
-    lda #$01
-    sta $420B
+    lda.w #!CGSH+2*(128+16*6)
+    jsr cg_dma
++   lda.l !cgp
+    and #$02
+    beq +
+    lda #128+16*!ICONPAL            ; the scene's icons: OBJ 2-5
+    sta $2121
+    rep #$20
+    lda.w #!CGSH+2*(128+16*!ICONPAL)
+    jsr cg_dma
+    rep #$20
+    lda.w #!CGSH+2*(128+16*!ICONPAL)+64
+    jsr cg_dma
 +   lda #$00
     sta.l !cgp
     brl .piece
@@ -859,6 +1460,21 @@ ach_nmi:
     rtl
 
 ; ---------------------------------------------------------------------------
+; 64 bytes of $7E:A to CGRAM (channel 0, DB 0); M 16-bit in, 8-bit out
+cg_dma:
+    sta $4302
+    lda.w #64
+    sta $4305
+    sep #$20
+    lda #$7E
+    sta $4304
+    stz $4300
+    lda #$22
+    sta $4301
+    lda #$01
+    sta $420B
+    rts
+
 ; FF 1A FE n (from pick_op: M/X 8-bit, [$0A] = n, $73 = the task).
 ach_op:
     lda [$0A]
@@ -941,6 +1557,14 @@ scene_setup:
     sta.l $7E0319
     sta.l $7E031B
     sep #$20
+    phb
+    rep #$30                        ; the scene's data into $7F (features/unpack.py)
+    lda.w #!SPK_BANK
+    ldx.w #!SPK_SRC
+    ldy.w #!SPK_DST
+    jsl !UNPACK
+    sep #$30
+    plb
     rep #$30                        ; the DMA list (channel 6: the NMI uses 0)
     ldx #$0000
 .dma:
@@ -962,28 +1586,7 @@ scene_setup:
     tax
     bra .dma
 .maps:
-    lda.l !flags                    ; the panels: locked / all obtained
-    and.w #!FULL
-    cmp.w #!FULL
     sep #$20
-    lda #$00
-    bcc +
-    lda #$01
-+   sta.l !scst
-    rep #$20
-    and #$0001
-    asl a
-    tax
-    lda.l !T_SCENE_FGMAP,x
-    sta.l $004362
-    lda.w #!BG1MAP
-    sta.l $002116
-    lda.w #$0800
-    sta.l $004365
-    sep #$20
-    lda.b #!FGBANK
-    sta.l $004364
-    jsr dma6
     lda #$00                        ; colors: BG 0-127 and OBJ palette 0
     sta.l $002121
     rep #$20
@@ -1041,12 +1644,12 @@ scene_setup:
     lda #$31
     sta.l $004301+16*!HMATH
     rep #$20
-    lda.w #!T_SCENE_HWIN
+    lda.l !T_HDMA
     sta.l $004302+16*!HWIN
-    lda.w #!T_SCENE_HMATH
+    lda.l !T_HDMA+2
     sta.l $004302+16*!HMATH
     sep #$20
-    lda.b #!T_SCENE_HWIN>>16
+    lda.b #!T_SCENE_PALS>>16
     sta.l $004304+16*!HWIN
     sta.l $004304+16*!HMATH
     lda.l $7E033E                   ; on (SB5 reloads $0AEA from $033E)
@@ -1061,8 +1664,11 @@ scene_setup:
     sta.l !curt
     lda #$00
     sta.l !curi
+    sta.l !sel
+    sta.l !top
     lda #$01
     sta.l !scn
+    sta.l !red
     plp
     rtl
 
@@ -1078,8 +1684,49 @@ dma6:
     sta.l $00420B
     rts
 
-; Task 8: the scene until B (Unity: up / down move through the list; one entry for now).
+; Task 8: the scene until B (up / down move through the list, round its ends).
 scene_loop:
+    lda #$00
+    ldx #$04
+-   ora.l $00003B,x                 ; new directions
+    dex
+    bpl -
+    and #$0C
+    beq .b
+    pha
+    lda #$00                        ; consumed
+    ldx #$04
+-   sta.l $00003B,x
+    sta.l $000040,x
+    dex
+    bpl -
+    pla
+    and #$08
+    bne .up
+    lda.l !sel
+    inc a
+    cmp #!NCAT
+    bcc .set
+    lda #$00
+    bra .set
+.up:
+    lda.l !sel
+    dec a
+    bpl .set
+    lda #!NCAT-1
+.set:
+    sta.l !sel
+    dec a                           ; the window: the row above it in sight, inside the list
+    bpl +
+    lda #$00
++   cmp #!NCAT-!ROWS
+    bcc +
+    lda #!NCAT-!ROWS
++   sta.l !top
+    lda #$01
+    sta.l !red
+    jsr sfx
+.b:
     lda #$00
     ldx #$04
 -   ora.l $000036,x
@@ -1213,6 +1860,7 @@ reset_erase:
     lda #$00
     sta.l !step
     jsr wr_sram
+    jsl !MD_ERASE                   ; the files' difficulties, the Boss Rush's times
     pld
     plb
     plp
@@ -1261,6 +1909,7 @@ again:
     rtl
 
 end:
+print "SYM ach_unlock ", hex(ach_unlock)
 print "SYM ach_pads ", hex(ach_pads)
 print "SYM ach_tick ", hex(ach_tick)
 print "SYM ach_nmi ", hex(ach_nmi)

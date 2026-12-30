@@ -1,0 +1,6 @@
+# Sequencias do char9 (GrampaBomber) diferentes das do bomber_anims.txt (mesmo formato; tools/unity_char.py).
+#   animacao : quadros por pose : sequencia
+
+15 : 8 : 1*16 2 3 4*16 3 2                   # parado: levanta a tigela de cha, bebe e baixa
+1F : 8 : 1 2 3 4                             # tempo esgotado
+20 : 8 : 1 2 3 4 5 [ 6                       # vitoria: bengala, abre o leque e segura

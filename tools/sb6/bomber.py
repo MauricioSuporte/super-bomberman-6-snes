@@ -24,6 +24,8 @@ import struct
 import numpy as np
 from PIL import Image, ImageDraw
 
+from . import memo
+
 TYPE = 0x10              # Bomberman; character n is object type $10 + n ($80:BB44)
 TYPE_TABLE = 0x80BB44
 ANIMS = 0x4D             # animations 1..$4D are real; the table has 81 slots
@@ -645,12 +647,14 @@ def _decompose(cell, gx, gy, threshold):
     pad = np.zeros((CELL_H + 32, CELL_W + 32), np.uint8)
     pad[16:16 + CELL_H, 16:16 + CELL_W] = cell
     pieces = []
+    drawn = pad[gy:gy + CELL_H + 16, gx:gx + CELL_W + 16].reshape((CELL_H + 16) // 8, 8, (CELL_W + 16) // 8, 8).any((1, 3)).tolist()
     for by in range(gy, CELL_H + 16, 16):
         for bx in range(gx, CELL_W + 16, 16):
-            blk = pad[by:by + 16, bx:bx + 16]
-            quads = [(qx, qy) for qy in (0, 8) for qx in (0, 8) if blk[qy:qy + 8, qx:qx + 8].any()]
+            r, c = (by - gy) // 8, (bx - gx) // 8
+            quads = [(qx, qy) for qy in (0, 8) for qx in (0, 8) if drawn[r + qy // 8][c + qx // 8]]
             if not quads:
                 continue
+            blk = pad[by:by + 16, bx:bx + 16]
             if len(quads) >= threshold:
                 k, f = _canon(blk)
                 pieces.append((bx - 16, by - 16, 16, k, f))
@@ -774,6 +778,7 @@ def _candidates(cell, exhaustive):
             for gx in {x0 % 16, (x0 + 8) % 16} for gy in {y0 % 16, (y0 + 8) % 16}]
 
 
+@memo.disk()
 def _fit_anim(cells, exhaustive, extra=None):
     """Grid choice per pose (greedy + refinement). Returns (pieces per pose, set of keys).
     extra: one more candidate per pose (or None), e.g. the cartridge's pieces."""

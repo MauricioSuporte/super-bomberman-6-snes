@@ -101,9 +101,16 @@ frog_walk:
     phx
     lda.l !CSEAT,x
     tax
+    lda.l !XSEAT,x                  ; a character past SB5's ten: CTAB's 11th (features/bombers.py EXTRA_CHARS)
+    beq +
     lda $16C2,x
-    plx
-    cmp #10
+    cmp #!XBASE
+    bne +
+    lda #10
+    bra ++
++   lda $16C2,x
+++  plx
+    cmp #11
     bcc +
     lda #$00
 +   sta.l !CCHR,x

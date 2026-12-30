@@ -23,6 +23,12 @@ findings in docs/ROM_MAP.md). Answer the owner in Portuguese.
 `n` = position in the CHARACTER SELECT grid counting from Bomberman's
 neighbour. Object type of char n in game = `$10 + n` (`$16C2` = n).
 
+## From SB6 Unity (Grampa = 9, Bonsaber = 12, 2026-12-30)
+
+`python tools/unity_char.py <n>` makes the sheet, palette, anims file, HUD heads and `portraits` the picker's pictures from the Unity project (add the
+character to its `CHARS`); object types past `$1C` go through the extra characters' tables (`features/bombers.py`). The picker is now 11 cells, 6 a row:
+row 1 = `right` x c, row 2 = `down` then `right` x (c - 6). A character with an unlock needs its entry in `achievements.CATALOG`.
+
 ## Workflow
 
 1. Start from the template (only if the sheet is not painted yet; `--force`
@@ -64,7 +70,7 @@ neighbour. Object type of char n in game = `$10 + n` (`$16C2` = n).
   asm/picker.asm): `chpal`/`chcol` per character (first color id, color
   count). The grid has one cell per column of
   `assets/picker/CharacterSelectPortrait.png` (256x64: row 1 at rest, row 2
-  under the cursor; chars 0-6 and 8 today, the picture skips the characters of
+  under the cursor; chars 0-9 and 12 today, the picture skips the characters of
   `picker.POSE_PORTRAITS`): a new character needs a new column
   there, or a stand-in in `picker.POSE_PORTRAITS` (char7: its front stand
   pose `$47`, in-game colors), or it stays out of the grid (char9).
@@ -130,8 +136,7 @@ neighbour. Object type of char n in game = `$10 + n` (`$16C2` = n).
   redraw smaller, or widen POSE_TILES (loses the double buffer / DMA time).
 * Two seats streaming at once (char8 twice, with char7 and Bomberman) is the QA fixture `FX_D`
   (`qa_check.py picker anims hud`). Not tested yet: Battle mode, real hardware. Say so when reporting.
-* ROM space: since char8 the ROM is practically full (docs/FREE_SPACE.md, 2026-11-27): a new big character
-  needs room made first.
+* ROM space (2026-12-30): `obj_*` and `objmap*` are nearly full, new characters' sheets go to `free_e9`..`free_eb` / `music_*`; see the build's region list.
 
 ## Mesen test (headless) - run it for EVERY new character
 

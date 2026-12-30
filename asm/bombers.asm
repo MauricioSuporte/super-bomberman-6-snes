@@ -73,9 +73,22 @@ bomber_ours:
     SBC #$10
     CMP $16C2,X
     BNE .no
+    CPX #$04
+    BCS .rival
+    CMP #!XBASE                     ; a character past SB5's ten (features/bombers.py EXTRA_CHARS): [!XSEAT + seat] = 3 * its index
+    BNE .char
+    LDA.l !XSEAT,X
+    BEQ .nine
+    TAX
+    SEC
+    RTS
+.nine
+    LDA #!XBASE
+    BRA .char
+.rival
 if !BOSSCH
-    CPX #$04                        ; the rival of !BOSSST as character !BOSSRIV: the boss character's tables
-    BNE .char                       ; (features/bombers.py BOSS_CHARS)
+    ; seat 4: the rival of !BOSSST as character !BOSSRIV: the boss character's tables
+                                    ; (features/bombers.py BOSS_CHARS)
     CMP #!BOSSRIV
     BNE .char
     LDA.l $7E1031
@@ -96,8 +109,8 @@ if !BOSSCH2
 .notboss2
 endif
     LDA #!BOSSRIV
-.char
 endif
+.char
     ASL A
     CLC
     ADC $16C2,X
@@ -155,19 +168,19 @@ endif
     BCS .drill
     PLA
     PLX
-    LDA #$78
+    LDA #3*!NRIDE
     BRA .ride
 .drill
     PLA
     PLX
     CLC
-    ADC #$50
+    ADC #2*!NRIDE
     BRA .sum
 .tank
     PLA
     PLX
     CLC
-    ADC #$28
+    ADC #!NRIDE
     BRA .sum
 .mole
     PLA
@@ -193,7 +206,25 @@ endif
     DEC A
     RTL
 .four
-    db 0,0,0,4,0,0,8,0,0,12,0,0,16,0,0,20,0,0,24,0,0,28,0,0,32,0,0,36
+    db !RIDEOF
+
+if !XLIFT
+; Replaces `LDA $16C2,X : TAX : LDA $C5242C,X` at $C5:240F (M/X 8-bit, X = seat): height of the lifted bomb
+lift_height:
+    LDA $16C2,X
+    CMP #!XBASE
+    BNE .stock
+    LDA.l !XSEAT,X
+    BEQ .nine
+    LDA #!XLIFT
+    RTL
+.nine
+    LDA #!XBASE
+.stock
+    TAX
+    LDA.l $C5242C,X
+    RTL
+endif
 
 ; Mapping of seat bomber Y just resolved (X = 3 * character, seat in !SSEAT):
 ; a streamed pose goes to the other half of the page. M/X 8-bit; keeps Y.
@@ -847,7 +878,7 @@ bomber_palcount:
 ; (column n + 1), table !PALTAB (words, data in the table's bank). The other
 ; characters' palettes follow them in the table: !XLAT (byte per id 1-$50,
 ; 0 = stock) is the table entry + 1 that replaces a stock id. Ids !SEATID +
-; seat (0-3) are the entry in !SEATIDX + seat (picker: colors past $FB). Replaces
+; seat (0-3) are the entry !SEATID - !OWNID + the byte in !SEATIDX + seat (picker: colors past $FB). Replaces
 ; `LDA #$81 / STA $AA / REP #$30` at $C0:01FA; Y = id - 1, X free.
 ;
 ; Set 3 ids 14 (Normal menu, in mode 3) and 70 (Battle's picker, while the
@@ -970,11 +1001,25 @@ endif
     SBC.b #!SEATID-1
     TAX
     LDA.l !SEATIDX,X
-    BRA .tab
+    REP #$30                        ; (counted from the first entry without an id; past 255: a 16-bit index)
+    AND #$00FF
+    CLC
+    ADC.w #!SEATID-!OWNID
+    TAY
+    LDA.w #!PALTAB
+    STA $A8
+    SEP #$20
+    LDA.b #!PALTAB>>16
+    STA $AA
+    REP #$30
+    RTL
 
 print "SYM end_e4 ", hex(pc())
 print "SYM bomber_palcount ", hex(bomber_palcount)
 print "SYM pal_lookup ", hex(pal_lookup)
+if !XLIFT
+print "SYM lift_height ", hex(lift_height)
+endif
 print "SYM bomber_map ", hex(bomber_map)
 print "SYM bomber_anim ", hex(bomber_anim)
 print "SYM bomber_loop ", hex(bomber_loop)

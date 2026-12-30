@@ -23,7 +23,7 @@ import struct
 import numpy as np
 from PIL import Image
 
-from .. import asar, bomber
+from .. import asar, bomber, objsheets
 from ..rombuild import BuildError
 from ..romlib import off
 from . import poyo
@@ -37,7 +37,7 @@ PAL_IDS = 6                  # replaced in place by the first columns of the pal
 OWN_ID = 0x5A                # every column is also palette id OWN_ID + n of set 0 (pal_lookup;
                              # the cartridge's set 0 ends at id $59)
 STAND = 0x02                 # animation whose first pose faces the screen (walk down)
-OBJMAP = ["objmap", "objmap2", "objmap3"]
+OBJMAP = ["objmap", "objmap2", "objmap3", "pad_d7"]     # (upper halves of a bank, read through its $80-$BF mirror)
 STREAM = [f"stream_{b:02x}" for b in range(0xEC, 0xF0)]   # pose blocks (tools/build.py)
 CHARS = range(1, 10)         # characters with a char<n>_sb6.png sheet
 # characters past SB5's ten: only a boss rival is drawn with them (no picker cell, no stock tables of SB5): their
@@ -46,15 +46,25 @@ CHARS = range(1, 10)         # characters with a char<n>_sb6.png sheet
 BOSS_CHARS = {10: "Magnet Bomber (2-6, tools/boss_sheet.py)", 11: "Pretty Bomber (3-7, 3-8: tools/boss_sheet.py 11)"}
 BOSS_STAGE, BOSS_RIVAL = 0x26, 5
 BOSS_STAGES = {10: (0x26,), 11: (0x31, 0x32)}   # the stages whose rival (character BOSS_RIVAL) is drawn as that boss
-ALL_CHARS = (*BOSS_CHARS, *CHARS)       # (a boss first: its one palette gets an id under SEAT_ID)
-BOSS_TABLES = {}             # boss character -> its [sheet, row] table
+# playable characters past SB5's ten types: the seat stays character EXTRA_BASE for SB5 (its stock tables, sounds, stats) and
+# EXTRA_SEAT + seat = 3 * the character's index gives it its own [sheet, row] table (boss_row in asm/world1.asm), mappings,
+# scripts and streamed poses (bomber_ours in asm/bombers.asm). Set by pick_apply (asm/picker.asm), 0 = an ordinary character
+EXTRA_CHARS, EXTRA_BASE = {12: "Bonsaber Bomber"}, 9
+EXTRA_SEAT = 0x7FFC4C        # 4 bytes (docs/FREE_SPACE.md, picker block)
+PICK_CHARS = (0, *CHARS, *EXTRA_CHARS)  # the character select's cells -> character
+ALL_CHARS = (*BOSS_CHARS, *CHARS, *EXTRA_CHARS)   # (a boss first: its one palette gets an id under SEAT_ID)
+BOSS_TABLES = {}             # boss / extra character -> its [sheet, row] table
 BOSS_INFO = {}               # boss character -> dict(table, pal_id) (apply; read by features/world1.py)
 VARIANTS = 6                 # color variants of each of them (palette ids $80:BB4E[char] + n)
 XLAT_IDS = 0x50
 LIFT_TABLE = 0xC5242C        # height of the bomb lifted with the Power Glove, per character ($C5:2403)
+LIFT_READ = 0xC5240F         # `LDA $16C2,X : TAX : LDA $C5242C,X`
+# colors of a sheet that its palette picture does not list: the same in every color of the character (the hair, beard and
+# moustache of Grampa Bomber). Such a sheet gets a layout of its own (bomber.own_layout) even with Bomberman's key colors
+FIXED_COLORS = {9: ((0x94, 0x94, 0x94), (0x5E, 0x5E, 0x5E), (0xC8, 0xC8, 0xC8), (0xF8, 0x00, 0x00))}
 CARRY_ANIMS = range(0x2F, 0x3B)   # walking / standing with the bomb lifted
 SEAT_ID = 0xFC               # ids $FC-$FF: the palette entry chosen by seat 0-3 (picker, past the direct ids)
-SEAT_IDX = 0x7FFC48          # 4 bytes: those entries (docs/FREE_SPACE.md, picker block)
+SEAT_IDX = 0x7FFC48          # 4 bytes: those entries, counted from SEAT_ID - OWN_ID (docs/FREE_SPACE.md, picker block)
 WALKS, STANDS = 0x01, 0x46   # walk / stand animations, d = 0 right, 1 down, 2 left, 3 up
 FRONT = 0x47                 # standing, facing the screen (portrait of a character without one)
 # Characters that keep walking in place when they stop (SB6 Unity's
@@ -268,7 +278,7 @@ def _characters(rb, base_rom, sheets, bdir, charmap, charanim, all_pals, xlat, r
     for c in ALL_CHARS:
         sheet, pal = os.path.join(bdir, f"char{c}_sb6.png"), os.path.join(bdir, f"char{c}_pallete.png")
         scripts = os.path.join(bdir, f"char{c}_anims.txt")
-        if not (os.path.exists(sheet) and os.path.exists(pal)) or _key_column(pal) == bkeys:
+        if not (os.path.exists(sheet) and os.path.exists(pal)) or (_key_column(pal) == bkeys and c not in FIXED_COLORS):
             continue
         try:
             own = bomber.load_scripts(scripts, ref["br"].cols) if os.path.exists(scripts) else {}
@@ -282,8 +292,8 @@ def _characters(rb, base_rom, sheets, bdir, charmap, charanim, all_pals, xlat, r
             raise BuildError(f"char{c}: {e}")
         pre[c] = dict(own=own, brc=brc, raw=raw, counts=counts, blank=blank, loose=loose)
         with open(pal, "rb") as fh:
-            groups.setdefault(fh.read(), []).append(c)
-    for members in groups.values():
+            groups.setdefault((fh.read(), FIXED_COLORS.get(c, ())), []).append(c)
+    for (_, more), members in groups.items():
         pal = os.path.join(bdir, f"char{members[0]}_pallete.png")
         total, loose = {}, set()
         for c in members:
@@ -291,13 +301,13 @@ def _characters(rb, base_rom, sheets, bdir, charmap, charanim, all_pals, xlat, r
             for k, n in pre[c]["counts"].items():
                 total[k] = total.get(k, 0) + n
         try:
-            layout = bomber.own_layout(total, pal, fixed, loose)
+            layout = bomber.own_layout(total, pal, fixed + list(more), loose)
             for c in members:
                 pre[c]["layout"] = layout
         except ValueError:
             for c in members:
                 try:
-                    pre[c]["layout"] = bomber.own_layout(pre[c]["counts"], pal, fixed, pre[c]["loose"], merge=True)
+                    pre[c]["layout"] = bomber.own_layout(pre[c]["counts"], pal, fixed + list(more), pre[c]["loose"], merge=True)
                 except ValueError as e:
                     raise BuildError(f"char{c}: {e}")
 
@@ -336,10 +346,10 @@ def _characters(rb, base_rom, sheets, bdir, charmap, charanim, all_pals, xlat, r
         info["palettes"] = palettes
         # the lifted bomb sits as far above the head as on Bomberman's
         top, top0 = _carry_top(brc, cells), _carry_top(ref["br"], ref["cells"])
-        if top is not None and top0 is not None and c in CHARS:
-            stock = base_rom[off(LIFT_TABLE) + c]
+        if top is not None and top0 is not None and c not in BOSS_CHARS:
             info["lift"] = max(0, min(0x30, base_rom[off(LIFT_TABLE)] + top0 - top))
-            if info["lift"] != stock:
+            stock = base_rom[off(LIFT_TABLE) + c] if c in CHARS else None
+            if c in CHARS and info["lift"] != stock:
                 rb.patch(LIFT_TABLE + c, bytes([stock]), bytes([info["lift"]]),
                          f"char{c}: lifted bomb height (head {top0 - top:+d} px from Bomberman's)")
         charmap[c], charanim[c] = info["maptab"], info["animtab"]
@@ -348,7 +358,7 @@ def _characters(rb, base_rom, sheets, bdir, charmap, charanim, all_pals, xlat, r
                              if all_pals[i:i + len(palettes)] == palettes), len(all_pals))
         if info["pal0"] == len(all_pals):
             all_pals.extend(palettes)
-        base = base_rom[off(0x80BB4E) + c]                # the stock ids (Battle, co-op defaults)
+        base = base_rom[off(0x80BB4E) + c] if c in CHARS else 0   # the stock ids (Battle, co-op defaults)
         for n in range(min(VARIANTS, len(palettes)) if c in CHARS else 0):
             xlat[base + n - 1] = info["pal0"] + n + 1
         done.append(info)
@@ -394,7 +404,7 @@ def _insert_char(rb, base_rom, sheets, brc, cells, edited, c, ref):
         for d in range(4):
             w, st = WALKS + d, STANDS + d
             new[2 * (st - 1):2 * st] = new[2 * (w - 1):2 * w]
-    if c in BOSS_CHARS:
+    if c not in CHARS:
         BOSS_TABLES[c] = rb.alloc("bulk", bytes(new), f"{name}: sheet/row of each animation (Bomberman's layout)")
     else:
         ct = brc.char_table(c)
@@ -432,10 +442,17 @@ def _insert_char(rb, base_rom, sheets, brc, cells, edited, c, ref):
 RIDE_ANIMS, RIDE_UP = range(0x23, 0x27), ((3, 3, 3, 1), (6, 6, 6, 4), (-1, -1, -1, -3))
 
 
+def _lift_defs(chars):
+    """The lifted bomb's height of the extra character, 0 = the same as character EXTRA_BASE's (no hook)."""
+    lift = {ch["char"]: ch.get("lift") for ch in chars}
+    x = next(iter(EXTRA_CHARS))
+    return {"XLIFT": str(0 if lift.get(x) in (None, lift.get(EXTRA_BASE)) else lift[x])}
+
+
 def _ride_maps(rb, charmap, charanim):
     """Word table (4 per character, the Mole's then the Tank's) + mappings of the mine cart poses drawn higher (asm/bombers.asm bomber_map)."""
     blobs = []
-    for up, c in [(u, c) for u in RIDE_UP for c in range(10)]:
+    for up, c in [(u, c) for u in RIDE_UP for c in PICK_CHARS]:
         for i_an, an in enumerate(RIDE_ANIMS):
             if not charmap[c]:
                 blobs.append(bytes(1))
@@ -453,7 +470,8 @@ def _ride_maps(rb, charmap, charanim):
                 out += p
             blobs.append(bytes(out))
     blobs.append(bytes([1]) + struct.pack("<hhHB", 0x4000, 0, 0, 0x20))     # the rider of a Mole under the ground
-    reg = rb.regions["objmap3"]
+    name = max(OBJMAP, key=lambda r: rb.regions[r].free())
+    reg = rb.regions[name]
     base = (reg.cursor + 2 * len(blobs)) & 0xFFFF
     table, data, at = bytearray(), bytearray(), {}
     for b in blobs:
@@ -461,10 +479,10 @@ def _ride_maps(rb, charmap, charanim):
             at[b] = base + len(data)
             data += b
         table += at[b].to_bytes(2, "little")
-    a = rb.alloc("objmap3", bytes(table + data), "bomber: the mine cart poses higher, on a Tank / a Mole")
+    a = rb.alloc(name, bytes(table + data), "bomber: the mine cart poses higher, on a Tank / a Mole")
     if (a & 0xFFFF) + len(table) != base:
         raise BuildError("ride mappings moved")
-    return (a & 0xFFFF) | 0xB50000
+    return a & 0x3FFFFF | 0x800000
 
 
 def apply(rb, base_rom, sheets, sheet_path, palette_path=None, scripts_path=None, chars_dir=None, menu_bg=None,
@@ -477,6 +495,7 @@ def apply(rb, base_rom, sheets, sheet_path, palette_path=None, scripts_path=None
     chars_dir: folder with the sheets of characters 1-9 (`chars` in the result)."""
     charmap, charanim = [0] * (1 + len(ALL_CHARS)), [0] * (1 + len(ALL_CHARS))
     palettes, notes, info0, cells, inexact, br = [], {}, None, None, 0, None
+    sheets.regions = objsheets.OBJ + objsheets.PLAIN
     if os.path.exists(sheet_path):
         try:
             scripted = bool(scripts_path and os.path.exists(scripts_path))
@@ -512,21 +531,22 @@ def apply(rb, base_rom, sheets, sheet_path, palette_path=None, scripts_path=None
     # ids OWN_ID..SEAT_ID-1 name the table's entries; the entries past them
     # are only reached through the per-seat ids SEAT_ID + seat (the picker
     # keeps the seat's entry at SEAT_IDX, asm/bombers.asm pal_lookup)
-    if len(all_pals) > 0x100:
-        raise BuildError(f"{len(all_pals)} bomber palettes; the table holds 256 "
+    if len(all_pals) > SEAT_ID - OWN_ID + 0x100:
+        raise BuildError(f"{len(all_pals)} bomber palettes; the table holds {SEAT_ID - OWN_ID + 0x100} "
                          f"(characters with the same palette picture share them when their colors fit together)")
     far = [c["char"] for c in chars                         # (a boss character: its one palette)
-           if OWN_ID + c["pal0"] + (1 if c["char"] in BOSS_CHARS else min(c["colors"], VARIANTS)) > SEAT_ID]
+           if c["char"] in BOSS_CHARS and OWN_ID + c["pal0"] >= SEAT_ID
+           or c["char"] in CHARS and c["pal0"] + min(c["colors"], VARIANTS) > 0xFF]     # (xlat: a byte, entry + 1)
     if far:
-        raise BuildError(f"bomber palettes: the stock colors of characters {far} (Battle) need ids past ${SEAT_ID - 1:02X}")
+        raise BuildError(f"bomber palettes: the stock colors of characters {far} (Battle) or a boss's are out of reach")
     if all_pals:
-        start = rb.regions["bulk"].cursor
+        start = rb.regions["free_ea"].cursor
         data, pos = bytearray(), (start & 0xFFFF) + 2 * len(all_pals)
         blobs = [_pal_blob(colors) for colors in all_pals]
         for blob in blobs:
             data += bytes([pos & 0xFF, pos >> 8 & 0xFF])
             pos += len(blob)
-        paltab = rb.alloc("bulk", bytes(data) + b"".join(blobs),
+        paltab = rb.alloc("free_ea", bytes(data) + b"".join(blobs),
                           f"bomber: {len(palettes)} palettes (ids ${OWN_ID:02X}+) and {len(all_pals) - len(palettes)} "
                           f"of other characters")
         if paltab != start:
@@ -556,6 +576,9 @@ def apply(rb, base_rom, sheets, sheet_path, palette_path=None, scripts_path=None
                                                 "OWNID": f"${OWN_ID:02X}", "BOSSST": f"${BOSS_STAGE:02X}", "BOSSRIV": str(BOSS_RIVAL),
                                                 "BOSSCH": str(min(BOSS_CHARS)) if len(charmap) > 10 and charmap[min(BOSS_CHARS)] else "0",
                                                 "BOSSCH2": "11" if len(charmap) > 11 and charmap[11] else "0",
+                                                "XSEAT": f"${EXTRA_SEAT:06X}", "XBASE": str(EXTRA_BASE), "NRIDE": str(4 * len(PICK_CHARS)),
+                                                "RIDEOF": ",".join(str(4 * PICK_CHARS.index(c)) + ",0,0" if c in PICK_CHARS else "0,0,0" for c in range(len(charmap))),
+                                                **_lift_defs(chars),
                                                 "BOSSST2": f"${BOSS_STAGES[11][0]:02X}", "BOSSST3": f"${BOSS_STAGES[11][1]:02X}",
                                                 "SEATID": f"${SEAT_ID:02X}", "SEATIDX": f"${SEAT_IDX:06X}",
                                                 "BGTAB": f"${menu_bg['table']:06X}" if menu_bg else "0",
@@ -575,6 +598,11 @@ def apply(rb, base_rom, sheets, sheet_path, palette_path=None, scripts_path=None
         hook = syms["stream_nmi"]
         rb.patch(0xC0F41D, bytes.fromhex("22 AF 6A C5"), bytes([0x22, hook & 0xFF, hook >> 8 & 0xFF, hook >> 16]),
                  "bomber: streamed poses DMA'd in the NMI (before the animation strip queue)")
+    if syms.get("lift_height"):
+        hook = syms["lift_height"]
+        rb.patch(LIFT_READ, bytes.fromhex("BD C2 16 AA BF 2C 24 C5"),
+                 bytes([0x22, hook & 0xFF, hook >> 8 & 0xFF, hook >> 16, 0xEA, 0xEA, 0xEA, 0xEA]),
+                 "bomber: lifted bomb height of the characters past SB5's ten")
     if any(charanim):
         hook = syms["bomber_anim"]
         rb.patch(0xC0120E, bytes.fromhex("BF 1F 17 C0"), bytes([0x22, hook & 0xFF, hook >> 8 & 0xFF, hook >> 16]),

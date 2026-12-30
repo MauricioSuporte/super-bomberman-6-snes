@@ -439,6 +439,8 @@ def code(rb, arena, anim_start=0, clown=None, portal_defs=None):
                      f"SPEED{k}": f"${0xE0 + 0x20 * (speed - 1):04X}", f"HP{k}": str(hits - 1), f"FIRE{k}": str(fire),
                      f"BOMBS{k}": str(bombs), f"LEVEL{k}": str(level),
                      f"ABIL{k}": "$40" if world3.BOSS3.get(stage, {}).get("search") else "$02" if kick else "$00"})
+    extra = next(iter(bombers.EXTRA_CHARS))        # the character past SB5's ten (its cells' tables; boss_row)
+    defs.update(XSEAT=f"${bombers.EXTRA_SEAT:06X}", XBASE=str(bombers.EXTRA_BASE), XTAB=f"${bombers.BOSS_TABLES[extra]:06X}")
     defs["BOSSTAB2"] = f"${boss2['table']:06X}" if boss2 else "$000000"
     runs, syms = asar.assemble_into(rb.d, ASM, defs)
     start, end = region.cursor, syms["end"]

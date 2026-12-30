@@ -51,7 +51,7 @@ Super Bomberman 6: SNES ROM hack of *Super Bomberman 5 (USA)*. See README.md
   pieces/strips at build time. Sprite mappings and animation scripts
   (`assets/bombers/bomber_anims.txt`: pose order, frames, loop point) go in
   `objmap` (bank `$B3`), never in a `$C0-$FF` bank.
-* Characters 1-9 (object type `$10 + n`, own mapping/script tables) are laid
+* Characters (1-9 and 12, `tools/unity_char.py` ports one from Unity; object type `$10 + n`, own mapping/script tables) are laid
   out like Bomberman: `char<n>_sb6.png` = bomber_sb6.png's layout, colors and
   sequences (`bomber_sheet.py template`), `char<n>_pallete.png` =
   BombermanPallete.png's format, `char<n>_anims.txt` overrides
@@ -123,8 +123,14 @@ Super Bomberman 6: SNES ROM hack of *Super Bomberman 5 (USA)*. See README.md
   SAVE -> Unity's confirm box; 4 = QR / box; BG3 set 5 arrangements 6-12); new options go in OPTIONS. SB5's Options,
   Sound Test and Password screens are freed (mode 7 runs the credits and returns to the title, `$0B` is the achievements scene). Scripts
   that walk the title press A twice (menu 0 then 5) and set `$7F:FD82` = `$FFFF` (no locked character).
-* Achievements: `features/achievements.py` + `asm/achievements.asm` (Unity's catalog; only TinyBomber for now,
-  the cheat "kode" on the title; battery RAM `$30:7F00`): its toast (OBJ, OAM 88-123, slides down) on the idle title
+* Difficulties and Boss Rush: `features/modes.py` + `asm/modes.asm` (Unity's rules and unlocks; fixed entry table `sb6/mdtable.py`, `!MD_<NAME>` in every
+  source; state `$7F:FCA0`, battery RAM `$30:7F10`); a new enemy with its own routine is made faster on HARD by `actor` (a second step, only
+  early in the pass). `qa_check.py modes rules`, `COOP4_DIFF=2 python tools/coop4_check.py`; docs/ROM_MAP.md "Difficulties and Boss Rush".
+* Packed data (`features/unpack.py`, `asm/unpack.asm`, `sb6/pack.py`): graphics a screen / stage only needs once it is loaded are stored packed and opened
+  in `$7F:1000-$DFFF` while it is black, never during play. New per-stage graphics go through `unpack.stage_put`, a screen's through `unpack.wram` + `store`;
+  `qa_check.py wram` proves nobody else writes there.
+* Achievements: `features/achievements.py` + `asm/achievements.asm` (Unity's catalog, 13 entries;
+  TinyBomber = the cheat "kode" on the title; battery RAM `$30:7F00`): its toast (OBJ, OAM 88-123, slides down) on the idle title
   only, with Unity's LifeUp.wav as the stream driver's aux sample (`title_music.lifeup`, command 30, ARAM
   `$DD00-$FCFF`); ACHIEVEMENTS = its own scene, mode `$0B` (Unity's yellow pictures, list rows with a category icon,
   the detail box with the achievement's icon; VRAM below `$4000`: the title does not reload its BG3; music = an original
@@ -133,8 +139,8 @@ Super Bomberman 6: SNES ROM hack of *Super Bomberman 5 (USA)*. See README.md
   tiles `$C0+` / palette 1: SB5's title cursor object still runs there, hidden in the fade-out; SB5's random animated
   cells `$C1:6DB6` held there); a character
   whose achievement is not obtained is locked in the picker (`char_locks`: dimmed, A refused). RESET SAVE erases
-  SB5's files (its own init) and the achievements. OBSEL on the title is `$63`: small sprites are 16x16. Boss Rush /
-  difficulty / Battle achievements wait for those modes. `qa_check.py ach`.
+  SB5's files (its own init) and the achievements. OBSEL on the title is `$63`: small sprites are 16x16. Battle and Endless
+  achievements wait for those modes. `qa_check.py ach`.
 * Character select (Normal Game): `features/picker.py` + `asm/picker.asm`
   redraw SB5's Battle picker like the SB6 fan game's SkinSelect: SB5's
   script sets the screen up, then its task sleeps in `pk_loop` while
@@ -305,8 +311,8 @@ exec callback at `$C0:0AF9` (end of the pad reader).
   (`title_music.reuse_chunks`, `*_REUSE_TOL` x the chunk's BRR noise, decoded from the S-DSP's real
   history; `phrase_pcm` cuts the WAV to whole phrases, so that a bar is a whole number of chunks; the playlist goes
   into the segment table). Title (`TITLE_PHRASE`,
-  8 x): 292 -> 253 KB; save file (`SAVE_PHRASE`): 263 -> 103 KB; Battle
-  menus (track 3, `BATTLE_PHRASE`, 8 x; the battle's start fanfare = track 4): 120 -> 75 KB. New streamed music: measure the WAV's phrase
+  8 x): 292 -> 253 KB. The save file
+  and Battle menus are Hudson songs since 2026-12-30 (`tools/compose_menus.py`, `savem` / `battlem`, three versions each, `SB6_SONGS`). New streamed music: measure the WAV's phrase
   period first, make A/B WAVs, the owner listens.
 * The title intro's sounds (pan, drops) are one pre-mixed stream in bank
   `$FC`; `PAN_LEAD_FRAMES` is the measured wait from its start to the pan.

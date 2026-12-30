@@ -39,7 +39,7 @@ hirom
 !PK      = $7FFF00
 !live    = !PK+$00      ; 1 = the picker runs for the Normal Game
 !on      = !PK+$01      ; 1 = the campaign uses the choices below
-!char    = !PK+$02      ; 5 bytes: choice (1-9)
+!char    = !PK+$02      ; 5 bytes: choice (cell of the grid + 1)
 !col     = !PK+$08      ; 5 bytes: color
 !save1   = !PK+$10      ; $1032-$104F
 !save2   = !PK+$30      ; $1D20-$1D3F
@@ -78,7 +78,7 @@ hirom
 !shown   = $FC34        ; 4: pose in VRAM ($FF none)
 !half    = $FC38        ; 4: VRAM half shown (0 / 1)
 !epal    = $FC3C        ; 4: palette id in OBJ palette 0-3 + seat
-!sidx    = $7FFC48      ; 4: palette entry of id !SEATID + seat (asm/bombers.asm pal_lookup)
+!sidx    = $7FFC48      ; 4: palette entry of id !SEATID + seat, from entry !SEATID-!OWNID on (asm/bombers.asm pal_lookup)
 !edim    = $FC40        ; 4: 1 = dimmed
 !stop    = $FC44        ; 4: 1 = the victory ended (stays on its last pose)
 !oi      = $FC50        ; word: OAM offset of the next sprite
@@ -147,6 +147,13 @@ if !ACH_OP
     jml !ACH_OP
 +
 endif
+    cmp #$F3                        ; F3 n: difficulties, Boss Rush (asm/modes.asm)
+    bne +
+    jml !MD_OP
++   cmp #$F2                        ; F2: GAME OVER's toggles
+    bne +
+    jml !MD_GAMEOVER
++
 if !TITLE_OP
     cmp #$F8                        ; F8-FC: the animated title (asm/title_anim.asm)
     bcc +
@@ -350,6 +357,11 @@ pick_apply:
     sep #$30
     pha
     phx
+    ldx #$03
+    lda #$00
+-   sta.l !XSEAT,x                  ; no character past SB5's ten
+    dex
+    bpl -
     lda.l !on
     cmp #$01
     bne .out
@@ -360,10 +372,21 @@ pick_apply:
     ldx #$00
 -   lda.l !char,x
     dec a
-    cmp #$09
+    cmp #!NCELL
     bcs +
-    sta.l $7E16C2,x
     pha
+    phx
+    tax
+    lda.l xch,x                     ; one past them: SB5's character !XBASE with tables of its own (asm/bombers.asm)
+    plx
+    sta.l !XSEAT,x
+    cmp #$00                        ; (PLX changed Z)
+    beq ++
+    lda #!XBASE
+    bra .base
+++  lda $01,s
+.base:
+    sta.l $7E16C2,x
     lda.l !col,x
     sta.l !s1
     pla
@@ -434,29 +457,25 @@ unchosen:
     plb
     rts
 
-; A = character (0-8), !s1 = color, X = seat: A = palette id of set 0 (chpal
-; + color, asm/bombers.asm; chpal 0 = the cartridge's). Past id !SEATID-1 the
+; A = character (cell), !s1 = color, X = seat: A = palette id of set 0 (!OWNID + chpal
+; + color, asm/bombers.asm; chpal = first entry of the palette table). Past id !SEATID-1 the
 ; id is !SEATID + seat and the entry goes to !sidx + seat. M/X 8-bit.
 palid:
     phx
     tax
     lda.l chpal,x
-    beq +
     clc
     adc.l !s1
-    bcs .wrap
-    cmp.b #!SEATID
+    bcs .far                        ; (entries past 255)
+    cmp.b #!SEATID-!OWNID
     bcs .far
+    adc.b #!OWNID
     plx
     rts
-.wrap:                              ; entry = id - !OWNID, the id past $FF
-    clc
-    adc.b #$100-!OWNID
-    bra .seat
 .far:
     sec
-    sbc.b #!OWNID
-.seat:                              ; past the direct ids: id !SEATID + seat, its entry in !sidx
+    sbc.b #!SEATID-!OWNID
+                                    ; past the direct ids: id !SEATID + seat, its entry in !sidx
     plx
     cmp.l !sidx,x
     beq ++
@@ -466,11 +485,6 @@ palid:
 ++  txa
     clc
     adc.b #!SEATID
-    rts
-+   lda.l $80BB4E,x
-    clc
-    adc.l !s1
-    plx
     rts
 
 ; Stage spawn ($C2:1697): again, unless seats are lent to boss rivals.
@@ -563,6 +577,14 @@ np_tick:
     cmp #$68
     bne +
     jsr redirect
+    phb
+    rep #$30
+    lda.w #!PKD_BANK                ; the screen's data into $7F (features/unpack.py)
+    ldx.w #!PKD_SRC
+    ldy.w #!PKD_DST
+    jsl !UNPACK
+    sep #$30
+    plb
     jsr setup
     lda #$01
     sta !st
@@ -1020,7 +1042,7 @@ sfx:
     phy
     phb
     pha
-    lda #$7E
+    lda #$80                ; (Hudson's driver: the APU ports by absolute addresses)
     pha
     plb
     lda #$02
@@ -1264,47 +1286,81 @@ colors:
 .out:
     rts
 
-; 2 x 15 colors from pk_hcol<c> + 60 * color to BG palettes 5 and 6
+; 2 x 15 colors of character !hcell's color !hcol to BG palettes 5 and 6 (CGRAM 81-95, 97-111). pk_hcol<c>
+; (picker.py _pack_colors): n, n offsets of the colors that change with the skin, 30 words, then n words a skin
 hovpal:
-    lda !hcol
-    sta.l $004202
-    lda #60
-    sta.l $004203
+    php
     lda !hcell
     asl a
     tax
-    nop
-    nop
     rep #$30
-    lda.l $004216
+    lda.l !PK_HCOLP,x
+    tax                             ; X = the record
+    lda.l !DBANK<<16,x
+    and #$00FF
+    pha                             ; $03,s = n
+    phx                             ; $01,s = the record
+    txa
     clc
-    adc.l !PK_HCOLP,x
+    adc $03,s
+    inc a
+    tax                             ; the first skin's 30 colors
+    ldy #$0000
+-   lda.l !DBANK<<16,x
+    phx
+    tyx
+    sta.l $7E2910+$A2,x
+    plx
+    inx
+    inx
+    iny
+    iny
+    cpy #$001E
+    bne +
+    ldy #$0020                      ; (the next palette)
++   cpy #$003E
+    bcc -
+    sep #$20                        ; this skin's: X + n * 2 * color
+    lda !hcol
+    sta.l $004202
+    lda $03,s
+    asl a
+    sta.l $004203
+    nop
+    nop
+    nop
+    rep #$20
+    txa
+    clc
+    adc.l $004216
+    txy
+    tax                             ; X = its words, Y (stack) = the offsets
+    lda $03,s
+    beq .done
+    tay
+.next:
+    lda.l !DBANK<<16,x
+    pha
+    phx                             ; stack: X, color, record, n
+    lda $05,s
+    inc a
+    sta $05,s
     tax
-    ldy #$0000
--   lda.l !DBANK<<16,x
-    phx
-    tyx
-    sta.l $7E2910+$A2,x             ; CGRAM 81-95
+    lda.l !DBANK<<16,x
+    and #$00FF
+    tax
+    lda $03,s
+    sta.l $7E2910+$A2,x
     plx
+    pla
     inx
     inx
-    iny
-    iny
-    cpy #$001E
-    bcc -
-    ldy #$0000
--   lda.l !DBANK<<16,x
-    phx
-    tyx
-    sta.l $7E2910+$C2,x             ; CGRAM 97-111
-    plx
-    inx
-    inx
-    iny
-    iny
-    cpy #$001E
-    bcc -
-    sep #$30
+    dey
+    bne .next
+.done:
+    pla
+    pla
+    plp
     lda #$01
     sta.l !palpend
     rts
@@ -1728,6 +1784,8 @@ upload:
     tax
     lda.l !sidx,x
     and #$00FF
+    clc
+    adc.w #!SEATID-!OWNID
     bra ++
 +   sec
     sbc.w #!OWNID
@@ -2134,6 +2192,8 @@ chpal:
     db !CHPAL
 chcol:
     db !CHCOL
+xch:
+    db !XCH
 
 print "SYM end_e4 ", hex(pc())
 print "SYM s_pick ", hex(s_pick)

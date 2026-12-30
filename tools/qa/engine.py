@@ -55,7 +55,7 @@ class Fixture:
     stage: int = 0x0D
     players: int = 4
     picks: tuple = ((0, 0), (1, 0), (2, 0), (3, 0))   # (character, color) per seat
-    ready: int = 300                # stage frame of the savestate
+    ready: int = 310                # stage frame of the savestate (1-1 is lit at ~282, its clock set at ~299)
     mounts: tuple = ()              # Louie type 0-5 per seat (-1 none): the stage starts with the seats riding
     absent: tuple = ()              # seats out of the stage at its start (as after dying without a life): Start
                                     # brings them in when a life is left

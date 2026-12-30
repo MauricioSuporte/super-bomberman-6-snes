@@ -51,7 +51,7 @@ import struct
 import numpy as np
 from PIL import Image
 
-from .. import asar
+from .. import asar, lz
 from ..rombuild import BuildError
 from ..romlib import off
 from ..snesgfx import encode_4bpp
@@ -779,10 +779,8 @@ def _z3_data(rb, z3, regions):
         ft_at.append(len(ftabs))
         ftabs += bytes(v & 0xFF for v in t)
     total = head + len(seqs) + len(ftabs) + len(fdata)
-    at = rb.alloc(regions, bytes(total), "world map ZONE3: the planets' records, sprites, colors, sequences, floats, frames "
-                                         "(asm/world_map.asm)")
-    if (at & 0xFFFF) + total > 0x10000:
-        raise BuildError("world map ZONE3: its data crosses a bank")
+    from . import unpack
+    at = unpack.wram(total)
     base = at & 0xFFFF
     s_base, f_base, d_base = base + head, base + head + len(seqs), base + head + len(seqs) + len(ftabs)
     blob = b""
@@ -797,9 +795,9 @@ def _z3_data(rb, z3, regions):
         blob += b"".join(struct.pack("<H", d_base + frame_at[k][f]) for f in r["seq"])
     blob += ftabs + fdata
     assert len(blob) == total
-    o = off(at)
-    rb.d[o:o + total] = blob
-    defs = {"Z3BANK": f"${at >> 16:02X}", "Z3REC": f"${base:04X}", "Z3FLT": f"${base + 8 * np_:04X}",
+    packed = unpack.store(rb, regions, blob, at, "world map ZONE3: the planets' records, sprites, colors, sequences, floats, "
+                                                 "frames (asm/world_map.asm)")
+    defs = {**unpack.defs("Z3P", packed), "Z3BANK": f"${at >> 16:02X}", "Z3REC": f"${base:04X}", "Z3FLT": f"${base + 8 * np_:04X}",
             "Z3SPR": f"${base + 12 * np_:04X}", "Z3COL": f"${base + 12 * np_ + 5 * len(z3['sprites']):04X}",
             "Z3NP": str(np_), "Z3NSPR": str(len(z3["sprites"])), "Z3SLOT": str(Z3_SLOT),
             "Z3STARTILE": f"${(Z3_STAR[1] * 16 + Z3_STAR[0]) & 0xFF:02X}", "Z3STARATTR": f"${z3['star_attr']:02X}",
@@ -825,13 +823,13 @@ def apply(rb, asset_dir, out_dir, regions, map_music):
             if not rest:
                 break
             part, rest = rest[:cnt], rest[cnt:]
-            at = rb.alloc(regions, b"".join(part), f"world map ZONE{n}: BG tiles ${first:03X}-${first + len(part) - 1:03X} "
-                                                   f"(raw 4bpp)")
-            arcs.append(struct.pack("<HH", 16 * first, 32 * len(part)) + at.to_bytes(3, "little") + bytes([0x82]))
+            at = rb.alloc(regions, lz.compress(b"".join(part)), f"world map ZONE{n}: BG tiles ${first:03X}-${first + len(part) - 1:03X} "
+                                                                f"(LZ)")
+            arcs.append(struct.pack("<HH", 16 * first, 32 * len(part)) + at.to_bytes(3, "little") + bytes([0x02]))
             ids.append(len(arcs))
         if n == 3:                                    # ZONE3's planets: OBJ tiles $100-$17F (frame 0 of each)
-            at = rb.alloc(regions, z["obj"], "world map ZONE3: OBJ tiles $100-$17F (the planets, the passing star; raw 4bpp)")
-            arcs.append(struct.pack("<HH", 0x6000 + 16 * Z3_TILE, len(z["obj"])) + at.to_bytes(3, "little") + bytes([0x82]))
+            at = rb.alloc(regions, lz.compress(z["obj"]), "world map ZONE3: OBJ tiles $100-$17F (the planets, the passing star; LZ)")
+            arcs.append(struct.pack("<HH", 0x6000 + 16 * Z3_TILE, len(z["obj"])) + at.to_bytes(3, "little") + bytes([0x02]))
             ids.append(len(arcs))
         zarcs.append(ids)
         pals.append(struct.pack("<HH", 16 * FIRST_PAL, 16 * len(pk.order))

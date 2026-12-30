@@ -238,7 +238,15 @@ wmap_op:
 ; !Z3SPR per 16x16 sprite [x, y, tile, attr, planet]; !Z3COL the planets' OBJ palettes.
 
 z3_reset:                       ; (M/X 8-bit; X kept)
-    phx
+    phx                         ; (its data into $7F first: features/unpack.py)
+    phb
+    rep #$30
+    lda.w #!Z3P_BANK
+    ldx.w #!Z3P_SRC
+    ldy.w #!Z3P_DST
+    jsl !UNPACK
+    sep #$30
+    plb
     ldx #!Z3END
     lda #$00
 -   sta.l !Z3,x

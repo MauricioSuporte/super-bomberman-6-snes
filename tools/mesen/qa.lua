@@ -20,6 +20,30 @@
 --   X k text                engine messages / errors
 -- Pose dumps (rec.pose = {actor...}): QA_OUT .. "_<scenario>.pose": per frame and actor
 --   actor, obj, page, mapping, anim, slot, OAM (544), OBJ VRAM $6000-$7FFF (16 KB).
+
+-- LOADS_WATCH ("C5E22D-C5EB44,...", SNES addresses, inclusive): CPU / DMA reads of these ROM ranges (every HiROM mirror)
+-- are appended to LOADS_OUT, so that a run of the suites proves that nothing reads them (docs/FREE_SPACE.md)
+do
+  local n = 0
+  for lo, hi in string.gmatch(os.getenv("LOADS_WATCH") or "", "(%x+)-(%x+)") do
+    lo, hi = tonumber(lo, 16), tonumber(hi, 16)
+    local bank, a0, a1 = (lo >> 16) & 0x3F, lo & 0xFFFF, hi & 0xFFFF
+    local banks = {0xC0 | bank, 0x40 | bank}
+    if a0 >= 0x8000 then banks[#banks + 1] = 0x80 | bank banks[#banks + 1] = bank end
+    for _, b in ipairs(banks) do
+      emu.addMemoryCallback(function(addr)
+        n = n + 1
+        if n <= 20 then
+          local s = emu.getState()
+          local h = io.open(os.getenv("LOADS_OUT") or "build/qa/loads.txt", "a")
+          h:write(string.format("READ %06X pc=%02X%04X mode=%02X", addr, s["cpu.k"], s["cpu.pc"],
+            emu.read(0x1031, emu.memType.snesWorkRam)), string.char(10)) h:close()
+        end
+      end, emu.callbackType.read, b << 16 | a0, b << 16 | a1)
+    end
+  end
+end
+
 local PLAN = dofile(os.getenv("QA_PLAN"))
 local OUTP = os.getenv("QA_OUT")
 local STATEF = os.getenv("QA_STATE")
@@ -274,6 +298,7 @@ end
 --   beyond n                   the n cells past the last align's enemy cleared (not pillars)
 --   blast seat cell            the seat drops a bomb in line with `cell` (nearest free cell; soft blocks between cleared)
 --   door seat                  the seat stands on World 1's exit door
+--   wsnap / wcmp name          $7F:1000-$DFFF kept / its pages written since (V line)
 --   burn_clown n [dy]          n frames of flames around 1-7's clown (dy px above its center)
 --   read7e name addr n         V line, n bytes of $7E:addr (WRAM above $1FFF)
 --   readio name addr n         V line, n bytes of $00:addr (DMA registers)
@@ -298,6 +323,19 @@ function OPS.dspread(st)      -- dspread name: V line, the 128 S-DSP registers
   W(string.format("V %d %s %s", k, st[3], hexs(0, 128, emu.memType.spcDspRegisters)))
 end
 function OPS.apu(st) emu.write(0x2140 + st[3], st[4], emu.memType.snesMemory) end   -- apu port value: CPU -> APU port 0-3
+local wsnap = nil
+function OPS.wsnap(st)        -- wsnap: $7F:1000-$DFFF now (features/unpack.py: a screen's unpacked data)
+  wsnap = {} for i = 0x1000, 0xDFFF do wsnap[i] = emu.read(0x10000 + i, emu.memType.snesWorkRam) end
+end
+function OPS.wcmp(st)         -- wcmp name: V line, the 256-byte pages of it written since (2 bytes each: page, 00), count first
+  local t = {}
+  for pg = 0x10, 0xDF do
+    for i = pg << 8, (pg << 8) + 255 do
+      if wsnap[i] ~= emu.read(0x10000 + i, emu.memType.snesWorkRam) then t[#t + 1] = string.format("%02X", pg) break end
+    end
+  end
+  W(string.format("V %d %s %02X%s", k, st[3], #t, table.concat(t)))
+end
 function OPS.pokew(st) wr(st[3], st[4]) wr(st[3] + 1, st[4] >> 8) end
 function OPS.cell(st) wr(0x1052 + st[3], st[4]) end
 function OPS.actor_free(st)   -- actor_free actor: its cell and the soft blocks next to it gone (2-4: a hidden one out, room to walk)
@@ -955,8 +993,8 @@ end, emu.eventType.inputPolled)
 local function seat_plan(s)
   local p = (FX.picks or {})[s + 1] or {c = s, k = 0}
   local seq = {}
-  for _ = 1, p.c % 5 do seq[#seq + 1] = "right" end
-  for _ = 1, p.c // 5 do seq[#seq + 1] = "down" end
+  for _ = 1, p.c % 6 do seq[#seq + 1] = "right" end
+  for _ = 1, p.c // 6 do seq[#seq + 1] = "down" end
   for _ = 1, p.k or 0 do seq[#seq + 1] = "r" end
   seq[#seq + 1] = "a"
   return seq
@@ -1003,11 +1041,11 @@ emu.addEventCallback(function()
     if frame == 800 and mode == 2 then                 -- title: the music streams ($0100 = 1, SPC PC $70xx)
       bootv[#bootv + 1] = string.format("V 0 title_music %02X%02X", r(0x0100), (emu.getState()["spc.pc"] >> 8) & 0xFF)
     end
-    if mode == 4 and rm(0x7FFC00) == 2 and not pk.chosen then  -- the picker (first): the save menu music ($010A = 2)
+    if mode == 4 and rm(0x7FFC00) == 2 and not pk.chosen then  -- the picker (first): the save menu music ($010A = 2, $019C = 1)
       pk.chosen = frame
     end
     if pk.chosen and frame == pk.chosen + 60 then
-      bootv[#bootv + 1] = string.format("V 0 picker_music %02X%02X", r(0x010A), r(0x0100))
+      bootv[#bootv + 1] = string.format("V 0 picker_music %02X%02X", r(0x010A), r(0x019C))
     end
     if mode == 3 and pk.last and not pk.menu then pk.menu = frame end   -- the save files, after the picker
     if pk.menu and frame == pk.menu + 120 and mode == 3 then  -- Normal Game menu: save menu music ($010A = 2)

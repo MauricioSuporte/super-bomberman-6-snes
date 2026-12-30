@@ -135,9 +135,6 @@ c4_tail:
     sta !count
     jml !PICK_APPLY
 .coop:
-    clc
-    adc #$02
-    sta $1D23
     stz $16C4
     stz $16C5
     lda $80BB4E                     ; Bomberman: white, black, red, blue...
@@ -150,6 +147,7 @@ c4_tail:
     sep #$10
     ldx !count
     lda.l roster_bits,x
+    jsl !MD_LIVES                   ; (the lives by the difficulty; HARDCORE's dead stay out: asm/modes.asm)
     plp
     sta !pmask
     stz !benched
@@ -157,6 +155,7 @@ c4_tail:
 
 ; $C4:29CE (stage init, stock LDA #2 / STA $1CBF).
 c4_stage_slots:
+    jsl !MD_STAGE                   ; (HARD's enemies: none marked yet; asm/modes.asm)
     jsl e4_boss_check
     bcs .boss
     stz !bossst
@@ -257,6 +256,9 @@ c4_death:
     bcs +
     lda.l seat_bits,x
     eor #$FF
+    pha
+    jsl !MD_DIED
+    pla
     and !pmask
     beq +
     sta !pmask
@@ -764,11 +766,6 @@ c5_pginit:
     lda $1D10
     plx
     rts
-
-; Revive feedback of the stock rejoin ($C5:065D), callable from E4.
-c5_revive_fx:
-    jsr $065D
-    rtl
 
 ; $C5:42F5 (Clock item: CPX #$18 / BCC / ...): mounts are not frozen.
 c5_clock:

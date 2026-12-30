@@ -52,15 +52,15 @@ def poses(char):
         own = bomber.load_scripts(own_f, br0.cols) if os.path.exists(own_f) else {}
         br = bomber.BomberRom(rom, {**sc, **own}, 0)
         sheet, pal = os.path.join(DIR, f"char{char}_sb6.png"), os.path.join(DIR, f"char{char}_pallete.png")
-        ref_sheet, fixed = os.path.join(DIR, "bomber_sb6.png"), [tuple(c) for c in n0["fixed"]]
-        if bombers._key_column(pal) != bombers._key_column(os.path.join(DIR, "BombermanPallete.png")):
+        ref_sheet, fixed = os.path.join(DIR, "bomber_sb6.png"), [tuple(c) for c in n0["fixed"]] + list(bombers.FIXED_COLORS.get(char, ()))
+        if bombers._key_column(pal) != bombers._key_column(os.path.join(DIR, "BombermanPallete.png")) or char in bombers.FIXED_COLORS:
             # its own key colors: the layout the build gives it (shared by the
             # characters with the same palette picture when their colors fit)
             raw, counts, loose = bomber.sheet_pixels(br, sheet, ref_sheet)
             total, lall = dict(counts), set(loose)
-            for c in range(1, 10):
+            for c in (*bombers.CHARS, *bombers.EXTRA_CHARS):
                 s2, p2 = os.path.join(DIR, f"char{c}_sb6.png"), os.path.join(DIR, f"char{c}_pallete.png")
-                if c != char and os.path.exists(s2) and os.path.exists(p2) and open(p2, "rb").read() == open(pal, "rb").read():
+                if c != char and c not in bombers.FIXED_COLORS and os.path.exists(s2) and os.path.exists(p2) and open(p2, "rb").read() == open(pal, "rb").read():
                     o2 = os.path.join(DIR, f"char{c}_anims.txt")
                     b2 = bomber.BomberRom(rom, {**sc, **(bomber.load_scripts(o2, br0.cols) if os.path.exists(o2) else {})}, 0)
                     _, n2, l2 = bomber.sheet_pixels(b2, s2, ref_sheet)

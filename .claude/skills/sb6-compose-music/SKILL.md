@@ -14,6 +14,9 @@ Reference implementation: `tools/compose_ach.py` (three 32-bar pieces) -> `TABLE
 b, "music box"** (66 bpm, Ab major, marimba 8th-note arpeggios, a flute-like sine lead an octave up, a 2-voice
 sine pad, a soft sine bass, no drums): start a new calm piece from it.
 
+Energetic menu songs (save files 118-138 bpm, Battle menus 132-160 bpm): `tools/compose_menus.py`, played by `menu_song` in
+`asm/title_music.asm` (SFX go on over them), recorded with `tools/mesen/menu_music_rec.lua`.
+
 ## 1. Pipeline
 
 1. Write the notes in a `tools/compose_<name>.py` like `compose_ach.py`: chord names -> voicings (`VOICE`),

@@ -158,16 +158,13 @@ def _kmeans_labels(points, init, iters=20, weights=W):
     return lab
 
 
+_PLANES = np.arange(4, dtype=np.uint8)[:, None, None]
+
+
 def encode_4bpp(idx8x8):
-    out = bytearray(32)
-    for y in range(8):
-        for x in range(8):
-            v = int(idx8x8[y][x])
-            bit = 0x80 >> x
-            for p in range(4):
-                if v >> p & 1:
-                    out[(p // 2) * 16 + y * 2 + (p & 1)] |= bit
-    return bytes(out)
+    v = np.asarray(idx8x8)[:8, :8].astype(np.uint8)
+    p = np.packbits(v[None] >> _PLANES & 1, axis=2)[:, :, 0]        # [plane][row]
+    return p[:2].T.tobytes() + p[2:].T.tobytes()
 
 
 class TileSet:

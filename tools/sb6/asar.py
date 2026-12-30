@@ -11,6 +11,8 @@ import tempfile
 
 import numpy as np
 
+from . import mdtable
+
 DEFAULT_ASAR = r"D:\sb6-tools\asar\asar.exe"
 
 
@@ -58,7 +60,7 @@ def assemble_into(rom_bytes, asm, defines):
 
     Returns ([(file_offset, bytes)] of changed runs, {name: value}) where the
     dict holds the `print "SYM name ", hex(value)` lines of the source."""
-    out, stdout = _run(asm, bytes(rom_bytes), defines)
+    out, stdout = _run(asm, bytes(rom_bytes), {**mdtable.DEFS, **defines})
     if len(out) != len(rom_bytes):
         raise RuntimeError("asar changed the ROM size")
     diff = np.flatnonzero(np.frombuffer(out, np.uint8) != np.frombuffer(bytes(rom_bytes), np.uint8))

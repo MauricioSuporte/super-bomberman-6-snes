@@ -41,7 +41,7 @@ org !ORG
 !bn     = !V+$50        ; word: rows left
 !full   = !V+$52        ; rows to queue: 1 = at the next check, n = n checks later (0 = none)
 !hpal   = !V+$53        ; 4: each seat's head tiles in palette 1 (bit per tile)
-!qw     = !V+$57        ; 1 = qcopy reads WRAM bank $7F
+!qw     = !V+$57        ; 1 = qcopy reads the code's bank (blockw)
 !hs     = !V+$58        ; head being drawn: seat
 !hb     = !V+$59        ; its tile palettes
 !hr     = !V+$5A        ; word: its skin record (bank of the tables)
@@ -82,6 +82,7 @@ hud_load:
     pha
     plb
     rep #$30
+    jsl !UNPACKH                ; the HUD's pictures into $7F (features/unpack.py)
     lda.w #!BG2TV
     ldx.w #!BG2T&$FFFF
     ldy.w #!BG2TN
@@ -289,13 +290,8 @@ purple:
 
 ; the shared lives ($1D23, 0-9): the tab's heart (2 BG3 tiles); M/X 8, DB $7E
 lives:
-    lda.w $1D23
-    bpl +
-    lda #$00
-+   cmp #10
-    bcc +
-    lda #9
-+   cmp.l !lv
+    jsl !MD_HUDLIVES            ; (10 = lives that do not run out)
+    cmp.l !lv
     beq .same
     sta.l !lv
     rep #$30
@@ -347,11 +343,7 @@ build_rec:
     lda #$00
     rol a
     beq +
-    lda.w $1D23                 ; shown with no life left: GAME OVER (2), blinking the same way
-    beq ++
-    lda #$01
-    bra +
-++  lda #$02
+    jsl !MD_HUDOUT              ; shown: PUSH START, or GAME OVER (2) / nothing by the difficulty
 +   sta.l !rec+1
     rts
 .in:
@@ -551,6 +543,10 @@ draw_block:                     ; (M/X 16: the pause's redraw calls it alone)
     sta.l !bv
     lda.l blkn,x
     sta.l !t2
+    sep #$20                    ; (blockw is in the code's bank)
+    lda #$01
+    sta.l !qw
+    rep #$20
     lda.w #!BG3ROWS
     sta.l !bn
 -   lda.l !bs
@@ -571,6 +567,10 @@ draw_block:                     ; (M/X 16: the pause's redraw calls it alone)
     dec a
     sta.l !bn
     bne -
+    sep #$20
+    lda #$00
+    sta.l !qw
+    rep #$20
 .same:
     sep #$30
     rts
@@ -899,16 +899,7 @@ build_heads:
     clc
     adc.w #!HEADV
     ldy.w #128
-    pha
-    sep #$20
-    lda #$01
-    sta.l !qw
-    rep #$20
-    pla
     jsr qcopy
-    sep #$20
-    lda #$00
-    sta.l !qw
 .next:
     sep #$20
     lda.l !hs
@@ -949,7 +940,7 @@ qclose:
     sta.w $0357
     rts
 
-; A = VRAM word, X = source offset in the tables' bank (or bank $7F when !qw = 1), Y = bytes (even), in
+; A = VRAM word, X = source offset in the tables' bank ($7F; the code's when !qw = 1), Y = bytes (even), in
 ; entries of up to 256 bytes; M/X 16, DB $7E
 qcopy:
     sta.l !qv
@@ -985,7 +976,7 @@ qcopy:
     bne -
     bra .end
 .wram:
--   lda.l $7F0000,x
+-   lda.l blockw&$FF0000,x
     sta.w $8000,y
     inx
     inx

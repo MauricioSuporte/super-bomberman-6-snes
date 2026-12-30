@@ -37,24 +37,24 @@
 ; file music of the Normal Game (its character selection plays it too), 3 =
 ; the Battle Mode menus' music, 4 = the fanfare of a battle's start (its last
 ; chunk is silence and repeats). The menu's sample set request (group 4, id
-; SAVE_SET) starts track 2 in mode SAVE_MODE ($1031), track 3 in mode
-; BATTLE_MODE (SB5's music request there, group 0 id BATTLE_MUSIC, too);
-; group 0 id BATTLE_START while track 3 streams = track 4. While a
-; menu streams (modes 2-4), the next menu's track follows in place (switch:
-; driver command 31 empties the ring, the driver and its SFX go on, no
-; upload): the menus' stop request ($10 $01) and their own sets (01 title,
-; SAVE_SET) never reach Hudson, set 01 switches to the title music. Any other
-; request releases the stream (the stage's song): release first waits for
-; the last SFX sent (sfx_lens) to end. Each track is a run of segments
+; SAVE_SET) asks for the menu's own Hudson song (menu_song: tools/compose_menus.py,
+; an upload list of !SB1M_TABLE under the key $E0 + track): 2 in mode SAVE_MODE
+; ($1031), 3 in mode BATTLE_MODE (SB5's music request there, group 0 id
+; BATTLE_MUSIC, too); group 0 id BATTLE_START while 3 plays = its command 2
+; (SB5's start jingle). The main-loop pass after the last SFX has ended
+; releases the stream and uploads the song. While the title streams or a menu's
+; song plays (!mm; modes 2-4) the menus' stop request ($10 $01) and their own
+; sets (01 title, SAVE_SET) never reach Hudson; set 01 brings the title's
+; stream back. Any other request ends it (the stage's song), once
+; the last SFX sent (sfx_lens) has ended. Each track is a run of segments
 ; (SEGS file: bank, first chunk offset, end offset; a 0 bank ends the run,
 ; its word is the segment to loop to), so a track can use bank tails.
 ;
 ; Defines: CODE (address), L_STREAM (upload list: driver + prefill, JMP entry
 ; over the loader's RET; then the entry address), ENTRY (ARAM entry), L_SAMPLES / L_NEW / L_ORIG (upload lists:
 ; SFX samples, SB6 and SB5 SFX definitions), SFX_SAFE, NSONGS, SONG_TABLE,
-; RTL_C0, SEGS (file), SEG_PRE / SEG_TITLE / SEG_SAVE / SEG_BATTLE /
-; SEG_START (offsets of each track's first segment), SAVE_SET, SAVE_MODE,
-; BATTLE_MODE, BATTLE_MUSIC, BATTLE_START,
+; RTL_C0, SEGS (file), SEG_PRE / SEG_TITLE (offsets of each track's first segment), SAVE_SET, SAVE_MODE,
+; BATTLE_MODE, BATTLE_MUSIC, BATTLE_START, L_MENU (L_NEW + the picker's color SFX),
 ; SFX_SLOTS (file).
 
 asar 1.90
@@ -70,9 +70,10 @@ org !CODE
 !sfxtog = $000107       ; bit 6 toggles so repeated SFX commands differ
 !sfxok  = $000108       ; 1 = the SB6 menu SFX samples are in ARAM
 !sfxnew = $000109       ; 1 = Hudson's SFX 1/3/4 are the SB6 definitions
-!track  = $00010A       ; track streaming (0 intro, 1 title, 2 save menu, 3 Battle menus, 4 battle start)
+!track  = $00010A       ; music on: streaming 0 intro, 1 title; Hudson's (!mm) 2 save menu, 3 Battle menus, 4 battle start
+!mm     = $00019C       ; 1 = a menu's Hudson song plays (menu_song)
 !seg    = $00010B       ; word: offset in segs of the segment being sent
-!pend   = $00010D       ; track (2 / 3) to start on the next main-loop pass, 0 = none
+!pend   = $00010D       ; track (1-3) to start on a main-loop pass once the last SFX has ended, 0 = none
 !auxn   = !AUXW         ; aux sample chunks still to send (lifeup; 0 = none)
 !auxs   = !AUXW+1       ; 1 = command 30 sent for them
 !auxp   = !AUXW+2       ; word: offset of the next one in LIFEUP_DATA
@@ -149,7 +150,12 @@ endif
     bne .not_sfx
     lda.l !active
     bne +
-    brl .original
+    lda.l !mm
+    beq ++
+    jsr menu_sfx
+    bcc ++
+    brl .swallow
+++  brl .original
 +   lda $05,s               ; id
     cmp #$20
     bcc +
@@ -172,36 +178,45 @@ endif
     beq .battle
     cmp #!BATTLE_START      ; a battle starts: its fanfare follows the menus' music
     bne .other
-    lda.l !active
+    lda.l !mm
     beq .other
     lda.l !track
     cmp #$03
     bne .other
     lda #$04
-    jsr switch
+    sta.l !track
+    lda #$02                ; the song's command 2: SB5's start jingle
+    jsr hudson_cmd
     brl .swallow
 .battle:
     lda #$03
-    bra .play
+    jsr want
+    brl .swallow
 .title:
-    lda #$01
-.play:
-    pha
+    lda.l !active           ; the title's pan sound (the intro ended or was skipped): the
+    beq +                   ; music follows it, the driver (and its SFX) going on
     lda #$00
     sta.l !pend
-    lda.l !active
+    lda #$01
+    jsr switch
+    brl .swallow
++   lda.l !mm               ; from a menu: once its back sound has ended
     beq +
-    pla                     ; the title's pan sound (the intro ended or was
-    jsr switch              ; skipped) or a menu's music: this one follows
-    brl .swallow            ; it, the driver (and its SFX) going on
-+   pla
+    lda #$01
+    jsr want
+    brl .swallow
++   lda #$00
+    sta.l !pend
+    lda #$01
     jsr start_stream
     brl .swallow
 .other:
-    lda.l !active           ; while a menu streams (title, Normal Game menu,
-    beq .hudson             ; character selection), its stop request and its
-    lda.l !MODE             ; own sample sets need no Hudson: the stream goes on
-    cmp #$02                ; (the next screen's music follows it by switch)
+    lda.l !active           ; while the title streams or a menu's song plays (title, Normal
+    ora.l !mm               ; Game menu, character selection), the next menu's stop
+    bne +                   ; request and sample sets need no Hudson: the music goes on
+    brl .hudson             ; until its own comes
++   lda.l !MODE
+    cmp #$02
     bcc .hudson
     cmp #$05
     bcs .hudson
@@ -216,28 +231,26 @@ endif
     bne .hudson
     lda $05,s
     cmp #$01                ; the title's set: back to the title (B on the
-    bne +                   ; character selection), its music at once
-    lda #$01
-    bra .switch
+    bne +                   ; character selection)
+    bra .want
 +   cmp #!SAVE_SET
     bne .hudson
     lda.l !MODE
     cmp #!BATTLE_MODE
     bne +
     lda #$03
-    bra .switch
+    bra .want
 +   cmp #!SAVE_MODE
     bne .hudson
     lda.l $7E631A
     bne .hudson
     lda #$02
-.switch:
-    jsr switch
-    lda #$00
-    sta.l !pend
+.want:
+    jsr want
     brl .swallow
 .hudson:
-    lda #$00                ; any other request cancels a pending save music
+    jsr mm_leave            ; a menu's song: its last SFX ends first
+    lda #$00                ; any other request cancels a pending menu music
     sta.l !pend
     lda $06,s
     cmp #$04
@@ -277,6 +290,166 @@ endif
     pla
     plp
     rtl
+
+; A = track asked for: nothing when it is on or on its way, else for loop_hook.
+want:
+    pha
+    lda.l !active
+    ora.l !mm
+    beq +
+    lda.l !track
+    cmp $01,s
+    bne +
+    lda #$00                ; it is on
+    bra ++
++   lda $01,s
+++  sta.l !pend
+    pla
+    rts
+
+; A menu SFX goes to Hudson's driver while a menu's song plays ($07,s = its id,
+; sound_hook's frame + 2): SB5's refusal 2 = the back sound; when it ends. The picker's color
+; change has a command of its own (SB5's for that id is a stage SFX): C set = sent here.
+menu_sfx:
+    lda $07,s
+    cmp #$02
+    bne +
+    lda #$03
+    sta $07,s
++   cmp #$20
+    bcs .out
+    phx
+    php
+    rep #$30
+    and #$001F
+    tax
+    sep #$20
+    lda.l sfx_slots,x
+    beq +
+    rep #$20
+    and #$001F
+    tax
+    sep #$20
+    lda.l !NMI_FRAMES
+    clc
+    adc.l sfx_lens,x
+    sta.l !sfxend
+    lda #$01
+    sta.l !sfxon
++   plp
+    plx
+    lda $07,s
+    cmp #!PAL_ID
+    bne .out
+    lda #!PAL_CMD
+    jsr hudson_sfx
+    sec
+    rts
+.out:
+    clc
+    rts
+
+; A = command for Hudson's driver, sent twice as SB5's sound API does.
+hudson_cmd:
+    php
+    phb
+    sep #$30
+    pha
+    lda #$80                ; (Hudson's routines use absolute $03Cx / $214x)
+    pha
+    plb
+    lda $01,s
+    %c0call($C00E7F)
+    lda $01,s
+    %c0call($C00E7F)
+    pla
+    plb
+    plp
+    rts
+
+; A = SFX command, once.
+hudson_sfx:
+    php
+    phb
+    sep #$30
+    pha
+    lda #$80
+    pha
+    plb
+    lda $01,s
+    %c0call($C00E7F)
+    pla
+    plb
+    plp
+    rts
+
+; A menu's song ends: the last SFX sent plays to its end.
+mm_leave:
+    php
+    sep #$20
+    lda.l !mm
+    beq +
+    jsr sfx_wait
+    lda #$00
+    sta.l !mm
++   plp
+    rts
+
+; A = track 2 / 3 (loop_hook): the stream is released, the menu's song uploaded
+; with the SB6 menu SFX (its samples leave their ARAM alone) and started.
+menu_song:
+    php
+    sep #$30
+    sta.l !track
+    phb
+    phd
+    pha
+    lda.l !active
+    beq +
+    jsr release
++   lda #$80
+    pha
+    plb
+    pea $0000
+    pld
+    pla
+    clc
+    adc #$E0
+    sta $51                 ; (scratch of the upload routines)
+    ldx #$00
+-   lda.l !SB1M_TABLE,x
+    cmp $51
+    beq +
+    inx
+    inx
+    inx
+    inx
+    bra -
++   jsr send_song
+    lda.l !sfxok
+    bne +
+    %sendlist(!L_SAMPLES)
+    lda #$01
+    sta.l !sfxok
++   ldx #!SB1M_SONG
+    jsl !GS_SONG
+    %sendlist(!L_MENU)      ; after the in-game SFX's tables (instrument 31 is the cornered sound's in a stage)
+    lda #$01
+    sta.l !sfxnew
+    stz $03D1
+    %c0call($C00F35)
+    lda #$FF                ; neither a song nor its sequence set of Hudson's is in ARAM
+    sta $03CD
+    sta $03CE
+    lda #$00
+    sta.l !SB1M_FLAG
+    lda #$01
+    sta.l !mm
+    jsr hudson_cmd          ; its command 1
+    pld
+    plb
+    plp
+    rts
 
 ; World 1's SB1 music (tools/sb6/features/sb1_music.py): JML from Hudson's
 ; song upload $C0:0E9C (A = song, M/X 8-bit). On a stage of !SB1M_TABLE
@@ -345,15 +518,32 @@ sb1m_song:
     php
     phb
     sep #$30
+    lda #$80                ; Hudson's routines use absolute $03Cx / $214x
+    pha
+    plb
+    jsr send_song
+    lda #$00
+    sta.l !sfxok
+    sta.l !sfxnew
+    %sendlist(!L_ORIG)
+    ldx #!SB1M_SONG
+    jsl !GS_SONG            ; in-game SFX: R, tables, the cornered sample's entry
+    stz $03D1
+    %c0call($C00F35)        ; close it
+    lda #$A5                ; set !SB1M_SB5SET's sequence is gone from ARAM
+    sta.l !SB1M_FLAG
+    plb
+    plp
+    jml $C00F10             ; PLX / PLY / RTS of the original
+
+; X = entry of !SB1M_TABLE: opens the upload session and sends its list (M/X 8-bit, DB $80, D 0).
+send_song:
     lda.l !SB1M_TABLE+1,x   ; the stage's list -> $48-$4A
     sta $48
     lda.l !SB1M_TABLE+2,x
     sta $49
     lda.l !SB1M_TABLE+3,x
     sta $4A
-    lda #$80                ; Hudson's routines use absolute $03Cx / $214x
-    pha
-    plb
     %c0call($C00F13)        ; open the upload session (keeps $48-$4A)
     stz $03D1
     %c0call($C00F62)        ; send the list at [$48]
@@ -396,19 +586,7 @@ sb1m_song:
     bra .shared
 .shared_end:
     sep #$20
-    lda #$00
-    sta.l !sfxok
-    sta.l !sfxnew
-    %sendlist(!L_ORIG)
-    ldx #!SB1M_SONG
-    jsl !GS_SONG            ; in-game SFX: R, tables, the cornered sample's entry
-    stz $03D1
-    %c0call($C00F35)        ; close it
-    lda #$A5                ; set !SB1M_SB5SET's sequence is gone from ARAM
-    sta.l !SB1M_FLAG
-    plb
-    plp
-    jml $C00F10             ; PLX / PLY / RTS of the original
+    rts
 
 ; A = slot (1-31): port 0 = $80 | toggle | slot, then waits for the echo.
 send_sfx:
@@ -457,18 +635,33 @@ loop_hook:
     bpl ++
 +   lda #$00
     sta.l !sfxon
-++  lda.l !active
-    beq .idle
-    jsr feed
-    bra +
-.idle:
+++  lda.l !pend             ; a menu's music asked for: when the last SFX has ended
+    beq .feed
+    lda.l !sfxon
+    bne .feed
     lda.l !pend
-    beq +
     pha
     lda #$00
     sta.l !pend
     pla
+    cmp #$02
+    bcs .menu
+    lda.l !active
+    bne .on
+    lda #$01
     jsr start_stream
+    bra +
+.on:
+    lda #$01
+    jsr switch
+    bra +
+.menu:
+    jsr menu_song
+    bra +
+.feed:
+    lda.l !active
+    beq +
+    jsr feed
 +   jsl !GS_TICK
     plp
     lda $03BF               ; replaced instructions
@@ -526,7 +719,8 @@ pre_start:
     lda.l !active
     bne +
     lda #$00
-    jsr start_stream
+    sta.l !pend             ; (a menu's back asked for the title's music: after the intro it is asked for again;
+    jsr start_stream        ; started twice, Hudson's loader would be waited for in the stream driver: a hang)
 +   plp
     rtl
 
@@ -539,6 +733,8 @@ start_stream:
     php
     sep #$30
     pha
+    lda #$00
+    sta.l !mm
     %c0call($C00F13)
     lda.l !sfxok
     bne +
@@ -648,20 +844,26 @@ song_hook:
     rtl
 
 ; Stream driver -> back into Hudson's driver (see asm/spc/stream.asm).
+;
+; First the last SFX (sfx_wait).
 release:
     php
     sep #$20
+    jsr sfx_wait
+    bra release_go
+
+sfx_wait:
     lda.l !sfxon            ; an SFX of the driver still playing: it ends first
-    beq .go                 ; (frames counted on the vblank flag: NMI may be off)
+    beq .done               ; (frames counted on the vblank flag: NMI may be off)
     lda #$00
     sta.l !sfxon
     lda.l !sfxend
     sec
     sbc.l !NMI_FRAMES
-    beq .go
-    bmi .go
+    beq .done
+    bmi .done
     cmp #!SFX_MAXLEN+1
-    bcs .go
+    bcs .done
 -   pha
 --  lda.l $004212
     bmi --
@@ -670,7 +872,10 @@ release:
     pla
     dec a
     bne -
-.go:
+.done:
+    rts
+
+release_go:
     lda #$80
     sta.l APUIO0
 -   lda.l APUIO3
@@ -858,7 +1063,8 @@ fd_sound:
     lda.l !active
     beq +
     jsr release
-+   jsr fd_start
++   jsr mm_leave
+    jsr fd_start
     sec
     rts
 .same:
@@ -1166,7 +1372,8 @@ map_music:
     lda.l !active
     beq +
     jsr release
-+   jsr fd_start
++   jsr mm_leave
+    jsr fd_start
 .done:
     pld
     plb
@@ -1304,7 +1511,7 @@ feed:
 segs:
     incbin "!SEGS"
 seg_start:
-    dw !SEG_PRE, !SEG_TITLE, !SEG_SAVE, !SEG_BATTLE, !SEG_START
+    dw !SEG_PRE, !SEG_TITLE
 
 assert pc() <= !CODE_END, "title music code overflows its allocation"
 

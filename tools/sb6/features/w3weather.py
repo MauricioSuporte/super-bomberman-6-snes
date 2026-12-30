@@ -74,12 +74,13 @@ def build(kind):
     return bytes(chr_), mp
 
 
-def defs(rb, kind, region):
+def defs(rb, kind, stage):
     """asm/w3stage.asm's !X* defines; the data in `region` (one bank)."""
     k = KINDS[kind]
     chr_, mp = build(kind)
     blob = chr_ + mp
-    at = rb.alloc(region, blob, f"World 3: the {kind} layer (features/w3weather.py): BG3 tiles, map rows 28-55")
+    from . import unpack
+    at = unpack.stage_put(stage, blob, f"World 3: the {kind} layer (features/w3weather.py): BG3 tiles, map rows 28-55")
     if (at & 0xFFFF) + len(blob) > 0x10000:
         raise BuildError("w3weather: its data crosses a bank")
     chunks = []                                     # [source, VRAM word, bytes]

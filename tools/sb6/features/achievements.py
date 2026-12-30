@@ -1,8 +1,8 @@
 """Achievements: SB6 Unity's system (AchievementCatalog, UnlockToastPresenter, AchievementsMenu).
 
-For now the catalog has one entry, Unity's TinyBomber: the cheat "kode" (Konami code: up up down down left
-right left right B A, GlobalUnlockController) typed on the title unlocks it. Battle, campaign difficulty and
-Boss Rush achievements wait for those modes (the owner's call, 2026-12-07).
+CATALOG: 13 entries: the cheat "kode" (TinyBomber: Konami code up up down down left right left right B A, GlobalUnlockController, typed
+on the title), the campaign by difficulty and the Boss Rush (asm/modes.asm unlocks them). Unity's Battle and Endless ones
+are not here; Bonsaber's (Endless round 30) is a Boss Rush clear with hard bosses instead.
 
 * Saved apart from SB5's files, in battery RAM `$30:7F00` (SB5 uses `$30:6000-$61EA`): "SB6A", the flags
   (word, bit n = achievement n), a check byte (lo + hi + $5A) and its complement; anything else reads as 0.
@@ -33,8 +33,9 @@ import os
 import struct
 
 import numpy as np
-from PIL import Image, ImageFont
+from PIL import Image, ImageDraw, ImageFont
 
+from . import unpack
 from .. import asar
 from ..rombuild import BuildError
 from ..romlib import off
@@ -44,14 +45,46 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.a
 ASM = os.path.join(ROOT, "asm", "achievements.asm")
 ASSETS = os.path.join(ROOT, "assets", "achievements")
 
-# Unity's catalog (AchievementCatalog.All, English texts of GameTextDatabase); bit = SRAM flag bit, char = the
-# picker's character it unlocks (features/hud.py PORTRAITS order), kind = the list's category icon.
+# Unity's catalog (AchievementCatalog.All, in its order; English texts of GameTextDatabase); entry n = SRAM flag bit n; char =
+# the picker's character it unlocks; hint = the two lines of its row; toast = title, two lines.
+def _entry(icon, name, hint, reward, toast, char=None):
+    return dict(id=icon, name=name, hint=hint, reward=reward, toast=toast, char=char)
+
+
+NEW = "New Character"
 CATALOG = [
-    dict(id="TinyBomber", bit=0, icon="TinyBomber.png", name="Tiny Bomber", kind="character", char=2,
-         list_icon=("hud", "portraits", "TinyBomber", "1.png"),
-         hint='UNLOCKED BY A CHEAT "KODE"', reward="Tiny Bomber",
-         toast=("New Character", "Tiny Bomber Unlocked")),
+    _entry("TinyBomber", "Tiny Bomber", ('UNLOCKED BY A CHEAT', '"KODE"'), "Tiny Bomber", (NEW, "Tiny Bomber", "Unlocked"), 2),
+    _entry("MechaBomber", "Mecha Bomber", ("CLEAR STAGE 1-6 ON", "HARD DIFFICULTY"), "Mecha Bomber",
+           (NEW, "Mecha Bomber", "Unlocked"), 5),
+    _entry("MinerBomber", "Miner Bomber", ("CLEAR NORMAL GAME ON", "ANY DIFFICULTY"), "Miner Bomber",
+           (NEW, "Miner Bomber", "Unlocked"), 6),
+    _entry("KamikazeBomber", "Kamikaze Bomber", ("CLEAR NORMAL GAME ON", "HARD DIFFICULTY"), "Kamikaze Bomber",
+           (NEW, "Kamikaze", "Bomber"), 4),
+    _entry("BigBomber", "Big Bomber", ("CLEAR BOSS RUSH ON", "NIGHTMARE"), "Big Bomber", (NEW, "Big Bomber", "Unlocked"), 8),
+    _entry("Bookworm", "Bookworm Bomber", ("CLEAR BOSS RUSH ON", "HARD UNDER 10:00"), "Bookworm Bomber",
+           (NEW, "Bookworm", "Bomber"), 3),
+    _entry("CossackBomber", "Cossack Bomber", ("CLEAR NORMAL GAME ON", "HARDCORE DIFFICULTY"), "Cossack Bomber",
+           (NEW, "Cossack", "Bomber"), 7),
+    _entry("GrampaBomber", "Grampa Bomber", ("CLEAR BOSS RUSH ON", "EASY"), "Grampa Bomber",
+           (NEW, "Grampa Bomber", "Unlocked"), 9),
+    # Unity: round 30 of the Endless mode, which SB6 SNES does not have
+    _entry("BonsaberBomber", "Bonsaber Bomber", ("CLEAR BOSS RUSH ON", "HARD WITH HARD BOSSES"), "Bonsaber Bomber",
+           (NEW, "Bonsaber", "Bomber"), 10),
+    _entry("BossRush", "BOSS RUSH", ("CLEAR NORMAL GAME ON", "ANY DIFFICULTY"), "Boss Rush Mode",
+           ("New Mode", "Boss Rush", "Unlocked")),
+    _entry("BossRushHard", "HARD BOSSES", ("CLEAR NORMAL GAME ON", "HARD DIFFICULTY"), "Boss Rush Hard Bosses",
+           ("Boss Rush", "Hard Bosses", "Unlocked")),
+    _entry("NightmareDifficulty", "BOSS RUSH NIGHTMARE", ("CLEAR BOSS RUSH ON", "HARD"), "Nightmare Difficulty",
+           ("Boss Rush", "Nightmare", "Unlocked")),
+    _entry("Hardcore", "HARDCORE", ("CLEAR NORMAL GAME ON", "HARD DIFFICULTY"), "Hardcore Difficulty",
+           ("Difficulty", "Hardcore", "Unlocked")),
 ]
+for _n, _e in enumerate(CATALOG):
+    _e["bit"] = _n
+
+# asm/modes.asm unlocks these: name (A_<name>) -> flag bit
+BITS = dict(TINY=0, MECHA=1, MINER=2, KAMIKAZE=3, BIGBOMBER=4, BOOKWORM=5, COSSACK=6, GRAMPA=7, BONSABER=8,
+            BOSSRUSH=9, HARDBOSS=10, NIGHTMARE=11, HARDCORE=12)
 
 SRAM = 0x307F00
 WRAM = 0x7FFD80               # docs/FREE_SPACE.md (+$00-$3F)
@@ -246,49 +279,124 @@ def _indices(img, reps, pal):
     return idx
 
 
-def toast_picture(entry):
-    """(background + text RGBA 160x48, icon RGBA 32x32)."""
+# ---- text (8x8 cells, one tile a character) -----------------------------------------------
+CHARS = [" "] + sorted({c for e in CATALOG for t in (e["name"], e["reward"], *e["hint"], *e["toast"]) for c in t}
+                       | set("Unlocked: of 0123456789% OBTAINED LOCKED Unlocks:") - {" "})
+CODE_OF = {c: k for k, c in enumerate(CHARS)}
+
+
+def codes(text, width):
+    if len(text) > width:
+        raise BuildError(f"achievements: {text!r} is over {width} characters")
+    return bytes(CODE_OF[c] for c in text.ljust(width))
+
+
+def glyph(ch):
+    """8x8 bool array of PressStart2P (7x7, the last column and row free)."""
+    out = np.zeros((8, 8), bool)
+    if ch != " ":
+        im = Image.new("1", (8, 8), 0)
+        ImageDraw.Draw(im).text((0, 0), ch, font=_font(), fill=1)
+        out = np.array(im, dtype=bool)
+    return out
+
+
+def text_tile(ch):
+    """4bpp tile: 1 = the letter, 2 = its shadow (right, below)."""
+    g = glyph(ch)
+    sh = np.zeros((9, 9), bool)
+    for dy, dx in ((0, 1), (1, 0), (1, 1)):
+        sh[dy:dy + 8, dx:dx + 8] |= g
+    return encode_4bpp(np.where(g, 1, np.where(sh[:8, :8], 2, 0)).astype(np.uint8))
+
+
+TG_ROWS = 10                                   # a toast letter: outline, 8 rows, outline
+
+
+def toast_glyph(ch):
+    """(mask, letter) bytes of the 10 rows of a letter with its outline (cut at its 8-pixel cell)."""
+    g = glyph(ch)
+    big = np.zeros((TG_ROWS, 10), bool)
+    for dy in range(3):
+        for dx in range(3):
+            big[dy:dy + 8, dx:dx + 8] |= g
+    mask = big[:, 1:9]
+    let = np.zeros((TG_ROWS, 8), bool)
+    let[1:9] = g
+    pack = lambda a: bytes(int("".join("1" if v else "0" for v in r), 2) for r in a)
+    return pack(mask), pack(let)
+
+
+# The toast's OBJ tiles: rows 0-5 of its columns 6-19 at $100 + 16 * row (its texts, columns 6-18 of rows 1-4, are drawn
+# over the background in WRAM TOAST_BUF by asm/achievements.asm toast_text), columns 0-5 in slots $160-$16F and $188,
+# the icon in $180-$187 / $190-$197. Palette 6: 1 outline, 2 title, 3 subtitle, 4-15 the background.
+TOAST_BUF = 0x7FE000                           # 4 rows x 13 tiles (stage-only WRAM, free on the title)
+T_COL, T_COLS, T_ROW, T_ROWS = 6, 13, 1, 4
+TOAST_LINES = (9, 20, 30)                      # each line's first pixel row
+
+
+def icon_pictures(entry):
+    """(32x32, 16x16) RGBA of an entry (Unity's UI/Unlocks Icons / Small)."""
+    big, small = (_rgba(os.path.join(ASSETS, d, entry["id"] + ".png")) for d in ("icons", "small"))
+    if big.size != (32, 32) or small.size != (16, 16):
+        raise BuildError(f"achievements: the icons of {entry['id']} are not 32x32 / 16x16")
+    return big, small
+
+
+def icon_data(entry):
+    """-> (index 32x32, index 16x16, 15 colors both share)."""
+    big, small = icon_pictures(entry)
+    counts = _colors(big)
+    for c, n in _colors(small).items():
+        counts[c] = counts.get(c, 0) + 3 * n
+    reps = reduce_colors(counts, 15)
+    pal = sorted(set(reps.values()))
+    return _indices(big, reps, pal), _indices(small, reps, pal), pal
+
+
+def toast_base():
+    """-> (tiles {number: 32 bytes}, OAM records without the icon's, palette 6 colors, index 48x160)."""
     bg = _rgba(os.path.join(ASSETS, "ToastBackground.png"))
     if bg.size != (TOAST_W, TOAST_H):
         raise BuildError("achievements: ToastBackground.png is not 160x48")
-    title, subtitle = entry["toast"]
-    left = 8 + 32 + 8                            # Unity: padding, icon, gap
-    room = TOAST_W - left - 8
-    lines = wrap(subtitle, room)                 # TMP wraps the subtitle at a space
-    if text_width(title) > room or any(text_width(t) > room for t in lines) or len(lines) > 2:
-        raise BuildError(f"achievements: toast text of {entry['id']} does not fit")
-    y = 8 if len(lines) == 2 else 12
-    put_text(bg, (left, y), title, TITLE_RGB, OUTLINE_RGB)
-    for k, t in enumerate(lines):
-        put_text(bg, (left, y + 12 + 10 * k), t, SUBTITLE_RGB, OUTLINE_RGB)
-    icon = _rgba(os.path.join(ASSETS, entry["icon"]))
-    if icon.size != (32, 32):
-        icon = icon.resize((32, 32), Image.NEAREST)
-    return bg, icon
+    reps = reduce_colors(_colors(bg), 12)
+    pal = sorted(set(reps.values()))
+    idx = _indices(bg, reps, pal)
+    idx = np.where(idx > 0, idx + 3, 0).astype(np.uint8)
+    tiles, recs = {}, []
+    left = [0x160 + 2 * k for k in range(8)] + [0x188]
+    for by in range(3):
+        for bx in range(10):
+            t = 0x100 + 32 * by + 2 * bx - T_COL if bx >= 3 else left[3 * by + bx]
+            for k, (dy, dx) in enumerate(((0, 0), (0, 8), (8, 0), (8, 8))):
+                y, x = 16 * by + dy, 16 * bx + dx
+                tiles[t + (0, 1, 16, 17)[k]] = encode_4bpp(idx[y:y + 8, x:x + 8])
+            recs.append((16 * bx, 16 * by, t & 0xFF, 0x30 | TOAST_PALS[0] << 1 | t >> 8))
+    return tiles, recs, [to5c(OUTLINE_RGB), to5c(TITLE_RGB), to5c(SUBTITLE_RGB)] + pal, idx
 
 
-def toast_data(entry, area):
-    """-> (OAM records [dx, dy, tile, attr] for 36 sprites, 64 bytes of palettes 6-7, preview RGBA)."""
-    bg, icon = toast_picture(entry)
-    pals, recs = {}, []
-    for pic, pal_no in ((icon, TOAST_PALS[1]), (bg, TOAST_PALS[0])):     # the icon first: lower OAM index = on top
-        counts = _colors(pic)
-        reps = reduce_colors(counts, 15)
-        pal = sorted(set(reps.values()))
-        pals[pal_no] = palette_of(pal)
-        idx = _indices(pic, reps, pal)
-        ox, oy = (0, 0) if pic is bg else (8, 8)
-        for by in range(pic.height // 16):
-            for bx in range(pic.width // 16):
-                block = idx[by * 16:by * 16 + 16, bx * 16:bx * 16 + 16]
-                if not block.any():
-                    continue
-                t = area.add(block)
-                attr = 0x30 | pal_no << 1 | (t >> 8 & 1)
-                recs.append((ox + bx * 16, oy + by * 16, t & 0xFF, attr))
-    preview = bg.copy()
-    preview.alpha_composite(icon, (8, 8))
-    return recs, pals[TOAST_PALS[0]] + pals[TOAST_PALS[1]], preview
+ICON_RECS = [(8 + 16 * (k & 1), 8 + 16 * (k >> 1), 0x80 + 2 * k, 0x31 | TOAST_PALS[1] << 1) for k in range(4)]
+
+
+def toast_preview(entry, idx, pal, big, bigpal):
+    idx = idx.copy()
+    for line, (text, y0) in enumerate(zip(entry["toast"], TOAST_LINES)):
+        for c, ch in enumerate(text):
+            mask, let = toast_glyph(ch)
+            for r in range(TG_ROWS):
+                for b in range(8):
+                    if mask[r] >> (7 - b) & 1:
+                        idx[y0 - 1 + r, 8 * (T_COL + c) + b] = (3 if line else 2) if let[r] >> (7 - b) & 1 else 1
+    out = Image.new("RGBA", (TOAST_W, TOAST_H))
+    px = out.load()
+    for y in range(TOAST_H):
+        for x in range(TOAST_W):
+            v = idx[y, x]
+            if v:
+                px[x, y] = from5c(pal[v - 1]) + (255,)
+            if 8 <= x < 40 and 8 <= y < 40 and big[y - 8, x - 8]:
+                px[x, y] = from5c(bigpal[big[y - 8, x - 8] - 1]) + (255,)
+    return out
 
 
 def ease_table(frames, start, end, smooth=False):
@@ -306,14 +414,18 @@ def ease_table(frames, start, end, smooth=False):
 # ---- the scene (mode $0B) -------------------------------------------------------
 # Unity's AchievementsMenu at 256x224 (its design units / 4), with an 8-pixel font: rows of 20 pixels, a taller
 # detail box (its texts are two to three times Unity's size).
-PROG_Y = 32                                    # "Unlocked: n of N": 1 px clear of the title's frame and the bar
-BAR = (58, 41, 198, 53)                        # x0, y0, x1, y1 (exclusive): the bar and its percent
-LIST = (18, 56, 238, 148)                      # Unity listSize 880 x 440 at (0, 18)
-ROW0_Y, ROW_H, ROWS = 58, 22, 4                # a row: two text lines (10 px with their outline) + 1 px each side
-ROW_X0, ROW_X1 = 21, 235
-CHECK_X, ICON_X, TEXT_X = 26, 44, 64
-DETAIL = (18, 150, 238, 202)                   # Unity detailSize 880 x 130 at (0, -275)
-D_ICON_X, D_TEXT_X = 22, 58
+# All its text sits on the 8-pixel grid (one map cell a character, asm/achievements.asm draws it); the outlines and the rows'
+# see-through bands sit 4 pixels off it, so two lines are centered in a row of 24.
+PROG_CELL = (4, 4)                             # "Unlocked: nn of 13 ppp%"
+BAR_CELL, BAR_CELLS = (7, 5), 18               # the bar: 18 cells, 6 pixels high
+BAR = (55, 40, 201, 48)                        # x0, y0, x1, y1 (exclusive)
+LIST = (18, 51, 238, 150)
+ROW0_Y, ROW_H, ROWS = 52, 24, 4
+CHECK_X, ICON_X, TEXT_X = 24, 44, 64
+LIST_CELL, LIST_CHARS = (8, 7), 21             # a row's lines: map rows 7 + 3 k, 8 + 3 k
+DETAIL = (18, 152, 238, 203)
+DET_CELL, DET_CHARS = (7, 20), 22              # its lines: name, OBTAINED / LOCKED, -, "Unlocks:", reward
+D_ICON_X, D_ICON_Y = 21, 162
 CURSOR_LX, CURSOR_RX = 3, 238                  # the frames' left edges: the brackets just outside the list's frame
 CURSOR_TOP, CURSOR_BOT = ROW0_Y - 10, ROW0_Y + ROW_H - 6   # top / bottom 16x16 halves: corners 2 px outside the row
 CURSOR_SEQ, CURSOR_FRAMES = (0, 1, 2, 1), 6    # Unity itemSelectCursorFrameSequence, 0.1 s
@@ -332,8 +444,6 @@ ROW_SEL = ((112, 87, 10), 0.84)
 DETAIL_BG = ((51, 46, 28), 0.92)
 BAR_BG = ((15, 14, 4), 0.82)
 BAR_FILL = ((255, 199, 20), 0.95)
-GREY_ICON, GREY_DETAIL = 0.52, 0.55
-# the list's icon of an entry: its own 16x16 picture (list_icon: a character's HUD head), the detail's its 32x32 icon
 # VRAM (words) and CGRAM of the scene
 # All below $4000: the title (mode 2, back from the scene) reloads its BG1 / BG2 but not its BG3 (map $4000-$47FF,
 # tiles $5000-$5FFF: the menu text, PUSH START).
@@ -343,6 +453,9 @@ SC_BG2_MAPS = (0x3800, 0x3C00)                 # the two background pictures (BG
 SC_KEEP = (0x4000, 0x6000)                     # the title's BG3: never written by the scene
 SC_BG2_PALS = 3                                # BG palettes 0-2 = the background, 3-7 = BG1
 SC_CURSOR_TILE = 0x0C0                         # OBJ $6C00: the cursor's 3 frames (2 blocks each). Not tiles $00-$17 nor
+SC_SMALL_TILE, SC_BIG_TILE = 0x0E0, 0x120       # the entries' icons: 8 of 16x16 / 2 of 32x32 a double row
+SC_ICON_PAL = 2                                # OBJ palettes 2-5: the 4 rows' icons (the detail's is its row's)
+SC_TEXT_PALS = 4                               # BG palettes 4-7: text, selected, obtained, locked
 SC_CURSOR_PAL = 1                              # OBJ palette 0: SB5's title cursor object still runs in the scene and
 SC_OAM = 0                                     # loads its own tiles / colors there (the cursor turned to black gears)
 # The panels' fills are see-through (Unity: alpha over the background, which swaps every 2 s): BG1 holds only what
@@ -358,21 +471,6 @@ def bg_frames():
         if img.size != (256, 224):
             raise BuildError(f"achievements: Achievement{n}.png is not 256x224")
         out.append(img)
-    return out
-
-
-def list_icon(entry):
-    """16x16 RGBA: the list's icon of an entry (a character: its HUD head, standing on the bottom line)."""
-    path = os.path.join(ROOT, "assets", *entry["list_icon"])
-    img = _rgba(path)
-    a = np.asarray(img)
-    ys, xs = np.nonzero(a[..., 3] >= 128)
-    box = (xs.min(), ys.min(), xs.max() + 1, ys.max() + 1)
-    img = img.crop(box)
-    if img.width > 16 or img.height > 16:
-        img = img.crop((0, max(0, img.height - 16), min(16, img.width), img.height))
-    out = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
-    out.alpha_composite(img, ((16 - img.width) // 2, 16 - img.height))
     return out
 
 
@@ -413,12 +511,6 @@ def checkbox(checked):
         line(8, 16, 12, 12, check, 3)
         line(12, 12, 22, 23, check, 3)
     return img.resize((16, 16), Image.NEAREST)
-
-
-def grey(img, k):
-    a = np.asarray(img, dtype=np.float64).copy()
-    a[..., :3] *= k
-    return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8), "RGBA")
 
 
 class Canvas:
@@ -463,52 +555,12 @@ class Canvas:
         return Image.fromarray(a, "RGBA")
 
 
-def scene_picture(entries, flags, base, sel=0):
-    """The BG1 layer for these flags with entry `sel` selected (RGBA 256x224, transparent where the
-    background shows)."""
+def scene_picture(base):
+    """The BG1 layer without its texts (RGBA 256x224): outlines and the empty bar."""
     c = Canvas(base)
-    got = [e for e in entries if flags >> e["bit"] & 1]
-    prog = f"Unlocked: {len(got)} of {len(entries)}"
-    c.text((128 - text_width(prog) // 2, PROG_Y), prog, PROG_RGB)
-    x0, y0, x1, y1 = BAR
     c.panel(BAR, BAR_BG, GOLD)
-    ratio = len(got) / max(1, len(entries))
-    fw = round((x1 - x0 - 4) * ratio)
-    if fw:
-        c.fill(x0 + 2, y0 + 2, x0 + 2 + fw, y1 - 2, BAR_FILL[0])
-    pct = f"{round(ratio * 100)}%"
-    c.text((128 - text_width(pct) // 2, y0 + 2), pct, PCT_RGB)
     c.panel(LIST, LIST_BG, GOLD)
-    for k in range(min(ROWS, len(entries))):
-        e = entries[k]
-        ry = ROW0_Y + ROW_H * k
-        unlocked = flags >> e["bit"] & 1
-        c.paste(checkbox(unlocked), (CHECK_X, ry + (ROW_H - 16) // 2))
-        icon = list_icon(e)
-        c.paste(icon if unlocked else grey(icon, GREY_ICON), (ICON_X, ry + (ROW_H - 16) // 2))
-        lines = wrap(e["hint"], ROW_X1 - 3 - TEXT_X)
-        if len(lines) > 2:
-            raise BuildError(f"achievements: the hint of {e['id']} does not fit its row")
-        for n, t in enumerate(lines):
-            c.text((TEXT_X, ry + (8 if len(lines) == 1 else 3 + 10 * n)), t, SEL_TEXT if k == sel else TEXT)
-    e = entries[sel]
-    unlocked = flags >> e["bit"] & 1
     c.panel(DETAIL, DETAIL_BG, DETAIL_GOLD)
-    dx0, dy0, dx1, dy1 = DETAIL
-    icon = _rgba(os.path.join(ASSETS, e["icon"]))
-    if icon.size != (32, 32):
-        icon = icon.resize((32, 32), Image.NEAREST)
-    c.paste(icon if unlocked else grey(icon, GREY_DETAIL), (D_ICON_X, (dy0 + dy1) // 2 - 16))
-    room = dx1 - 3 - D_TEXT_X
-    title = f"{e['name']} - {'OBTAINED' if unlocked else 'LOCKED'}"
-    hint = wrap(e["hint"], room)
-    reward = f"{'Unlocked' if unlocked else 'Unlocks'}: {e['reward']}"
-    if text_width(title) > room or text_width(reward) > room or len(hint) > 2:
-        raise BuildError(f"achievements: the detail of {e['id']} does not fit its box")
-    c.text((D_TEXT_X, dy0 + 4), title, OBTAINED_RGB if unlocked else LOCKED_RGB)
-    for n, t in enumerate(hint):
-        c.text((D_TEXT_X, dy0 + 16 + 9 * n), t, TEXT)
-    c.text((D_TEXT_X, dy0 + 16 + 9 * len(hint) + 3), reward, TEXT)
     return c.layer()
 
 
@@ -523,7 +575,8 @@ def math_bands(n_entries, sel=0):
         out.append((y, ry, lx0 + 1, lx1 - 1, LIST_BG))
         out.append((ry, ry + ROW_H, lx0 + 1, lx1 - 1, ROW_SEL if k == sel else ROW_BG[k % 2]))
         y = ry + ROW_H
-    out.append((y, ly1 - 1, lx0 + 1, lx1 - 1, LIST_BG))
+    if y < ly1 - 1:
+        out.append((y, ly1 - 1, lx0 + 1, lx1 - 1, LIST_BG))
     dx0, dy0, dx1, dy1 = DETAIL
     out.append((dy0 + 1, dy1 - 1, dx0 + 1, dx1 - 1, DETAIL_BG))
     return [b for b in out if b[1] > b[0]]
@@ -738,20 +791,56 @@ def render(tiles, words, colors, pal_base, rows=28):
     return Image.fromarray(out, "RGBA")
 
 
+def _obj_rows(blocks_per_row, tiles_of):
+    """OBJ tile rows: tiles_of = [(slot tile offset, index picture)] -> bytes of the whole area."""
+    out = {}
+    for t, idx in tiles_of:
+        h, w = idx.shape
+        for y in range(0, h, 8):
+            for x in range(0, w, 8):
+                out[t + 2 * y + x // 8] = encode_4bpp(np.ascontiguousarray(idx[y:y + 8, x:x + 8]))
+    return b"".join(out.get(t, bytes(32)) for t in range(32 * ((max(out) + 32) // 32)))
+
+
 def scene_data():
     """Everything the scene uploads (pure data)."""
     frames = bg_frames()
-    full = sum(1 << e["bit"] for e in CATALOG)
-    states = [scene_picture(CATALOG, f, frames[0]) for f in (0, full)]
     bt, bmaps, bcols, bmerged = encode_layers(frames, SC_BG2_PALS, 0, "the background")
-    setup = math_setup(frames, len(CATALOG))
-    hwin, hmath = hdma_tables(setup)
-    ft, fmaps, fcols, fmerged = encode_layers(states, 8 - SC_BG2_PALS, SC_BG2_PALS, "the panels", priority=True)
+    setups = [math_setup(frames, len(CATALOG), k) for k in range(ROWS)]
+    hdma = [hdma_tables(x) for x in setups]
+    # BG1's own tiles: outlines (palette 3, with the checkboxes' and the bar's colors), then the boxes, the bar, the letters
+    fixed = Image.new("RGBA", (256, 224), (0, 0, 0, 0))
+    fixed.alpha_composite(checkbox(False), (0, 208))
+    fixed.alpha_composite(checkbox(True), (16, 208))
+    for x in range(9):                                    # bar cells filled 0-8 pixels
+        if x:
+            fixed.paste(BAR_FILL[0] + (255,), (32 + 8 * x, 209, 32 + 9 * x, 215))
+        fixed.paste(GOLD + (255,), (32 + 8 * x, 208, 40 + 8 * x, 209))
+        fixed.paste(GOLD + (255,), (32 + 8 * x, 215, 40 + 8 * x, 216))
+    ft, fmaps, fcols, fmerged = encode_layers([scene_picture(frames[0]), fixed], 1, SC_BG2_PALS, "the panels", priority=True)
+    fmap = list(fmaps[0])
+    at = lambda x, y: fmaps[1][32 * y + x]
+    boxes = [[at(2 * v + c, 26 + r) for r in (0, 1) for c in (0, 1)] for v in (0, 1)]      # 2 x (top 2, bottom 2) words
+    bar = [at(4 + k, 26) for k in range(9)]
+    font = len(ft)
+    ft = ft + [text_tile(c) for c in CHARS]
+    word = lambda ch, pal=SC_TEXT_PALS: font + CODE_OF[ch] | pal << 10 | 0x2000
+
+    def put(m, xy, text, pal):
+        for k, ch in enumerate(text):
+            m[32 * xy[1] + xy[0] + k] = word(ch, pal) if ch != " " else 0
+    n = len(CATALOG)
+    put(fmap, PROG_CELL, f"Unlocked:    of {n}", SC_TEXT_PALS + 1)
+    pct = [f"{round(100 * k / n)}%".rjust(4) for k in range(n + 1)]
+    bars = []
+    for k in range(n + 1):
+        w = round(8 * BAR_CELLS * k / n)
+        bars.append([bar[max(0, min(8, w - 8 * c))] for c in range(BAR_CELLS)])
+    dark = lambda c: [c, BLACK]
     pals = b"".join(palette_of(c) for c in bcols) + bytes(32 * (SC_BG2_PALS - len(bcols)))
-    pals += b"".join(palette_of(c) for c in fcols) + bytes(32 * (8 - SC_BG2_PALS - len(fcols)))
-    # backdrop (CGRAM 0): black
-    pals = b"\x00\x00" + pals[2:]
-    # the cursor: OBJ palette 0, 3 frames x 2 blocks
+    pals += palette_of(fcols[0]) + b"".join(palette_of([to5c(x) for x in dark(c)]) for c in (TEXT, SEL_TEXT, OBTAINED_RGB, LOCKED_RGB))
+    pals = b"\x00\x00" + pals[2:]                          # backdrop (CGRAM 0): black
+    # the cursor: OBJ palette 1, 3 frames x 2 blocks
     cur = cursor_frames()
     counts = {}
     for f in cur:
@@ -764,20 +853,54 @@ def scene_data():
     for f in cur:
         idx = _indices(f, reps, cpal)
         ctiles.append([area.add(idx[0:16]), area.add(idx[16:32])])
-    obj = area.jobs()
-    previews = []
-    for s in range(2):
-        for fr in range(2):
-            p = apply_math(render(bt, bmaps[fr], bcols, 0), setup)
-            p.alpha_composite(render(ft, fmaps[s], fcols, SC_BG2_PALS))
-            for side, x in ((0, CURSOR_LX), (1, CURSOR_RX)):
-                f = cur[0] if not side else cur[0].transpose(Image.FLIP_LEFT_RIGHT)
-                p.alpha_composite(f.crop((0, 0, 16, 16)), (x, CURSOR_TOP))
-                p.alpha_composite(f.crop((0, 16, 16, 32)), (x, CURSOR_BOT))
-            previews.append(p)
-    return dict(bg_tiles=b"".join(bt), bg_maps=bmaps, fg_tiles=b"".join(ft), fg_maps=fmaps, pals=pals,
-                cursor_pal=palette_of(cpal), cursor_tiles=ctiles, obj=obj, previews=previews,
-                counts=(len(bt), len(ft)), merged=(bmerged, fmerged), states=states, hdma=(hwin, hmath), math=setup)
+    icons = [icon_data(e) for e in CATALOG]
+    small = _obj_rows(8, [(32 * (k // 8) + 2 * (k % 8), s) for k, (_, s, _) in enumerate(icons)])
+    big = _obj_rows(2, [(32 * (k // 2) + 8 * (k % 2) + 32 * 0 + 2 * b, i[16 * (b >> 1):16 * (b >> 1) + 16, 16 * (b & 1):16 * (b & 1) + 16])
+                        for k, (i, _, _) in enumerate(icons) for b in range(4)])
+    if len(small) > 32 * (SC_BIG_TILE - SC_SMALL_TILE) or SC_BIG_TILE + len(big) // 32 > 0x200:
+        raise BuildError("achievements: too many icons for the scene's sprites")
+    d = dict(bg_tiles=b"".join(bt), bg_maps=bmaps, fg_tiles=b"".join(ft), fg_map=fmap, pals=pals, cursor_pal=palette_of(cpal),
+             cursor_tiles=ctiles, obj=area.jobs(), small=small, big=big, icons=icons, counts=(len(bt), len(ft)),
+             merged=(bmerged, fmerged), hdma=hdma, boxes=boxes, bars=bars, pct=pct, font=font)
+
+    def shot(flags, sel, fr=0):
+        """The scene as the S-PPU shows it (the asm's drawing repeated here: preview, QA)."""
+        top = max(0, min(sel - 1, n - ROWS))
+        m = list(fmap)
+        got = [bool(flags >> k & 1) for k in range(n)]
+        put(m, (PROG_CELL[0] + 10, PROG_CELL[1]), str(sum(got)).rjust(2), SC_TEXT_PALS + 1)
+        put(m, (PROG_CELL[0] + 19, PROG_CELL[1]), pct[sum(got)], SC_TEXT_PALS + 1)
+        for c in range(BAR_CELLS):
+            m[32 * BAR_CELL[1] + BAR_CELL[0] + c] = bars[sum(got)][c]
+        for r in range(ROWS):
+            e, y = CATALOG[top + r], LIST_CELL[1] + 3 * r
+            for j in (0, 1):
+                m[32 * (y + j) + 3:32 * (y + j) + 5] = boxes[got[top + r]][2 * j:2 * j + 2]
+                put(m, (LIST_CELL[0], y + j), e["hint"][j].ljust(LIST_CHARS), SC_TEXT_PALS + (top + r == sel))
+        e = CATALOG[sel]
+        for r, (t, p) in enumerate(((e["name"], 1), (("LOCKED", "OBTAINED")[got[sel]], 3 - got[sel]), ("", 0),
+                                    (("Unlocks:", "Unlocked:")[got[sel]], 0), (e["reward"], 0))):
+            put(m, (DET_CELL[0], DET_CELL[1] + r), t.ljust(DET_CHARS), SC_TEXT_PALS + p)
+        img = apply_math(render(bt, bmaps[fr], bcols, 0), setups[sel - top])
+        img.alpha_composite(render(ft, m, fcols + [[to5c(x) for x in dark(c)] for c in (TEXT, SEL_TEXT, OBTAINED_RGB, LOCKED_RGB)],
+                                   SC_BG2_PALS))
+
+        def spr(idx, pal, x0, y0, lit):
+            for y in range(idx.shape[0]):
+                for x in range(idx.shape[1]):
+                    if idx[y, x]:
+                        img.putpixel((x0 + x, y0 + y), from5c([v if lit else v >> 1 for v in pal[idx[y, x] - 1]]) + (255,))
+        for r in range(ROWS):
+            b, s, p = icons[top + r]
+            spr(s, p, ICON_X, ROW0_Y + 4 + ROW_H * r, got[top + r])
+        spr(icons[sel][0], icons[sel][2], D_ICON_X, D_ICON_Y, got[sel])
+        for x, f in ((CURSOR_LX, cur[0]), (CURSOR_RX, cur[0].transpose(Image.FLIP_LEFT_RIGHT))):
+            img.alpha_composite(f.crop((0, 0, 16, 16)), (x, CURSOR_TOP + ROW_H * (sel - top)))
+            img.alpha_composite(f.crop((0, 16, 16, 32)), (x, CURSOR_BOT + ROW_H * (sel - top)))
+        return img
+    d["shot"] = shot
+    d["previews"] = [shot(0, 0), shot((1 << n) - 1, 5), shot(0x245, 12), shot(0x245, 2, 1)]
+    return d
 
 
 # ---- RESET SAVE (BG3 over the dimmed title) --------------------------------------------
@@ -913,16 +1036,6 @@ def apply(rb, music, out_dir):
     if not PREP:
         prepare()
     _sram_init_ok(rb.d)
-    # toast (one per catalog entry; all share its VRAM)
-    toasts, previews = [], []
-    for e in CATALOG:
-        area = ObjArea([(TOAST_TILE, 5)])
-        recs, pals, prev = toast_data(e, area)
-        if len(recs) > 36:
-            raise BuildError("achievements: a toast has more than 36 sprites")
-        recs += [(0, 0xE0 - TOAST_Y, 0, 0)] * (36 - len(recs))
-        toasts.append((recs, pals, area.jobs()))
-        previews.append(prev)
     sc = scene_data()
     # data: one table blob (bank-bound reads: everything the code indexes sits in its bank)
     jobs = bytearray()
@@ -941,8 +1054,27 @@ def apply(rb, music, out_dir):
             jobs.extend(src.to_bytes(3, "little") + vram.to_bytes(2, "little") + len(data).to_bytes(2, "little"))
         jobs.extend(bytes(7))                     # size 0 ends the list
 
-    for i, (_, _, tj) in enumerate(toasts):
-        add_jobs(f"toast{i}", [(OBJ_CHR + 16 * t, d) for t, d in tj])
+    # the icons as the scene's OBJ rows hold them (2 of 32x32 a double row); the toast takes its own from there
+    big_at = big(sc["big"], "icons 32x32")
+    ttiles, trecs, tpal, tidx = toast_base()
+    text_cells = {0x100 + 16 * r + c for r in range(T_ROW, T_ROW + T_ROWS) for c in range(T_COLS)}
+    runs_ = []
+    for t in sorted(set(ttiles) - text_cells):
+        if runs_ and t == runs_[-1][0] + len(runs_[-1][1]) // 32:
+            runs_[-1][1].extend(ttiles[t])
+        else:
+            runs_.append([t, bytearray(ttiles[t])])
+    fixed = [(big(bytes(d), "toast background"), OBJ_CHR + 16 * t, len(d)) for t, d in runs_]
+    text_base = big(b"".join(ttiles[0x100 + 16 * r + c] for r in range(T_ROW, T_ROW + T_ROWS) for c in range(T_COLS)),
+                    "toast background under the texts")
+    for i, e in enumerate(CATALOG):
+        starts[f"toast{i}"] = len(jobs)
+        src = big_at + 1024 * (i // 2) + 256 * (i % 2)
+        items = fixed + [(src, OBJ_CHR + 16 * 0x180, 256), (src + 512, OBJ_CHR + 16 * 0x190, 256)]
+        items += [(TOAST_BUF + 32 * T_COLS * r, OBJ_CHR + 16 * (0x100 + 16 * (T_ROW + r)), 32 * T_COLS) for r in range(T_ROWS)]
+        for a, v, n in items:
+            jobs.extend(a.to_bytes(3, "little") + v.to_bytes(2, "little") + n.to_bytes(2, "little"))
+        jobs.extend(bytes(7))
     add_jobs("reset", _bg3_jobs(PREP["reset_tiles"]))
     # the scene: DMA list run by its setup op in forced blank, [src24, vram, size]; size 0 ends
     def maps_bytes(words):
@@ -953,6 +1085,12 @@ def apply(rb, music, out_dir):
         clash = [a for a in (SC_BG1_CHR, SC_BG2_CHR, SC_BG1_MAP) + SC_BG2_MAPS if start < a < end]
         if clash or not (end <= SC_KEEP[0] or start >= SC_KEEP[1]):
             raise BuildError(f"achievements: the scene's {what} (VRAM ${start:04X}-${end:04X}) overlap ${clash or SC_KEEP}")
+    pack_ = bytearray()                                    # the scene's own data: packed, unpacked by its setup op
+
+    def big(data, label, keep=big):
+        pack_.extend(data)
+        return unpack.wram(len(pack_)) + len(pack_) - len(data)
+
     scene = [(big(sc["bg_tiles"], "scene background tiles"), SC_BG2_CHR, len(sc["bg_tiles"])),
              (big(sc["fg_tiles"], "scene panel tiles"), SC_BG1_CHR, len(sc["fg_tiles"]))]
     for k, m in enumerate(sc["bg_maps"]):
@@ -960,11 +1098,11 @@ def apply(rb, music, out_dir):
         scene.append((big(d, f"scene background map {k}"), SC_BG2_MAPS[k], len(d)))
     for t, d in sc["obj"]:
         scene.append((big(d, "scene cursor tiles"), OBJ_CHR + 16 * t, len(d)))
-    fgs = [maps_bytes(m) for m in sc["fg_maps"]]       # (one allocation: the code reads them in one bank)
-    at = big(b"".join(fgs), f"scene panel maps 0-{len(fgs) - 1}")
-    fg_maps = [at + sum(len(d) for d in fgs[:k]) for k in range(len(fgs))]
-    if fg_maps[-1] >> 16 != fg_maps[0] >> 16:
-        raise BuildError("achievements: the panel maps are not in one bank")
+    scene.append((big(sc["small"], "icons 16x16"), OBJ_CHR + 16 * SC_SMALL_TILE, len(sc["small"])))
+    scene.append((big_at, OBJ_CHR + 16 * SC_BIG_TILE, len(sc["big"])))
+    d = maps_bytes(sc["fg_map"])
+    scene.append((big(d, "scene panel map"), SC_BG1_MAP, len(d)))
+    spack = unpack.store(rb, DATA_REGIONS, pack_, unpack.wram(len(pack_)), "achievements: the scene's tiles, maps, small icons")
     tables = bytearray()
     lab = {}
 
@@ -973,10 +1111,27 @@ def apply(rb, music, out_dir):
         tables.extend(data)
 
     put("jobs", jobs)
-    put("toast_jobs", b"".join(starts[f"toast{i}"].to_bytes(2, "little") for i in range(len(toasts))))
-    put("toast_pals", b"".join(p for _, p, _ in toasts))
-    put("toast_oam", b"".join(bytes([dx & 0xFF, (dy) & 0xFF, t, a]) for recs, _, _ in toasts
-                              for dx, dy, t, a in recs))
+    n = len(CATALOG)
+    put("toast_jobs", b"".join(starts[f"toast{i}"].to_bytes(2, "little") for i in range(n)))
+    put("toast_pal", palette_of(tpal))
+    put("icon_pals", b"".join(palette_of(p) for _, _, p in sc["icons"]))
+    recs = ICON_RECS + trecs                              # (the icon first: lower OAM index = on top)
+    recs += [(0, 0xE0 - TOAST_Y, 0, 0)] * (36 - len(recs))
+    put("toast_oam", b"".join(bytes([dx & 0xFF, dy & 0xFF, t, a]) for dx, dy, t, a in recs))
+    put("toast_text", b"".join(codes(t, T_COLS) for e in CATALOG for t in e["toast"]))
+    glyphs = [toast_glyph(c) for c in CHARS]
+    put("tg_mask", b"".join(m for m, _ in glyphs))
+    put("tg_let", b"".join(g for _, g in glyphs))
+    put("tg_rows", b"".join(struct.pack("<H", ((y - 1 + r) // 8 - T_ROW) * 32 * T_COLS + 2 * ((y - 1 + r) % 8))
+                            for y in TOAST_LINES for r in range(TG_ROWS)))
+    # the scene's texts: per entry two hint lines, the name, the reward (REC bytes)
+    put("rec", b"".join(codes(e["hint"][0], LIST_CHARS) + codes(e["hint"][1], LIST_CHARS) + codes(e["name"], DET_CHARS)
+                        + codes(e["reward"], DET_CHARS) for e in CATALOG))
+    put("words", b"".join(codes(t, DET_CHARS) for t in ("LOCKED", "OBTAINED", "Unlocks:", "Unlocked:", "")))
+    put("num", b"".join(codes(str(k).rjust(2), 2) for k in range(n + 1)))
+    put("pct", b"".join(codes(p, 4) for p in sc["pct"]))
+    put("bars", b"".join(maps_bytes(b) for b in sc["bars"]))
+    put("boxes", b"".join(maps_bytes(b) for b in sc["boxes"]))
     put("ease_in", bytes(v & 0xFF for v in ease_table(TOAST_IN, TOAST_HIDE, 0, smooth=True)))
     put("ease_out", bytes(v & 0xFF for v in ease_table(TOAST_OUT, 0, TOAST_HIDE)))
     put("bits", b"".join((1 << n).to_bytes(2, "little") for n in range(16)))
@@ -984,12 +1139,16 @@ def apply(rb, music, out_dir):
     put("scene_dma", b"".join(s.to_bytes(3, "little") + v.to_bytes(2, "little") + n.to_bytes(2, "little")
                               for s, v, n in scene) + bytes(7))
     put("scene_pals", sc["pals"] + sc["cursor_pal"])
-    put("scene_hwin", sc["hdma"][0])
-    put("scene_hmath", sc["hdma"][1])
-    put("scene_fgmap", b"".join((a & 0xFFFF).to_bytes(2, "little") for a in fg_maps))
+    hw = []
+    for k, (win, math) in enumerate(sc["hdma"]):           # one pair per selected row
+        put(f"hwin{k}", win)
+        put(f"hmath{k}", math)
+        hw.append((lab[f"hwin{k}"], lab[f"hmath{k}"]))
     # cursor: per sequence step, tiles of the top / bottom block
     put("cursor_seq", b"".join(bytes(sc["cursor_tiles"][f]) for f in CURSOR_SEQ))
     taddr = rb.alloc(DATA_REGIONS, bytes(tables), "achievements: tables (jobs, toast, scene DMA list, palettes)")
+    hd = rb.alloc(DATA_REGIONS, b"".join(struct.pack("<2H", (taddr + a) & 0xFFFF, (taddr + b) & 0xFFFF) for a, b in hw),
+                  "achievements: HDMA tables per selected row")
     pads_next = rb.d[off(0xC00B54) + 1:off(0xC00B54) + 4]
     if rb.d[off(0xC00B54)] != 0x22:
         raise BuildError("achievements: no JSL at $C0:0B54")
@@ -998,14 +1157,24 @@ def apply(rb, music, out_dir):
         raise BuildError("achievements: no room for the scene code in " + str(CODE_REGIONS))
     code_addr = region.cursor
     nbg = len(sc["bg_tiles"]) // 32
-    defines = dict(CODE=f"${code_addr:06X}", WRAM=f"${WRAM:06X}",
+    defines = dict(**unpack.defs("SPK", spack), CODE=f"${code_addr:06X}", WRAM=f"${WRAM:06X}",
                    SRAM=f"${SRAM:06X}", LIFEUP=f"${music['lifeup']:06X}",
                    AUXN=f"${music_aux_wram():06X}", PADS_NEXT=f"${int.from_bytes(pads_next, 'little'):06X}",
                    NCAT=str(len(CATALOG)), SCENE=f"${SCENE_MODE:02X}",
                    TOAST_X=str(TOAST_X), TOAST_Y=str(TOAST_Y), TOAST_IN=str(TOAST_IN), TOAST_HOLD=str(TOAST_HOLD),
                    TOAST_OUT=str(TOAST_OUT), TOAST_OAMI=str(TOAST_OAM),
-                   RESET_JOBS=str(starts["reset"]), FULL=str(sum(1 << e["bit"] for e in CATALOG)),
-                   FGBANK=f"${fg_maps[0] >> 16:02X}", BG1MAP=f"${SC_BG1_MAP:04X}",
+                   RESET_JOBS=str(starts["reset"]), T_HDMA=f"${hd:06X}",
+                   TBASE=f"${text_base:06X}", TBUF=f"${TOAST_BUF:06X}", TCOLS=str(T_COLS), TGROWS=str(TG_ROWS),
+                   LISTN=str(LIST_CHARS), DETN=str(DET_CHARS), REC=str(2 * LIST_CHARS + 2 * DET_CHARS),
+                   FONTW=f"${sc['font'] | SC_TEXT_PALS << 10 | 0x2000:04X}",
+                   LISTV=f"${SC_BG1_MAP + 32 * LIST_CELL[1] + LIST_CELL[0]:04X}", BOXV=f"${SC_BG1_MAP + 32 * LIST_CELL[1] + 3:04X}",
+                   DETV=f"${SC_BG1_MAP + 32 * DET_CELL[1] + DET_CELL[0]:04X}",
+                   NUMV=f"${SC_BG1_MAP + 32 * PROG_CELL[1] + PROG_CELL[0] + 10:04X}",
+                   PCTV=f"${SC_BG1_MAP + 32 * PROG_CELL[1] + PROG_CELL[0] + 19:04X}",
+                   BARV=f"${SC_BG1_MAP + 32 * BAR_CELL[1] + BAR_CELL[0]:04X}", BARN=str(BAR_CELLS),
+                   ROWH=str(ROW_H), ROWS=str(ROWS), ICONX=str(ICON_X), ICONY=str(ROW0_Y + 4), DICONX=str(D_ICON_X),
+                   DICONY=str(D_ICON_Y), SMALLT=f"${SC_SMALL_TILE:03X}", BIGT=f"${SC_BIG_TILE:03X}", ICONPAL=str(SC_ICON_PAL),
+                   BG1MAP=f"${SC_BG1_MAP:04X}",
                    BG1SC=f"${SC_BG1_MAP >> 8:02X}", BG2SCA=f"${SC_BG2_MAPS[0] >> 8:02X}",
                    BG2SCB=f"${SC_BG2_MAPS[1] >> 8:02X}", NBA=f"${SC_BG2_CHR >> 12 << 4 | SC_BG1_CHR >> 12:02X}",
                    SWAP=str(SWAP_FRAMES), CURF=str(CURSOR_FRAMES), CURN=str(len(CURSOR_SEQ)),
@@ -1036,7 +1205,7 @@ def apply(rb, music, out_dir):
     record = scene_record(rb)
     # previews
     os.makedirs(out_dir, exist_ok=True)
-    sheet = Image.new("RGBA", (256 * 4 + 24, 224 * 2 + 16 + TOAST_H), (40, 40, 40, 255))
+    sheet = Image.new("RGBA", (256 * 4 + 24, 224 * 2 + 16 + 5 * (TOAST_H + 8)), (40, 40, 40, 255))
     for k, p in enumerate(sc["previews"]):
         sheet.alpha_composite(p, ((k % 2) * 264, (k // 2) * 232))
     cols = bg3_colors()
@@ -1052,13 +1221,13 @@ def apply(rb, music, out_dir):
             sheet.alpha_composite(img, (528 + s * 264, 0))
         else:
             sheet.alpha_composite(img, (528, 232))
-    for i, p in enumerate(previews):
-        sheet.alpha_composite(p, (792 + i * 168, 232))
+    for i, (e, (b, _, p)) in enumerate(zip(CATALOG, sc["icons"])):
+        sheet.alpha_composite(toast_preview(e, tidx, tpal, b, p), (8 + (i % 6) * 168, 464 + (i // 6) * 56))
     sheet.save(os.path.join(out_dir, "achievements_preview.png"))
     SYMS.update(syms)
-    return dict(syms=syms, record=record, bg_tiles=sc["counts"][0], fg_tiles=sc["counts"][1],
+    return dict(syms=syms, record=record, ach_unlock=syms["ach_unlock"], flags=FLAGS, bits=BITS, bg_tiles=sc["counts"][0], fg_tiles=sc["counts"][1],
                 merged=sc["merged"], reset_tiles=len(PREP["reset_tiles"]),
-                toast_sprites=[sum(1 for r in recs if r[3]) for recs, _, _ in toasts])
+                toast_sprites=[len(ICON_RECS + trecs)])
 
 
 def scene_record(rb):

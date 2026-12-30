@@ -30,7 +30,15 @@ end, emu.callbackType.exec, 0xC00AF9, 0xC00AF9)
 
 -- the stage
 local forced = false
-local function force(a, v) if not forced and v >= 0x0D and v < 0x74 then forced = true return STG end end
+-- COOP4_DIFF: the difficulty (0-3, asm/modes.asm $7F:FCA2; the page's own choice without it)
+local DIFF = tonumber(os.getenv("COOP4_DIFF") or "")
+local function force(a, v)
+  if not forced and v >= 0x0D and v < 0x74 then
+    forced = true
+    if DIFF then emu.write(0x1FCA2, DIFF, emu.memType.snesWorkRam) end
+    return STG
+  end
+end
 emu.addMemoryCallback(force, emu.callbackType.write, 0x1031, 0x1031)
 emu.addMemoryCallback(force, emu.callbackType.write, 0x7E1031, 0x7E1031)
 

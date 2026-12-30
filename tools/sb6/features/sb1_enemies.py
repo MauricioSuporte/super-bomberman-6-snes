@@ -22,10 +22,11 @@ import zlib
 import numpy as np
 from PIL import Image
 
-from .. import lz
+from .. import lz, memo
 from ..rombuild import BuildError
 from ..romlib import off
 from ..snesgfx import encode_4bpp
+from . import unpack
 from .bombers import _table
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
@@ -474,14 +475,19 @@ def _kind_big(name, k, cells, lut, map_id, budget=64):
     `budget` and in the OBJ pages the 8x8 cut takes; the others go back to 8x8 pieces. A 16x16 picture takes 4 archive tiles from a multiple of 4 (top
     left, bottom left, top right, bottom right: the page grid puts them side by side), shared by its flips; 8x8
     pieces share any tile. `room`: the whole `budget` may be used, whatever pages the 8x8 cut needs."""
-    cw, ch, ax, ay = k["cell"]
-    known = set()
-    covers = [_cover(cell, lut[i] if isinstance(lut, list) else lut, known) for i, cell in enumerate(cells)]
     shown = [0] * len(cells)
     for k2 in [*KINDS.values(), *([k] if k.get("sheet") == COPIES else [])]:             # (every kind on the sheet: they share its first one's tiles and pictures)
         if k2 is k or k.get("room") and k2["sheet"] == k["sheet"]:
             for c, n in (x for an in k2["anims"] for x in an):
                 shown[c] += n * k2.get("crowd", 1)
+    return _big(k["cell"], [np.ascontiguousarray(c) for c in cells], lut, shown, PRE.get(k.get("pre"), []), budget, bool(k.get("room")))
+
+
+@memo.disk("sb6.snesgfx")
+def _big(cell, cells, lut, shown, pre_pics, budget, room):
+    cw, ch, ax, ay = cell
+    known = set()
+    covers = [_cover(cell, lut[i] if isinstance(lut, list) else lut, known) for i, cell in enumerate(cells)]
 
     def var(img):
         return [(img[::-1 if vf else 1, ::-1 if hf else 1], hf, vf) for hf in (False, True) for vf in (False, True)]
@@ -496,7 +502,7 @@ def _kind_big(name, k, cells, lut, map_id, budget=64):
                 gain[canon(img)] = gain.get(canon(img), 0) + (drawn - 1) * shown[i]
 
     pre = []
-    for a in PRE.get(k.get("pre"), []):
+    for a in pre_pics:
         img = np.array([[lut[int(p)] if p else 0 for p in row] for row in a], np.uint8)
         pre += [encode_4bpp(img[y:y + 8, x:x + 8]) for x in (0, 8) for y in (0, 8)]
 
@@ -548,7 +554,7 @@ def _kind_big(name, k, cells, lut, map_id, budget=64):
         return tiles, maps
     keep = set()
     tiles, maps = build(keep)
-    if not k.get("room"):
+    if not room:
         budget = min(budget, -(-len(tiles) // 32) * 32)   # no more OBJ pages than the 8x8 cut needs
     for c in sorted(gain, key=lambda c: -gain[c]):
         if gain[c] <= 0:
@@ -887,8 +893,9 @@ def clown_packets(rb, clown):
             packets[2*pose + buf, "M"] = payload + bytes(4)
     defs = {}
     for (i, kind), data in sorted(packets.items(), key=lambda pair: -len(pair[1])):
-        names = sorted(rb.regions, key=lambda k: rb.regions[k].free())
-        addr = rb.alloc(names, data, f"1-7: pose {i//2} VRAM queue {kind}, buffer {i%2}")
+        names = [r for r in sorted(rb.regions, key=lambda k: rb.regions[k].free()) if r not in ("unpack", "modes")]
+        name = f"1-7: pose {i//2} VRAM queue {kind}, buffer {i%2}"
+        addr = unpack.stage_put(0x68, data, name, need=False) or rb.alloc(names, data, name)
         defs[f"{kind}{i}"] = f"${addr:06X}"
     name = max(rb.regions, key=lambda k: rb.regions[k].free())
     start = rb.regions[name].cursor
@@ -1143,18 +1150,17 @@ def apply(rb, po, mounts):
     bg = clown_bg()
     from . import sunmask
     sun = sunmask.sun_bg()
-    sun["at"] = rb.alloc(SUN_REGION, sun["data"], f"2-7's Sun Mask: {sunmask.FACES} BG2 faces ({sun['tiles']} tiles 8 x 8, "
+    sun["at"] = unpack.stage_put(0x6A, sun["data"], f"2-7's Sun Mask: {sunmask.FACES} BG2 faces ({sun['tiles']} tiles 8 x 8, "
                          f"flipped ones shared), colors")
     print(f"Sun Mask: {sun['tiles']} tiles, per face {sun['per_face']}, colors {sun['colors']}, merged {len(sun['merged'])}")
     ven = sunmask.sun_bg(sunmask.VENUS, sunmask.VENUS_TILES)
-    sun["ven"] = rb.alloc([r for r in VEN_REGION if r in rb.regions], ven["data"], f"3-8's Freezer Venus: {sunmask.FACES} BG2 pictures ({ven['tiles']} tiles 8 x 8, "
+    sun["ven"] = unpack.stage_put(0x6C, ven["data"], f"3-8's Freezer Venus: {sunmask.FACES} BG2 pictures ({ven['tiles']} tiles 8 x 8, "
                           f"flipped ones shared), colors")
     print(f"Freezer Venus: {ven['tiles']} tiles, per picture {ven['per_face']}, colors {ven['colors']}, merged {len(ven['merged'])}")
     queen = sunmask.sun_bg("sb6_queen", 150)
-    sun["queen"] = rb.alloc([r for r in ("free_d6", "objmap2", "c9", "c2", "sb1_f4", "music_fd") if r in rb.regions],
-                            queen["data"], "3-8 Hard: Queen Oyobee BG2 pictures and palette")
+    sun["queen"] = unpack.stage_put(0x6C, queen["data"], "3-8 Hard: Queen Oyobee BG2 pictures and palette")
     mag = sunmask.magnet()
-    sun["mag"], sun["magwait"] = rb.alloc(SUN_REGION, mag["data"], "2-7's end: the Magnet Bomber's death (64 OBJ tiles, "
+    sun["mag"], sun["magwait"] = unpack.stage_put(0x6A, mag["data"], "2-7's end: the Magnet Bomber's death (64 OBJ tiles, "
                                           "its colors, its steps)"), mag["wait"]
     syms = code(rb, bg, po, len(mounts["scripts"]), sun)
     _grow_set8(rb)
@@ -1341,7 +1347,7 @@ NMI_HOOK = 0xC0F41D              # JSL in the NMI after the OAM DMA (bombers' st
 STRIDE = 0x80                    # column count bit 7: row 1 of the source is $200 further (a strip), not right after row 0
 HALF_COLS = 8                    # a VRAM half: 8 columns x 2 rows of 8x8 tiles
 WALK = range(1, 5)               # walk right, down, left, up = facing 1-4
-CHAM_DATA = ["free_c9_sheets", "free_c7_sheets", "free_c8_sheets"]
+CHAM_DATA = ["pad_d2b", "pad_c2", "pad_d0", "free_c9_sheets", "free_c7_sheets", "free_c8_sheets"]
 PIECE = struct.Struct("<hhHB")
 
 
@@ -1373,6 +1379,7 @@ def chameleon(rb, binfo, sheets, en_info):
     within 8 columns of their animation's strip; the others are cut out of it (the columns the pieces use, in
     order). Their pieces are renumbered, and checked pixel by pixel."""
     from .. import asar
+    from . import bombers
     t = binfo["tables"]
 
     def rb8(a):
@@ -1391,23 +1398,23 @@ def chameleon(rb, binfo, sheets, en_info):
 
     def block_addr(data):
         if data not in blocks:
-            blocks[data] = rb.alloc(CHAM_DATA, data, f"chameleons: pose tiles ({len(data) // 64} columns)")
+            blocks[data] = unpack.stage_put(0x18, data, f"chameleons: pose tiles ({len(data) // 64} columns)")
         return blocks[data]
 
     def map_addr(blob):
         if blob not in maps:
-            a = rb.alloc(["objmap3", "objmap2", "objmap"], blob, "chameleons: pose pieces (cut from a strip)")
+            a = rb.alloc(["objmap3", "objmap2", "objmap", "pad_d7"], blob, "chameleons: pose pieces (cut from a strip)")
             maps[blob] = a & 0x3FFFFF | 0x800000
         return maps[blob]
 
     empty = map_addr(bytes([1]) + PIECE.pack(0x4000, 0, 0, 0x20))
     scripts = {}                                         # (char, facing) -> [(frames, map24, src24, cols)], loop
-    for c in range(10):
+    for c in bombers.PICK_CHARS:
         mt, at = rl(t["charmap"] + 3 * c), rl(t["charanim"] + 3 * c)
         if not mt or not at:
             raise BuildError(f"chameleons: character {c} has no tables of its own")
         so, sn = rw(t["charstream"] + 3 * c), rb8(t["charstream"] + 3 * c + 2)
-        ct = 0x800000 | rw(0x80BB66 + 2 * c)
+        ct = bombers.BOSS_TABLES[c] if c in bombers.EXTRA_CHARS else 0x800000 | rw(0x80BB66 + 2 * c)
         for a in WALK:
             p = at & 0xFF0000 | rw(at + 2 * (a - 1))
             seq = []
@@ -1472,12 +1479,12 @@ def chameleon(rb, binfo, sheets, en_info):
                 stats["widest"] = max(stats["widest"], w)
             scripts[(c, a)] = (out, loop)
 
-    # one bank: 40 words (character * 4 + facing - 1) -> entries [frames, map24, src24, cols], [0, loop16]
+    # one bank: 4 words a character (character * 4 + facing - 1) -> entries [frames, map24, src24, cols], [0, loop16]
     region = next(r for r in CHAM_DATA if r in rb.regions and rb.regions[r].free() >= 4096)
     base = rb.regions[region].cursor
     head, body, where = bytearray(), bytearray(), {}
-    pos = (base & 0xFFFF) + 80
-    for c in range(10):
+    pos = (base & 0xFFFF) + 8 * len(bombers.PICK_CHARS)
+    for c in bombers.PICK_CHARS:
         for a in WALK:
             out, loop = scripts[(c, a)]
             key = (tuple(out), loop)
@@ -1501,7 +1508,7 @@ def chameleon(rb, binfo, sheets, en_info):
         "ORG": f"${region.cursor:06X}", "GS_ENEMY": f"${int.from_bytes(hit[1:4], 'little'):06X}",
         "NMINEXT": f"${int.from_bytes(nmi[1:4], 'little'):06X}", "CHAM_TYPE": f"${KINDS['frog']['type']:02X}",
         "STAGE": f"${CHAM_STAGE:02X}", "CTAB": f"${ctab:06X}", "CTB": f"${ctab & 0xFF0000:06X}",
-        "EMPTY": f"${empty:06X}"})
+        "XSEAT": f"${bombers.EXTRA_SEAT:06X}", "XBASE": str(bombers.EXTRA_BASE), "EMPTY": f"${empty:06X}"})
     start, end = region.cursor, syms["end"]
     out = bytearray(rb.d)
     for o, d in runs:

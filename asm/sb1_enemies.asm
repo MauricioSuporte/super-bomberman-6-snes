@@ -208,6 +208,7 @@ clown_start:
     sta.l !CPIC
     sta.l !CPIC+1
     lda #!CHP
+    jsl !MD_MASK                ; (HARD: more)
     sta.l !CHITS
     lda #!CWAIT
     sta.l !CTIM
@@ -780,7 +781,8 @@ axis:
     lda.w #$0040
     bra ++
 +   lda.w #$FFC0
-++  sta.l !CT2
+++  jsl !MD_CLOWN_CAP               ; (hard bosses: 1.5 times)
+    sta.l !CT2
     sep #$20
     lda.l !CST
     cmp #$0C
@@ -2553,6 +2555,7 @@ sun_start:
     lda #$02                    ; 3-8: the Freezer Venus
     sta.l !CKIND
     lda #!VHP
+    jsl !MD_VENUS
     sta.l !CHITS
     lda #!VFR
     sta.l !VFRAD
@@ -2573,6 +2576,7 @@ sun_start:
     lda #$01
     sta.l !CKIND
     lda #!SHP
+    jsl !MD_MASK
     sta.l !CHITS
     lda #!SBANK
     sta.l !VSDB

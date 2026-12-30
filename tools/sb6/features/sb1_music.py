@@ -57,6 +57,8 @@ STAGES = [(0x0D, "w1", 0x2300), (0x11, "w2", 0x2300), (0x18, "w3", 0x2400), (0x1
           (0x33, "w3hm", 0x5800),          # the World 3 Hall (a stage, features/world3.py HALL): level-warp-screen.mid
           (0x0B, "achm", 0x5800),          # not a stage: mode $0B, the achievements scene (tools/compose_ach.py, an original piece)
           (0x07, "credm", 0x5800),         # not a stage: mode 7, the credits after 3-8 (tools/compose_credits.py, an original piece)
+          (0xE2, "savem", 0x5800),         # not a stage: the save files' and character selection's song (tools/compose_menus.py; uploaded by
+          (0xE3, "battlem", 0x5800),       # asm/title_music.asm menu_song under the key $E0 + track); the Battle Mode menus'
           (0x03, "w3map3", 0xFD00)]        # not a stage: mode 3, the world map's Hudson song (ZONE3 only: ZONE1 / ZONE2 play SB1's /
                                            # SB2's drivers): SB3's own planet map song (its music id 3), played from its sequence
                                            # and samples (NATIVE, sb3_planets.bin) since 2026-12-13; the owner's call 2026-12-12:
@@ -69,11 +71,13 @@ IMAGES = {"bossm": "boss", "w1m": "w1", "w2m": "w2", "w3m": "w3", "w4m": "w4", "
 IMAGE_FILES = {"w21m": "sb2_world_map.bin", "w22m": "sb2_world_map.bin", "w23m": "sb2_world_map.bin", "w24m": "sb2_world_map.bin",
                **{f"w2{n}sb2": "sb2_world_map.bin" for n in range(1, 8)},
                "w25m": "sb2_world_map.bin", "w26m": "sb2_world_map.bin", "w27m": "sb2_world_map.bin",
+               "savem": "sb2_world_map.bin", "battlem": "sb2_world_map.bin",
                "achm": "sb2_world_map.bin", "credm": "sb2_world_map.bin", "w31m": "sb2_world_map.bin", "w32m": "sb2_world_map.bin", "w3hm": "sb2_world_map.bin",
                "w3mapm": "sb2_world_map.bin", "w3map3": "sb3_planets.bin", "w31sb3": "sb3_swamp_attack.bin", "w32sb3": "sb3_firestorm.bin",
                "w33sb3": "sb3_w33.bin", "w34sb3": "sb3_w34.bin", "w35sb3": "sb3_w35.bin", "w36sb3": "sb3_w36.bin", "w37sb3": "sb3_w37.bin", "w38sb3": "sb3_w38.bin"}
 SONG_DRUMS = {"w21m": (0x02, 0x0B), "w22m": (0x02, 0x03, 0x07, 0x0B, 0x0C), "w23m": (0x02, 0x07, 0x0B, 0x0C, 0x1C),
               "w24m": (0x02, 0x03, 0x07, 0x0B), "w25m": (0x02,), "w26m": (0x02, 0x0B), "w27m": (0x02, 0x0B),
+              "savem": (0x02, 0x07, 0x0B), "battlem": (0x02, 0x07, 0x0B),
               "achm": (0x02, 0x0B), "credm": (0x02, 0x0B), "w31m": (0x02, 0x07, 0x0B), "w32m": (0x02, 0x0B), "w3hm": (), "w3mapm": (0x02, 0x07, 0x0B), "w3map3": ()}
 BAR_ROWS = {"w21m": 8, "w22m": 8, "w23m": 8, "w24m": 8, "w25m": 4, "w26m": 8, "w27m": 8,
             "w2": 8, "w3": 8, "w4": 8, "w5": 8, "w6": 4, "boss": 4}      # rows a subroutine covers (default a bar, 16): half bars save 900 bytes there
@@ -86,19 +90,21 @@ BAR_ROWS = {"w21m": 8, "w22m": 8, "w23m": 8, "w24m": 8, "w25m": 4, "w26m": 8, "w
 # $C0:0E7F waits for the echo: 1-6 fell to 47 fps with 4 players); 12 units a row halve its ticks
 # songs too long to leave the cornered sound's part B free (World 2's and the boss's driver songs): their
 # list takes that ARAM too (gs_song = SB1M_SONG never sends B, the cornered sound plays part A only)
-NO_PART_B = {"w2", "boss", "achm", "credm", "w3mapm", "w3map3"}          # achm / w3mapm / w3map3: no stage SFX in the achievements scene / on the map
+NO_PART_B = {"savem", "battlem", "w2", "boss", "achm", "credm", "w3mapm", "w3map3"}          # achm / w3mapm / w3map3: no stage SFX in the achievements scene / on the map
 # SB1 samples kept at a lower rate (song name -> ((srcn, rate factor), ...)), their notes' pitch scaled up.
 # Re-encoding to BRR adds noise that grows as the rate drops: at half the rate World 2's piano sounded grainy
 # (BRR noise -34 dB), at 0.9 it is -44 dB, and the piano has nothing above 8 kHz to lose (-48 dB).
 # Even 0.9 was audible on World 2's piano ($00, 10 KB, what would make room for the cornered sound's part B and
 # SB6's voices in 1-2): none kept
 SLOW_RATE = {}
+# songs that leave the SB6 menu SFX samples' ARAM alone ($B900-$DCFF, title_music.SFX_BASE): the menus'
+MENU_SONGS = {"savem", "battlem"}
 # songs that leave no room for a ring while they play (1-2: 618 bytes): "good" only, its ring = an SB1 sample's
 # ARAM (song name -> srcn). The clear jingle is the stage's last sound (the next stage uploads its own song), and
 # the song does not play then; no "start" (it plays before the music)
 GOOD_RING = {"w2": 0x00}
 VOICE_INST_CROWD = 30   # 1-6 (the crowd owns instrument 29 / entry $3E): instrument nothing of its set defines
-SONG_UNITS = {"w5": (12,), "w5m": (12,), "w3m": (16,), "w6m": (12,), "w21m": (12,), "w22m": (12,), "w23m": (12,), "w24m": (12,), "w25m": (12,), "w26m": (12,), "w27m": (12,), "achm": (12,), "credm": (12,), "w31m": (12,), "w32m": (12,), "w3hm": (12,), "w3mapm": (12,)}
+SONG_UNITS = {"savem": (12, 8), "battlem": (12, 8), "w5": (12,), "w5m": (12,), "w3m": (16,), "w6m": (12,), "w21m": (12,), "w22m": (12,), "w23m": (12,), "w24m": (12,), "w25m": (12,), "w26m": (12,), "w27m": (12,), "achm": (12,), "credm": (12,), "w31m": (12,), "w32m": (12,), "w3hm": (12,), "w3mapm": (12,)}
 MUSIC_SCRIPTS = {0x68: (0xC71D71, 0xC71D80), 0x67: (0xC71B93, 0xC71BA2), 0x69: (0xC71F1D, 0xC71F2C), 0x6B: (0xC7215A, 0xC72169),
                  0x6A: (0xC7200E, 0xC7201D), 0x6C: (0xC722EA, 0xC722F9)}   # (3-8: SB3 id 19)
 # 2-1's and 2-2's scripts: load (FF A0 07) and play (42 07 00) music id 7, ZONE2's -> id 6, as World 1's
@@ -133,6 +139,9 @@ SONG_ECHO = {"w3map3": dict(evol=(0x15, 0x15), edl=3, efb=0x60, fir=0, voices=0x
 IMAGE_BASE = 0x0800                  # assets/sound/sb1_stage_w1.bin = SB1's sound RAM from $0800
 UNITS_PER_ROW = 24                   # sb1_<name>_song.txt (in ARAM 24, 16 or 12: see build)
 ROWS_PER_BAR = 16
+
+# a try-out build for the owner to compare songs: SB6_SONGS="savem=save_b,battlem=battle_c" (then --out another folder)
+TRY = dict(p.split("=") for p in os.environ.get("SB6_SONGS", "").split(",") if p)
 
 # Hudson driver, measured in Mesen (docs/ROM_MAP.md "Hudson songs"):
 TEMPO_TABLE = [0, 2, 4, 5, 7, 9, 11, 13, 14, 16, 18, 20, 22, 23, 25, 27, 29, 31, 33, 34, 36, 38, 40, 42, 43,
@@ -1261,6 +1270,7 @@ def free_old(rb):
 # there per bank as before (stream_ef stays for the poses)
 LIST_REGION = {"w1": "stream_ed", "w3": "stream_ed", "w2": "stream_ec", "w4": "stream_ee", "w6": "obj_f8",
                "w1m": "stream_ed", "w3m": "stream_ed", "w2m": "stream_ec", "w4m": "stream_ee",
+               "savem": "pad_cc", "battlem": "pad_cc",
                "w5": "obj_f7", "w6m": "obj_f8", "w33sb3": "free_d6", "w34sb3": "music_fd", "w35sb3": "c2", "w36sb3": "sb1_f4", "w37sb3": "c2"}
 
 
@@ -1322,9 +1332,10 @@ def apply(rb, sound_dir, b_lo, portal_table=None, voice_table=None, corner_table
     for stage, name, sb1_dir in STAGES:
         if name not in built:       # one list per song, shared by its stages
             image = open(os.path.join(sound_dir, IMAGE_FILES.get(name, f"sb1_stage_{IMAGES.get(name, name)}.bin")), "rb").read()
-            blocks, info = build(image, os.path.join(sound_dir, f"sb1_{name}_song.txt"), rb.d, sb1_dir,
+            blocks, info = build(image, os.path.join(sound_dir, f"sb1_{TRY.get(name, name)}_song.txt"), rb.d, sb1_dir,
                                  SONG_UNITS.get(name, (24, 16, 12)),
-                                 sound_dir if name in crowd.SONGS else None, None if name in NO_PART_B else b_lo,
+                                 sound_dir if name in crowd.SONGS else None,
+                                 tm.SFX_BASE if name in MENU_SONGS else None if name in NO_PART_B else b_lo,
                                  portal=portal_songs.get(name),
                                  voice_dir=sound_dir if name in voice_songs else None,
                                  voice_steps=voice_sfx.START_STEPS.get(stage, 0), slow=SLOW_RATE.get(name, ()),

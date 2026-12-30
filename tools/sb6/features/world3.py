@@ -1039,12 +1039,13 @@ def rails32():
 JUMP_FROM, JUMP_FRAMES, JUMP_HIGH = (4, 11), 40, 32
 
 
-def heat_defs(rb, spec):
+def heat_defs(rb, spec, stage):
     """A stage's lines scrolled by HDMA (asm/w3stage.asm !HEAT): 3-2's heat tables, or the stage's own wave (spec["heat"]:
     amplitude, period, step)."""
     h = spec["heat"] if isinstance(spec["heat"], dict) else {}
     tab, size = heat_tables(h.get("amp", 1.2), h.get("period", HEAT_PERIOD))
-    at = rb.alloc(spec["region"], tab, f"World 3: {spec['name']}'s waving lines: HDMA tables of BG scroll (world3.heat_tables)")
+    from . import unpack
+    at = unpack.stage_put(stage, tab, f"World 3: {spec['name']}'s waving lines: HDMA tables of BG scroll (world3.heat_tables)")
     if (at & 0xFFFF) + len(tab) > 0x10000:
         raise BuildError("world3: the heat's tables cross a bank")
     return {"HBANK": f"${at >> 16:02X}", "HTAB": f"${at & 0xFFFF:04X}", "HLEN": str(size),
@@ -1055,7 +1056,8 @@ def lava_defs(rb):
     """3-2's own defines (asm/w3stage.asm !S32)."""
     from . import portal_sfx, sb1_enemies as E
     tab, size = heat_tables()
-    at = rb.alloc(SPECS[SECOND]["region"], tab, "World 3: 3-2's heat: 20 HDMA tables of BG scroll (world3.heat_tables)")
+    from . import unpack
+    at = unpack.stage_put(SECOND, tab, "World 3: 3-2's heat: 20 HDMA tables of BG scroll (world3.heat_tables)")
     if (at & 0xFFFF) + len(tab) > 0x10000:
         raise BuildError("world3: the heat's tables cross a bank")
     jump = [round(4 * JUMP_HIGH * t * (1 - t)) for t in (k / JUMP_FRAMES for k in range(JUMP_FRAMES + 1))]
@@ -1211,7 +1213,8 @@ def stage_code(rb, info, stage=None):
     fl = info["ext"]["float"]       # the Bubble Chip's bob (sb1_stages roof_float, asm/w3stage.asm w3s_bob)
     nstr = len(b"".join(fl["streams"]))     # (then zeros: the chip gone once a seat is on the exit, w3s_seq)
     streams = b"".join(fl["streams"]) + bytes(2 * fl["rows"] + 16 * fl["h"])
-    fa = rb.alloc(region_name, streams, f"World 3: {nm}'s Bubble Chip, its BG1 tiles' pictures (with / without the bubble, "
+    from . import unpack
+    fa = unpack.stage_put(stage, streams, f"World 3: {nm}'s Bubble Chip, its BG1 tiles' pictures (with / without the bubble, "
                                         "gone)")
     if (fa & 0xFFFF) + len(streams) > 0x10000:
         raise BuildError("world3: the Bubble Chip's pictures cross a bank")
@@ -1240,7 +1243,7 @@ def stage_code(rb, info, stage=None):
         if kind == 1:
             defs.update(lava_defs(rb))
         elif spec.get("heat"):
-            defs.update(heat_defs(rb, spec))
+            defs.update(heat_defs(rb, spec, stage))
     else:
         from . import w3water
         cells = [cell(xy) for xy in LADDER]
@@ -1289,7 +1292,7 @@ def stage_code(rb, info, stage=None):
         defs.update(gim_defs(stage), **iglu_defs(rb, stage, info), **elec_defs(rb, stage))
         if r3.get("weather"):
             from . import w3weather
-            defs.update(w3weather.defs(rb, r3["weather"], ["stream_ee", "title_fc", "sb1_f4", "wmap_f5"]))
+            defs.update(w3weather.defs(rb, r3["weather"], stage))
         defs.update(PPADS=f"${PADS['prev']:06X}" if "prev" in PADS else "0")
     if "spawn" in r3:               # P1 / P2's starts (SB5's 21 x1 y1 x2 y2; P3 / P4: the lower corners, asm/coop_e4.asm)
         rb.patch(r3["spawn_at"], bytes.fromhex("21 01 01 0D 01"), bytes([0x21, *r3["spawn"][0], *r3["spawn"][1]]),

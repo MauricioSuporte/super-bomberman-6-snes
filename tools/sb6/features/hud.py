@@ -128,9 +128,9 @@ DYN = ["MaxExplosionRange", "MaxSpeed", "MaxBombs"]
 HEAD_TILES = ((0xEE, 0xEF, 0xF0, 0xF1, 0xF2, 0xF3), (0xF4, 0xF5, 0xF6, 0xF7, 0xF8, 0xF9))
 HEAD_BG = 4
 HEAD_RECOLOR = {2: {3: 15, 11: 14, 2: 13}, 3: {3: 11, 11: 10, 2: 9}}
-# characters of the character select (asm/picker.asm choice 1-9) -> SB6's portrait folders
+# characters of the character select (asm/picker.asm choice 1-11) -> SB6's portrait folders
 PORTRAITS = ["Bomberman", "LadyBomber", "TinyBomber", "Bookworm", "KamikazeBomber", "MechaBomber", "MinerBomber",
-             "CossackBomber", "BigBomber"]
+             "CossackBomber", "BigBomber", "GrampaBomber", "BonsaberBomber"]
 HEAD_SHIFTS = 1                         # templates per character (every seat draws the same window)
 HEAD_GAP = 1                            # see-through columns at a head's right (blue up to the grid's line)
 HEAD_MAP = 20                           # entries of a skin's class map (class 0 = see-through)
@@ -410,10 +410,21 @@ def bg3_picture(states):
     return pal, ent
 
 
+NO_END = 10                              # hud_lives (asm/modes.asm): lives without end
+
+
 def life_heart(v):
     """8 x 9 of Unity's Lifes heart v without its row 2 (one line shorter: the heart fits the tab, lines 22-29;
     the number, rows 4-8, unchanged), in TAB_PAL entries (nearest of dark red, red, white); 0 = see-through."""
     from . import items
+    if v == NO_END:                                     # lives that do not run out (EASY, NORMAL): the sign over the heart
+        h = life_heart(0)
+        h[2:, 6:9] = h[2:, 2::-1]
+        for y, r in enumerate((".ww.ww.", "w..w..w", ".ww.ww.")):
+            for x, c in enumerate(r):
+                if c == "w":
+                    h[3 + y, 1 + x] = 3
+        return h
     img = _load("Lifes")[:, 9 * v:9 * v + 9]
     cols = [items.FIXED[9], items.FIXED[10], items.FIXED[11]]
     h = np.zeros((len(HEART_ROWS), 9), np.int32)
@@ -590,7 +601,7 @@ def build(base_rom, p1):
     P[o:o + len(fp)], E[o:o + len(fe)] = fp, fe
     field_rows = rows_of(P, E, 3, range(32), "field")
     heart = []
-    for v in range(10):
+    for v in range(11):
         fp, fe, _ = field_picture(v)
         E[o:o + len(fe)], P[o:o + len(fp)] = fe, fp
         heart.append([E[8:16, 8 * c:8 * c + 8].copy() for c in HEART_COLS])
@@ -717,7 +728,7 @@ def render(t, p1, recs, lives, p0=HUD_P0, picks=None, backdrop=None):
 
 
 def apply(rb, base_rom, preview=None):
-    from . import items
+    from . import items, unpack
     p1 = list(struct.unpack("<16H", bytes(rb.d[off(items.PALETTE) + 4:off(items.PALETTE) + 36])))
     want = {e: items.bgr555(c) for e, c in items.FIXED.items()}
     if any(p1[e] != w for e, w in want.items()) or p1[BLUE[1]] != P0[BLUE[0]]:
@@ -727,22 +738,22 @@ def apply(rb, base_rom, preview=None):
     # field's HUD rows (the panel's last lines, the lives tab) stay drawn (SB5's pause draws in rows 11-15 only)
     rb.patch(0xC50012, bytes.fromhex("a9038d2a1da9328d341da91d"), bytes.fromhex("a9058d2a1da9328d341da91b"),
              "SB6 HUD: the unpause clears BG3 rows 5-31 (2-4 = the HUD's)")
-    region = "free_c8_sheets"
-    dyn = rb.alloc(region, t["dyn_src"] + t["lives_src"], "SB6 HUD: numbered cells, lives hearts")
+    region = "free_eb"
+    dyn = unpack.hud_put(t["dyn_src"] + t["lives_src"], "SB6 HUD: numbered cells, lives hearts")
     parts = ["bg2_tiles", "bg3_tiles", "bg2_map", "bg1_map", "bg3_map", "field_map"]
     o = {}
     blob = b""
     for k in parts:
         o[k] = len(blob)
         blob += t[k]
-    data = rb.alloc(region, blob, "SB6 HUD: BG2 / BG3 tiles and rows")
+    data = unpack.hud_put(blob, "SB6 HUD: BG2 / BG3 tiles and rows")
     hrec_off, hrec = [], bytearray()
     for r in t["head_recs"]:
         hrec_off.append(len(hrec))
         hrec += r
-    heads = rb.alloc(region, t["head_tpl"] + bytes(hrec), "SB6 HUD: heads (templates, skin maps)")
+    heads = unpack.hud_put(t["head_tpl"] + bytes(hrec), "SB6 HUD: heads (templates, skin maps)")
     reg = rb.regions[region]
-    if len({dyn >> 16, data >> 16, heads >> 16, reg.cursor >> 16}) != 1:
+    if len({dyn >> 16, data >> 16, heads >> 16}) != 1:
         raise BuildError("hud: code and tables in two banks")
     words = []
     for s in range(4):

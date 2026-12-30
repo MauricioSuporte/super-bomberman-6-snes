@@ -1,6 +1,6 @@
 -- Boots the hack, opens the Normal Game picker, presses PLAN there and waits in stage 1-1.
 -- env: SB6_PLAYERS, SB6_OUT (prefix of the log/screenshots), PLAN (comma list of P1 buttons in the picker:
--- "a" = Bomberman, "right,a" = character 1, 5 cells per row: "down,a" = character 5; r/l change the color;
+-- "a" = Bomberman, "right,a" = character 1, 6 cells per row: "down,a" = character 6 (the grid has 11: 0-9, 12); r/l change the color;
 -- with SB6_PLAYERS > 1 every seat confirms in turn, so repeat "a" per seat), STAGE_WAIT (frames in the stage), CANCEL=1
 local N = tonumber(os.getenv("SB6_PLAYERS") or "1")
 local OUT = os.getenv("SB6_OUT") or "build/picker_nav"

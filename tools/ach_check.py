@@ -192,8 +192,14 @@ def main():
               f"from frame {life[0]} (toast in at {seq[1]}), {len(life)} frames of {info[3]}")
 
     # toast sprites (the build's), their tiles, the screen
-    area = A.ObjArea([(A.TOAST_TILE, 5)])
-    recs, _, prev = A.toast_data(A.CATALOG[0], area)
+    tiles, trecs, tpal, tidx = A.toast_base()
+    recs = A.ICON_RECS + trecs
+    big, _, bigpal = A.icon_data(A.CATALOG[0])
+    prev = A.toast_preview(A.CATALOG[0], tidx, tpal, big, bigpal)
+    tiles = {t: d for t, d in tiles.items() if not (A.T_ROW <= t - 0x100 >> 4 < A.T_ROW + A.T_ROWS and t & 15 < A.T_COLS)}
+    for y in range(4):                    # (the texts' tiles are drawn by the game: checked on the screen)
+        for x in range(4):
+            tiles[0x180 + (y >> 1) * 4 + 16 * (y & 1) + x] = A.encode_4bpp(np.ascontiguousarray(big[8 * y:8 * y + 8, 8 * x:8 * x + 8]))
     oam = rec("Q", "toast")
     exp = [(A.TOAST_X + dx, A.TOAST_Y + dy, t, a) for dx, dy, t, a in recs]
     got = [tuple(oam[4 * k:4 * k + 4]) for k in range(A.TOAST_OAM, A.TOAST_OAM + len(exp))] if oam else []
@@ -201,7 +207,7 @@ def main():
     check("toast: its sprites in OAM (16x16 = small)", got == exp and not any(hi),
           f"{sum(g != e for g, e in zip(got, exp))} differ, size bits {set(hi)}")
     vr = vram("toast")
-    badt = [t for t, d in area.tiles.items() if not vr or vr[2 * (0x6000 + 16 * t):2 * (0x6000 + 16 * t) + 32] != d]
+    badt = [t for t, d in tiles.items() if not vr or vr[2 * (0x6000 + 16 * t):2 * (0x6000 + 16 * t) + 32] != d]
     check("toast: its tiles in VRAM", not badt, f"{len(badt)} wrong")
     if oam and vr and cg:
         img = render_obj(oam, vr, rec("C", "toast"), A.TOAST_OAM, 36)
@@ -213,14 +219,15 @@ def main():
         check("toast: looks like Unity's (background, icon, texts)", share >= 0.97, f"{share:.3f} of {n} pixels")
 
     # the scene (mode $0B): the build's pictures (either background picture; the cursor may be on another frame)
-    sd = A.scene_data()
+    shot = A.scene_data()["shot"]
+    shots = {(st, fr): shot(st, 0, fr) for st in (0, 1) for fr in (0, 1)}
     for st, name in enumerate(("locked", "unlocked")):
         if name not in marks:
             check(f"{name} scene opens", False)
             continue
         best = []
         for shot_name in (name, name + "_2"):
-            best.append(max(same(screenshot(shot_name), np.asarray(sd["previews"][2 * st + fr]), tol=12)[0]
+            best.append(max(same(screenshot(shot_name), np.asarray(shots[st, fr]), tol=12)[0]
                             for fr in (0, 1)))
         check(f"{name} scene on the screen (Unity's picture, both backgrounds)", min(best) >= 0.97,
               " / ".join(f"{b:.3f}" for b in best))

@@ -31,7 +31,7 @@ import numpy as np
 from PIL import Image
 
 from .. import asar
-from . import achievements, bombers, title_music, credits
+from . import achievements, bombers, modes, title_music, credits, unpack
 from ..rombuild import BuildError
 from ..romlib import off
 
@@ -41,13 +41,14 @@ ART = os.path.join(ROOT, "assets", "picker")
 OFF_SEAT = 0                 # $6269+seat of the seats that do not play (1 = human)
 
 # ---- screen layout (SNES pixels / tiles) ------------------------------------
-GRID_COLS = 5
-CELL_TX = (4, 9, 14, 19, 24)          # tile column of each grid column (32 px portraits, 8 px apart)
+GRID_COLS = 6                         # (Unity: half the characters, rounded up)
+CELL_TX = (4, 8, 12, 16, 20, 24)      # tile column of each grid column (32 px portraits side by side)
 CELL_TY = (13, 19)                    # tile row of each grid row
 MAP_ROWS = range(5, 25)               # BG1 rows inside the frame (the title and frame stay SB5's)
 MAP_COLS = range(2, 30)
 EMPTY = 0x211C                        # SB5's empty BG1 tile, priority set
-PORTRAIT_TILE = 0x160                 # BG tiles $160+ (VRAM $1600-$1F1F: the menu's archive $93, sent again on the way back)
+PORTRAIT_TILE = 0x160                 # BG tiles $160+ (VRAM $1600-$1F1F: the menu's archive $93, sent again on the way back;
+PORTRAIT_END = 0x300                  # $1F20-$2FFF: no map of the picker, the menu or the save files names them)
 STATIC_PALS = (3, 4, 7)               # BG palettes of the portraits at rest
 HOVER_PALS = (5, 6)                   # BG palettes of the portrait under the cursor
 ENTRY_W, ENTRY_GAP, ENTRY_Y = 32, 12, 42   # player row: Unity per-player cursors (32x43)
@@ -71,7 +72,7 @@ WALK_DIV = 2
 WIN_FRAMES = 30
 # characters whose column of CharacterSelectPortrait.png is not drawn yet:
 # the grid shows their front stand pose (bombers.FRONT) in their own colors
-POSE_PORTRAITS = {7}
+POSE_PORTRAITS = set()
 
 
 def _bgr(rgb):
@@ -101,9 +102,10 @@ def _rgba(path):
 
 # ---- portraits ----------------------------------------------------------------
 def _key_tables():
-    """{columns: (key colors, [(skin colors), ...])} of the two palette pictures."""
+    """{columns: (key colors, [(skin colors), ...])} of the palette pictures (SB6 Unity's
+    SelectionPalette, KamikazeSelectionPalette, CossackSelectionPalette)."""
     out = {}
-    for name in ("SkinSelectPallete_26.png", "SkinSelectPallete_44.png"):
+    for name in ("SkinSelectPallete_26.png", "SkinSelectPallete_44.png", "SkinSelectPallete_52.png"):
         a = _rgba(os.path.join(ART, name))
         keys = [tuple(a[y, 0, :3]) for y in range(a.shape[0])]
         out[a.shape[1]] = (keys, a)
@@ -167,72 +169,63 @@ def _pose_portrait(ch, pal_path):
     return [img, img.copy()], (keys, tab)
 
 
-def _fit_rest(rest, loose):
-    """The portraits at rest share STATIC_PALS: while they do not fit, the
-    least used color of a stand-in portrait (`loose`) that no painted
-    portrait has takes its closest color. Returns (grids, [(char, text)])."""
-    rest = [[row[:] for row in g] for g in rest]
-    merged = []
-    while True:
-        sets = [s for grid in rest for s in _tile_sets(grid)]
-        try:
-            _partition(sets, len(STATIC_PALS), "the portraits at rest")
-            return rest, merged
-        except BuildError:
-            pass
-        fixed = {v for c, g in enumerate(rest) if c not in loose for row in g for v in row} - {None}
-        best = None
-        for c in loose:
-            count = {}
-            for row in rest[c]:
-                for v in row:
-                    if v is not None and v not in fixed:
-                        count[v] = count.get(v, 0) + 1
-            for v, n in count.items():
-                others = ({w for row in rest[c] for w in row} | fixed) - {None, v}
-                near = min(others, key=lambda w: sum((a - b) ** 2 for a, b in zip(v, w)))
-                cost = n * sum((a - b) ** 2 for a, b in zip(v, near))
-                if best is None or cost < best[0]:
-                    best = (cost, c, v, near)
-        if best is None:
-            # no stand-in color left: one color of one tile of a portrait takes the
-            # closest color that makes them fit (the portrait under the cursor keeps it)
-            c, t, v, near = _tile_merge(rest)
-            ty, tx = divmod(t, 4)
-            for y in range(ty * 8, ty * 8 + 8):
-                for x in range(tx * 8, tx * 8 + 8):
-                    if rest[c][y][x] == v:
-                        rest[c][y][x] = near
-            merged.append((c, "tile %d: %02X%02X%02X -> %02X%02X%02X" % ((t,) + v + near)))
-            continue
-        _, c, v, near = best
-        rest[c] = [[near if w == v else w for w in row] for row in rest[c]]
-        merged.append((c, "%02X%02X%02X -> %02X%02X%02X" % (v + near)))
+def _fit_rest(rest):
+    """The portraits at rest share STATIC_PALS: exactly when they fit, else the 3 palettes (and each 8x8 tile's one) with the
+    least error (pixels x squared distance), by a local search from several starts: a tile's color that its palette misses
+    takes the palette's closest one (the portrait under the cursor keeps its own). Returns (grids, [(char, text)],
+    palette of each tile, palettes)."""
+    sets = [s for grid in rest for s in _tile_sets(grid)]
+    slots = len(STATIC_PALS)
+    try:
+        return (rest, []) + _partition(sets, slots, "the portraits at rest")
+    except BuildError:
+        pass
+    colors = sorted({v for s in sets for v in s})
+    n = len(colors)
+    at = {v: i for i, v in enumerate(colors)}
+    hist = np.zeros((len(sets), n))
+    for t in range(len(sets)):
+        c, (ty, tx) = t // 16, divmod(t % 16, 4)
+        for row in rest[c][ty * 8:ty * 8 + 8]:
+            for v in row[tx * 8:tx * 8 + 8]:
+                if v is not None:
+                    hist[t, at[v]] += 1
+    rgb = np.array(colors, float)
+    dist = ((rgb[:, None] - rgb[None]) ** 2).sum(-1)
 
-
-def _tile_merge(rest):
-    """The cheapest (pixels x distance) single color change inside one 8x8
-    tile of a portrait at rest after which they fit STATIC_PALS:
-    (char, tile, color, new color)."""
-    grids_sets = [_tile_sets(g) for g in rest]
-    colors = {v for sets in grids_sets for s in sets for v in s}
-    best = None
-    for c, sets in enumerate(grids_sets):
-        for t, s in enumerate(sets):
-            ty, tx = divmod(t, 4)
-            for v in s:
-                n = sum(rest[c][y][x] == v for y in range(ty * 8, ty * 8 + 8) for x in range(tx * 8, tx * 8 + 8))
-                for w in colors - {v}:
-                    cost = n * sum((a - b) ** 2 for a, b in zip(v, w))
-                    if best is not None and cost >= best[0]:
-                        continue
-                    trial = [x for sets2 in grids_sets for x in sets2]
-                    trial[16 * c + t] = (s - {v}) | {w}
-                    if _exact(trial, len(STATIC_PALS)) is not None:
-                        best = (cost, c, t, v, w)
-    if best is None:
-        raise BuildError(f"picker: the portraits at rest need more than {len(STATIC_PALS)} palettes of 15 colors")
-    return best[1:]
+    def cost(pal):                      # of every tile under a palette (a list of colors)
+        return hist @ dist[:, pal].min(1)
+    rnd, best = np.random.default_rng(1), None
+    for _ in range(12):
+        pals = [list(rnd.choice(n, 15, replace=False)) for _ in range(slots)]
+        costs = np.array([cost(p) for p in pals])
+        total, moved = costs.min(0).sum(), True
+        while moved:
+            moved = False
+            for k in range(slots):
+                others = np.delete(costs, k, 0).min(0)
+                for w in range(15):
+                    left = dist[:, pals[k][:w] + pals[k][w + 1:]].min(1)
+                    trial = np.minimum(hist @ np.minimum(left[:, None], dist), others[:, None]).sum(0)
+                    c = int(trial.argmin())
+                    if trial[c] < total - 1e-6:
+                        pals[k][w], total, moved = c, trial[c], True
+                costs[k] = cost(pals[k])
+        if best is None or total < best[0]:
+            best = total, [sorted(set(p)) for p in pals], costs.argmin(0)
+    _, pals, pick = best
+    rest, changed = [[row[:] for row in g] for g in rest], {}
+    for t, k in enumerate(pick):
+        c, (ty, tx) = t // 16, divmod(t % 16, 4)
+        for y in range(ty * 8, ty * 8 + 8):
+            for x in range(tx * 8, tx * 8 + 8):
+                v = rest[c][y][x]
+                if v is not None and at[v] not in pals[k]:
+                    w = colors[min(pals[k], key=lambda i: dist[at[v], i])]
+                    rest[c][y][x] = w
+                    changed[(c, v, w)] = changed.get((c, v, w), 0) + 1
+    text = [(c, "%02X%02X%02X -> %02X%02X%02X (%d px)" % (v + w + (n_,))) for (c, v, w), n_ in sorted(changed.items())]
+    return rest, text, [int(k) for k in pick], [[colors[i] for i in p] for p in pals]
 
 
 def _exact(sets, slots, cap=15, budget=200000):
@@ -460,6 +453,18 @@ def _preview_poses(poses, seqs, path):
 
 
 # ---- build --------------------------------------------------------------------
+HOV_CAP = 30
+
+
+def _pack_colors(rows, c):
+    """The 30 colors (2 palettes of 15) of each skin -> bytes: n, then n byte offsets 0-58 of the colors that change with the
+    skin, the 30 words of the first skin, then n words a skin (asm/picker.asm hovpal)."""
+    a = np.frombuffer(rows, "<u2").reshape(-1, HOV_CAP)
+    var = [k for k in range(HOV_CAP) if len(set(a[:, k])) > 1]
+    out = bytes([len(var)]) + bytes(2 * k + (2 if k >= 15 else 0) for k in var) + a[0].astype("<u2").tobytes()
+    return out + a[:, var].astype("<u2").tobytes()
+
+
 class Blob:
     """Data assembled in Python: labelled parts of one allocation."""
 
@@ -515,8 +520,18 @@ def _flow_scripts(base, s_pick, menu_gfx):
     s1 += _st(1, PICKED) + _st(1, 0x104A)            # B on the menu comes back to the picker; the screen is lit:
                                                      # the menu opens its window without a fade-in
     menu = len(s1)
-    s1 += bytes([0x24]) + NORMAL_MENU.to_bytes(3, "little")
+    # a Boss Rush: its own menu instead (features/modes.py); B there = state 0, back to the picker
+    s1 += modes.IS_RUSH + bytes([0x49, 3])
+    to_rush = len(s1)
+    s1 += bytes(3) + bytes([0x24]) + NORMAL_MENU.to_bytes(3, "little")
     s1 += _jump(b16 + len(s1), nxt)
+    back = len(s1)
+    s1 += left + _jump(b16 + len(s1) + len(left), nxt)
+    s1[to_rush:to_rush + 3] = _jump(b16 + to_rush, b16 + len(s1))
+    rush = modes.script_rush()
+    k = len(s1) + rush.index(modes.HOLE)
+    s1 += rush
+    s1[k:k + 3] = _jump(b16 + k, b16 + back)
     s1[hole:hole + 3] = _jump(b16 + hole, b16 + menu)
     at0 = b16 + len(s1)
     again = _st(0, PICKED) + _st(2, PICKREQ) + _st(0, 0x1037) + _st(0, 0x0314)   # (lit: the background stays, not darkened)
@@ -570,23 +585,24 @@ def apply(rb, base_rom, bomber, title=None, wmap_nmi=0, wmap_op=0, w1_op=0, paus
         raise BuildError("picker: needs bomber_sb6.png + BombermanPallete.png (SB6 art and palettes)")
     bomber_colors = bomber["palcount"]
     chars = {0: bomber, **{ch["char"]: ch for ch in bomber.get("chars", [])}}
+    # (from here on a character is its cell of the grid)
+    chars = {k: chars[c] for k, c in enumerate(bombers.PICK_CHARS) if c in chars}
+    cells = len(bombers.PICK_CHARS)
     own_id = bomber["own_id"]
-    chpal, chcol = [own_id] + [0] * 8, [bomber_colors] + [6] * 8
+    chpal, chcol = [0] * cells, [bomber_colors] * cells      # first entry of the palette table, colors
     for c, ch in chars.items():
-        if 1 <= c <= 8:
-            chpal[c], chcol[c] = own_id + ch["pal0"], ch["colors"]
-            if chpal[c] > 0xFF:
-                raise BuildError(f"picker: char{c}'s first palette id ${chpal[c]:X} is past $FF")
+        if c:
+            chpal[c], chcol[c] = ch["pal0"], ch["colors"]
 
     # characters of the grid, in order: the portrait picture's columns, each must be inserted;
     # a character of POSE_PORTRAITS has no column (the next column is the next character's)
     # and shows its front pose until the artist draws one
-    painted = _portraits(10)
+    painted = _portraits(cells)
     portraits, own_tab = [], {}
-    while len(portraits) < 10:
+    while len(portraits) < cells:
         c = len(portraits)
         if c in POSE_PORTRAITS and c in chars:
-            pair, own_tab[c] = _pose_portrait(chars[c], os.path.join(ROOT, "assets", "bombers", f"char{c}_pallete.png"))
+            pair, own_tab[c] = _pose_portrait(chars[c], os.path.join(ROOT, "assets", "bombers", f"char{bombers.PICK_CHARS[c]}_pallete.png"))
         elif painted:
             pair = painted.pop(0)
         else:
@@ -596,15 +612,15 @@ def apply(rb, base_rom, bomber, title=None, wmap_nmi=0, wmap_op=0, w1_op=0, paus
     missing = [c for c in range(n) if c not in chars]
     if missing:
         raise BuildError(f"picker: characters {missing} have a portrait but no sheet")
-    if n > GRID_COLS * len(CELL_TY) or PORTRAIT_TILE + 16 * n > 0x1F2:
+    if n > GRID_COLS * len(CELL_TY) or PORTRAIT_TILE + 16 * n > PORTRAIT_END:
         raise BuildError(f"picker: {n} portraits do not fit the grid / VRAM")
     keytabs = _key_tables()
 
     def table_of(c):
-        """The palette picture of character c's portraits (26 or 44 columns, as its color picture)."""
+        """The palette picture of character c's portraits (26, 44 or 52 columns, as its color picture)."""
         if c in own_tab:
             return own_tab[c], own_tab[c][1].shape[1]
-        cols = 44 if chcol[c] > 25 else 26
+        cols = min(k for k in keytabs if k > chcol[c])
         return keytabs[cols], cols
 
     blob = Blob()
@@ -616,11 +632,9 @@ def apply(rb, base_rom, bomber, title=None, wmap_nmi=0, wmap_op=0, w1_op=0, paus
         g = _logical(portraits[c][0], tab[0])
         rgbgrid = [[None if v is None else _resolve(v, 1, tab) for v in row] for row in g]
         rest.append(rgbgrid)
-    rest, merged = _fit_rest(rest, sorted(own_tab))
+    rest, merged, pick, pals = _fit_rest(rest)
     for c, text in merged:
         print(f"picker: char{c}'s portrait at rest: {text}")
-    rest_sets = [s for grid in rest for s in _tile_sets(grid)]
-    pick, pals = _partition(rest_sets, len(STATIC_PALS), "the portraits at rest")
     rest_tiles = bytearray()
     rest_map = []
     for c in range(n):
@@ -651,7 +665,7 @@ def apply(rb, base_rom, bomber, title=None, wmap_nmi=0, wmap_op=0, w1_op=0, paus
             for pal in hp:
                 words = [_bgr(_resolve(v, col, tab)) for v in pal] + [0] * (15 - len(pal))
                 colors += struct.pack("<15H", *words)
-        hov_cols.append(bytes(colors))
+        hov_cols.append(_pack_colors(bytes(colors), c))
 
     # the BG1 rows inside the frame: empty, the portraits at rest
     rows = [[EMPTY] * 32 for _ in range(32)]
@@ -665,7 +679,7 @@ def apply(rb, base_rom, bomber, title=None, wmap_nmi=0, wmap_op=0, w1_op=0, paus
     tints = []
     for c in range(n):
         (keys, a), cols = table_of(c)
-        row = 8 if cols == 44 else 0
+        row = {44: 8, 52: 7}.get(cols, 0)      # (Unity's BomberPortraitSelectionCursor)
         words = []
         for skin in range(chcol[c]):
             col = skin + 1 if skin + 1 < cols else 0
@@ -758,7 +772,7 @@ def apply(rb, base_rom, bomber, title=None, wmap_nmi=0, wmap_op=0, w1_op=0, paus
     blob.add("pk_jobs", bytes(8 * 64))
     data = blob.data
     sizes = dict(pk_rtiles=len(rest_tiles), pk_glyphs=len(GLYPHS) * 32, pk_btiles=len(btiles))
-    addr = rb.alloc(["obj_f9", "obj_f8", "stream_ef", "obj_f7", "obj_f6", "obj_f2", "obj_f1", "obj_f0", "title_fc", "music_ff"], bytes(data), "picker: portraits, palettes, cursor art, tables")
+    addr = unpack.wram(len(data))                     # (the whole blob is read there: DBANK = $7F)
     lab = {k: addr + v for k, v in blob.labels.items()}
     recs = bytearray()
     for vram, label, start, size, last in jobs:
@@ -780,13 +794,16 @@ def apply(rb, base_rom, bomber, title=None, wmap_nmi=0, wmap_op=0, w1_op=0, paus
         struct.pack_into("<H", data, blob.labels["pk_tintp"] + 2 * c, lab[f"pk_tint{c}"] & 0xFFFF)
         struct.pack_into("<H", data, blob.labels["pk_walkp"] + 2 * c, lab[f"pk_seq{c}_{WALK:02X}"] & 0xFFFF)
         struct.pack_into("<H", data, blob.labels["pk_winp"] + 2 * c, lab[f"pk_seq{c}_{WIN:02X}"] & 0xFFFF)
-    rb.d[off(addr):off(addr) + len(data)] = data
+    packed = unpack.store(rb, ["free_eb", "free_ea", "free_e9", "obj_f9", "obj_f8", "stream_ef", "obj_f7", "obj_f6", "obj_f2", "obj_f1", "obj_f0",
+                               "title_fc", "music_ff"], data, addr, "picker: portraits, palettes, cursor art, tables")
 
     defines = {k.upper(): f"${v:06X}" for k, v in lab.items() if not re.match(r"pk_(hcol|tint|ltiles)\d+$|pk_seq", k)}
     reg = rb.regions["bulk"]
+    defines.update(unpack.defs("PKD", packed))
     defines.update({
         "E4": f"${reg.cursor:06X}", "OFFSEAT": f"${OFF_SEAT:02X}", "OWNID": f"${own_id:02X}",
-        "SEATID": f"${bombers.SEAT_ID:02X}",
+        "SEATID": f"${bombers.SEAT_ID:02X}", "XSEAT": f"${bombers.EXTRA_SEAT:06X}", "XBASE": str(bombers.EXTRA_BASE),
+        "XCH": ",".join(str(3 * c if c in bombers.EXTRA_CHARS else 0) for c in bombers.PICK_CHARS), "NCELL": str(cells),
         "PALS": str(bombers.PAL_IDS), "PALTAB": f"${bomber['paltab']:06X}", "PALN": str(bomber["pal_total"]),
         "N": str(n), "GCOLS": str(GRID_COLS), "LASTROW": str((n - 1) // GRID_COLS * GRID_COLS), "PALSFX": f"${title_music.PALETTE_SFX:02X}",
         "NSTATIC": str(len(static_cg)), "BN": str(len(blayout)), "BTILE": str(BRACKET_TILE),

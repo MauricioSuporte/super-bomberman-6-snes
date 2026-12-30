@@ -289,6 +289,11 @@ script accumulator (`61` = add).
 
 ## Sound (CPU side)
 
+Menu music since 2026-12-30: only the title is streamed. The save files / character selection play `savem` and the Battle menus
+`battlem`, Hudson songs composed for SB6 (`tools/compose_menus.py`: three versions each, `SB6_SONGS="savem=save_b,battlem=battle_c"`
+picks others, the default is a / a); a battle starts with SB5's own jingle (the song's command 2). `menu_song` in
+`asm/title_music.asm` uploads them; `!mm` (`$019C`) = 1 while one plays. Paragraphs below that speak of streamed tracks 2-4 describe the former version.
+
 * API `$C0:0CED` (JSL; A = id, B = group, 8-bit):
   * group 2: menu SFX, command from `$80:86D0 + id` via `$C0:0E7F` (port 0,
     bit-7 toggle, waits for the echo);
@@ -623,14 +628,14 @@ script accumulator (`61` = add).
   picker opens dark from the title and `lightup` brings the screen in (3 steps per tick)
   once it is ready (state 2). The close op hides all 128 OAM entries (the
   builder only hides its own).
-* Grid: one cell per character, in order: a column of
-  `CharacterSelectPortrait.png` (8: chars 0-6 and 8), or for a character of
+* Grid (since 2026-12-30: 11 characters in 2 rows of 6, Grampa Bomber = char 9 and Bonsaber Bomber = char 12 among them): one cell per
+  character, in order: a column of `CharacterSelectPortrait.png`, or for a character of
   `picker.POSE_PORTRAITS` (char7, the picture has no column for it) a stand-in: its front stand pose
   (animation `$47`) at 1x in its in-game colors; at rest its colors that
   do not fit the 3 shared palettes take their closest (the build lists
   them). When that is not enough (char8, 2026-11-27) one color of one 8x8 tile of a portrait at rest takes the
   closest color that makes them fit (`_tile_merge`, exact search `_exact`; char8 tile 11: `B8D0F8 -> D8E0E8`; the
-  portrait under the cursor keeps it). char9 is left out (no column). 5 per row. Resting portraits use the default color (BG palettes 3/4/7,
+  portrait under the cursor keeps it). 6 per row. Resting portraits use the default color (BG palettes 3/4/7,
   shared); the cell under the cursor is swapped by the NMI to its cursor
   face (16 tiles + 16 map words per cell) in BG palettes 5/6, whose 30
   colors are chosen per character and color (`pk_hcol`). Cursor: OBJ
@@ -687,6 +692,42 @@ script accumulator (`61` = add).
   two-pass transfers (`$2115` = 00 then 80): the top box shows garbage that
   looks like a blinking cursor. The picker only sets `$0351` when
   `$0355` = `$0357` (`palflush`, flag `$7F:FF69`).
+
+## Difficulties and Boss Rush (`tools/sb6/features/modes.py`, `asm/modes.asm`)
+
+SB6 Unity's (SaveFileMenu, GameManager, BossRushSession, StageUnlockProgress). `asm/modes.asm` sits at `$D2:0000` and starts with
+a table of `JML`s (`mdtable.ENTRY`, `!MD_<NAME>` in every source).
+
+* New Game opens a DIFFICULTY window after the file; the file keeps it (`$30:7F12+file`).
+  EASY: lives without end, a dead seat back at once. NORMAL: lives without end, a dead seat waits for the next stage or the party's
+  defeat (the stage again). HARD: 3 lives for the party (a defeat or a dead seat's Start takes one: Start is SB5's rejoin, kept),
+  GAME OVER with CONTINUE; enemies 1.5 times as fast with one more hit. HARDCORE (locked until a HARD clear): HARD's
+  enemies, no life, dead seats out for good, a defeat = GAME OVER with END only and the file emptied.
+* Enemy speed: SB5's own enemies (routine in bank `$C3`) get `$15D2 / $15EA` x 1.5 when they are made (`enemy`, `$C3:04F3`). SB6's
+  own move by their own steps, so their routine runs twice every other pass (`actor`, `$C4:223F`), odd and even actors on
+  different passes and only while the pass is early (first frame, before line `!HLINE` = 40): all at once took 1-2, 1-4, 3-1..3-4
+  to 39-42 fps with 4 players bombing. On a busy screen they are therefore a little slower than x 1.5.
+* Bosses on HARD / HARDCORE or with a Boss Rush's hard bosses: 1-6, 2-6, 3-7 one more hit; 1-7 and 2-7 two more, 1-7's clown x 1.5 fast (2-7's
+  Sun Mask keeps its speed: not ported); 3-8 three more (HARDCORE one).
+* SB5 saves again on the way out of GAME OVER (modes 8 / 9, script op at `$C0:48CA`): `no_save` (`$C0:48D6`) stops it on HARDCORE.
+* Boss Rush (GAME MODES' third item once the campaign is cleared): picker, then its window (4 difficulties, three best times, L / R
+  = hard bosses once HARD is cleared); stages 1-6, 1-7, 2-6, 2-7, 3-7, 3-8 in a row, life / bombs / fire / speed 5/4/4/3, 4/3/3/2, 1/2/2/1,
+  1/1/1/0, given again after a defeat (the stage again, the time runs on); nothing saved in the files.
+* Unlocks (`features/achievements.py` CATALOG, 13 entries): Mecha = 1-6 on HARD, Miner and the Boss Rush = the campaign, Kamikaze, hard bosses and
+  HARDCORE = the campaign on HARD, Cossack = on HARDCORE, Grampa = Boss Rush EASY, Bookworm = Boss Rush HARD under 10:00, NIGHTMARE = Boss Rush HARD, Big Bomber = NIGHTMARE,
+  Tiny = the cheat. Bonsaber's (Unity: round 30 of the Endless mode, not in this game) = Boss Rush HARD or NIGHTMARE with hard bosses. Lady and
+  Bomberman are open.
+* Checked by `qa_check.py modes` (one player, menus, battery RAM, a whole Boss Rush a difficulty, unlocks) and `rules` (4 players);
+  frame rate on HARD: `COOP4_DIFF=2 python tools/coop4_check.py`.
+
+## Packed graphics (`tools/sb6/pack.py`, `tools/sb6/features/unpack.py`, `asm/unpack.asm`)
+
+LZ4-like blocks opened into `$7F:1000-$DFFF` while a screen or stage loads, never while it runs: 384,400 bytes -> 172,900. Packed: the HUD,
+animated stage tiles, 1-7 / 2-7 / 3-8's boss pictures, chameleons, Bubble Chips, weather, rain, heat and wave tables, the
+picker, the achievements scene, the title's sky / maps / cursor / Yellow's poses, the difficulty and Boss Rush windows, ZONE3's planets; the map tiles, ZONE3's OBJ
+and the boot logo are SB5 LZ archives. The title stays black up to ~24 frames more, a stage 7-9 (1-1 is lit at frame 282 of its mode, was 275). Not packed (sent pose by pose while playing: opening
+them would cost frames): characters', Louies' and mounts' sheets, the picker's player row, the title's other poses.
+HUD: `hud_load` runs before the stage init, so it opens its own block (`!UNPACKH`); `blockw` (its BG3 rows) stays in the code's bank.
 
 ## World map (Normal Game, mode 3)
 
@@ -2949,6 +2990,11 @@ The full list with sizes is generated in `build/sb6.map`.
   its own going off there 6 frames later burnt it in the QA run (as any item in a flame).
 
 ## Known 4-player failures
+
+* 3-1, 4 players bombing (`coop4_check.py`): the lowest second depends on where the bombs fall: 41-59 fps over builds and bomb rhythms (also before the
+  difficulties); its other seconds 53-60. On HARD the lowest seconds of 3-1 (42-46) and 3-2 (49) are under 50.
+  Two checks of the suites fail on that margin with the build of 2026-12-30: `portal` 3-1 while the Bubble Chip opens (48; 55 in 6 of 7 runs started a few
+  frames apart) and `voice` 1-4 (one main-loop pass lost at frame 446; none in 4 other runs).
 
 Louie bumping into another Louie (1-1, 4 riders): the frame before the bump's star shows the walking Louie
 with a piece missing / moved (seen once, `$C4` walk -> animation `$1B`; no strip upload that frame, the OAM

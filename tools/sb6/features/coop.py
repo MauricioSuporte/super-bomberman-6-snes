@@ -282,7 +282,6 @@ def apply(rb, louie_tick, pick):
     rb.patch(0xC42260, bytes.fromhex("E0 18 90 F6 80 30"), _jmp(s("c4_cap")) + b"\xEA" * 3,
              "co-op: enemies stop below the mounts")
     # Bank C5
-    rb.patch(0xC53B2D, bytes.fromhex("AD 23 1D"), _jsr(s("c5_charge")), "co-op: retry charges P3/P4")
     rb.patch(0xC53D5B, bytes.fromhex("FA AB 6B"), _jmp(s("c5_settle")), "co-op: settle P3/P4 after the map copy")
     rb.patch(0xC50171, bytes.fromhex("20 B4 01"), _jsr(s("c5_reserve")), "co-op: every seat keeps an escape clear of soft blocks")
     rb.patch(0xC56AE3, bytes.fromhex("20 F5 6A B0 0A"), _jmp(s("c5_service")) + b"\xEA\xEA",

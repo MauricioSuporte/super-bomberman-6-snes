@@ -15,11 +15,12 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from sb6.rombuild import RomBuild, BuildError  # noqa: E402
-from sb6.features import achievements, bomberman_sprites, credits, bombers, bombs, boot_logo, coop, eggs, explosions, game_sfx, hud, items, louie_abilities, louies, menu_bg, oam, options, start_shield, pause, picker, portal, magnet, poyo, sb1_enemies, sb1_music, sb1_stages, stage_items, title, title_music, voice_sfx, world1, world2, world3, world_map  # noqa: E402
+from sb6.features import achievements, bomberman_sprites, credits, modes, bombers, bombs, boot_logo, coop, eggs, explosions, game_sfx, hud, items, louie_abilities, louies, menu_bg, oam, options, start_shield, pause, picker, portal, magnet, poyo, sb1_enemies, sb1_music, sb1_stages, stage_items, title, title_music, unpack, voice_sfx, world1, world2, world3, world_map  # noqa: E402
 from sb6 import bomber as sprite_bomber  # noqa: E402
 from sb6.objsheets import ObjSheets  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CACHE = os.path.join(ROOT, "build", "cache")      # (the same for every --out: only what was computed before)
 
 
 def main():
@@ -69,6 +70,33 @@ def main():
     rb.add_region("sb1_f4", 0xF40000, 0xF48000, "SB1's sound RAM image, part 2; world map graphics")
     rb.add_region("wmap_f5", 0xF50000, 0xF58000, "world map graphics (ZONE1, ZONE2)")
     # $FF padding inside the code banks: code reached by JSR/JMP from the bank's own routines.
+    # SB5's own padding at the end of banks and half banks ($FF in the base ROM; the first 16 bytes of each left out in
+    # case they end its data; tools/mesen/loads.lua: no read of them, 2026-12-30)
+    for name, start, end in (
+        ("pad_c0", 0xC078FF, 0xC08000),
+        ("pad_c2", 0xC2E276, 0xC30000),
+        ("pad_c4", 0xC4F54C, 0xC50000),
+        ("pad_c5", 0xC5F7B6, 0xC60000),
+        ("pad_c7", 0xC728F2, 0xC74000),
+        ("pad_ca", 0xCAE410, 0xCB0000),
+        ("pad_cc", 0xCCC5CB, 0xCD0000),
+        ("pad_cf", 0xCF4713, 0xCF8000),
+        ("pad_cfb", 0xCFF6BB, 0xD00000),
+        ("pad_d0", 0xD08CB9, 0xD0A000),
+        ("pad_d0b", 0xD0E369, 0xD10000),
+        ("pad_d1", 0xD198B8, 0xD1A000),
+        ("pad_d1b", 0xD1EFDF, 0xD20000),
+        ("modes", 0xD20000, 0xD21500),
+        ("unpack", 0xD21500, 0xD21800),
+        ("pad_d2", 0xD21800, 0xD28000),
+        ("pad_d2b", 0xD2D981, 0xD30000),
+        ("pad_d7", 0xD7AD4B, 0xD80000),
+        ("pad_df", 0xDF4B92, 0xDF8000),
+        ("pad_dfb", 0xDF9FE5, 0xE00000),
+    ):
+        rb.add_region(name, start, end, "SB5's padding")
+    for bank in range(0xE9, 0xEC):
+        rb.add_region(f"free_{bank:02x}", bank << 16, (bank + 1) << 16, "free banks (the menus' streamed music until 2026-12-30)")
     rb.add_region("c0", 0xC04D70, 0xC05F00, "bank C0 code (co-op)")
     rb.add_region("c0_hi", 0xC0FED0, 0xC0FFB0, "bank C0 code above $8000 (IRQ handlers: they run in bank $80)")
     # ($FF padding between SB5's bank C0 modules: its code ends with an RTS at $C0:DAC5, the next module starts at $C0:F000)
@@ -90,7 +118,7 @@ def main():
     print(f"boot logo: {boot['count']} tiles, palette error {boot['error']:.0f}")
     boot["preview"].save(os.path.join(args.out, "boot_logo_preview.png"))
     # in-game SFX (cornered, deaths): code called from the sound hooks of title_music
-    gsfx = game_sfx.apply(rb, os.path.join(ROOT, "assets", "sound"), os.path.join(args.out, "cache"))
+    gsfx = game_sfx.apply(rb, os.path.join(ROOT, "assets", "sound"), CACHE)
     game_sfx.free_old(rb)            # SB5's death voice (set $48 now uploads R)
     print(f"game SFX: R = {gsfx['r_bytes']} bytes of ARAM $5900 (SB1 death {gsfx['death']}, enemy {gsfx['enemy']}); "
           f"cornered {gsfx['corner_seconds']:.2f} s at {gsfx['corner_rate']:.0f} Hz = {gsfx['a']} + {gsfx['b']} bytes "
@@ -101,7 +129,7 @@ def main():
     # world map music: SB1's / SB2's own drivers and songs (switched by title_music's sound hook); after
     # sb1_music: SB1's map samples are read from its songs' copies
     maps = world_map.sound(rb, os.path.join(ROOT, "assets", "sound"), [["sb1_f3", "sb1_f4"], ["stream_ef"]],
-                              os.path.join(args.out, "cache"))
+                              CACHE)
     maps["defs"].update(sb1m_defs, SB1M_SONG=gsfx["sb1m_song"])
     for m in sb1m:
         print(f"stage ${m['stage']:02X} music (SB1 {m['name']}, Hudson song): {m['notes']} notes, sequence "
@@ -115,26 +143,16 @@ def main():
                                           f"{sh} read from other data)" for n, b, u, o, sh, p in maps["drivers"]))
     # the music first: the title intro starts its pan sound through the stream code
     music = title_music.apply(rb, os.path.join(ROOT, "assets", "title", "title_music.wav"),
-                              os.path.join(ROOT, "assets", "sound"), os.path.join(args.out, "cache"), gsfx["syms"],
+                              os.path.join(ROOT, "assets", "sound"), CACHE, gsfx["syms"],
                               drop_frames=title.drop_frames(os.path.join(ROOT, "assets", "title")),
-                              save_wav=os.path.join(ROOT, "assets", "sound", "save_menu_music.wav"),
-                              save_regions=["music_fd", "music_fe", "music_ff", "title_fc"], sb1=maps,
-                              battle_wav=os.path.join(ROOT, "assets", "sound", "battle_menu_music.wav"),
-                              start_wav=os.path.join(ROOT, "assets", "sound", "battle_start.wav"))
+                              regions=["pad_df", "pad_dfb", "free_eb"], sb1=maps)
     title_music.free_old(rb)         # SB5's title song: no longer uploaded (set $28, song 1, its own samples)
     print(f"title music: {music['seconds']:.1f} s, {music['bytes']} bytes BRR in banks "
           f"{', '.join(f'${b:02X}' for b in music['banks'])}; driver {music['driver']} B, ring {music['ring']} chunks, "
           f"CPU code {music['code']} B; intro sounds {music['pan']} bytes; SB6 menu SFX {music['sfx']} in "
           f"{music['sfx_bytes']} bytes of ARAM, kept by songs {music['safe']}")
-    print(f"save menu music: {music['save_seconds']:.1f} s at 12 kHz in "
-          f"{', '.join(f'${b:02X}:{lo:04X}-{hi:04X}' for b, lo, hi in music['save_segs'])}; "
-          f"RMS gain x{music['save_gain']:.2f} -> VOL ${music['save_vol'][0]:02X}, MVOL ${music['save_vol'][1]:02X}")
-    bt = music["battle"]
-    print(f"Battle Mode menu music: {bt['seconds']:.1f} s, {bt['stored']} of {bt['played']} bytes stored in "
-          f"{', '.join(f'${b:02X}:{lo:04X}-{hi:04X}' for b, lo, hi in bt['chunks'])}, VOL ${bt['vol'][0]:02X}, "
-          f"MVOL ${bt['vol'][1]:02X}; start fanfare {bt['start_seconds']:.1f} s, {bt['start']} bytes")
 
-    sprite_bomber.CACHE = os.path.join(args.out, "cache")
+    sprite_bomber.CACHE = CACHE
     bomber = bomberman_sprites.apply(rb, os.path.join(ROOT, "assets", "bomberman"))
     print(f"bomberman: {bomber['tiles']} tiles and {bomber['palettes']} palettes changed")
 
@@ -228,7 +246,7 @@ def main():
 
     # after the stock sheets are freed: the title's alternate pose steps also use free_c8_sheets
     tinfo = title.apply(rb, os.path.join(ROOT, "assets", "title"), args.out, starts, cfg["version_text"], boot,
-                        os.path.join(args.out, "cache"), music["pre_start"])
+                        CACHE, music["pre_start"])
     st = tinfo["stats"]
     print(f"title: sky {st['sky']} tiles, scene {st['scene']} + 2 x {st['scratch']} for alternate poses, "
           f"logo {st['logo']}, falling waves {st['waves']}; {st['frames']} intro frames, {st['jobs']} transfers; "
@@ -249,6 +267,9 @@ def main():
               f"({i['approx']} pixels approximated), {i['bytes']} bytes LZ")
     cred = credits.apply(rb)                          # the credits after 3-8 (mode 7): before achievements / picker
     ach = achievements.apply(rb, music, args.out)     # before picker / coop: they call its NMI / op / tick
+    md = modes.apply(rb, ach, args.out)
+    print(f"modes: difficulties and Boss Rush, windows of {md['tiles']} tiles, {md['bytes']} bytes, code {md['code']} bytes "
+          f"(preview build/modes_preview.png)")
     li = music["lifeup_info"]
     print(f"achievements: {len(achievements.CATALOG)} (konami -> TinyBomber), toast {ach['toast_sprites']} sprites, "
           f"scene (mode $0B) {ach['bg_tiles']} + {ach['fg_tiles']} tiles ({ach['merged']} colors merged), "
@@ -306,6 +327,7 @@ def main():
     recs = sb1_enemies.relocate_types(rb)       # enemy records with types $40 on (2-4's), after every change of one
     print(f"enemy records: types 1-${0x3F + len(sb1_enemies.EXTRA_TYPES):02X} at ${recs:06X}")
     sb1_enemies.clown_packets(rb, clown)
+    print(unpack.finish(rb))
     rb.set_title("SUPER BOMBERMAN 6")
     world_map.check_shared(rb)                  # the map drivers' parts read from other data
     rb.fix_checksum()

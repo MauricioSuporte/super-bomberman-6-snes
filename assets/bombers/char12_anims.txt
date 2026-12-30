@@ -1,0 +1,6 @@
+# Sequencias do char12 (BonsaberBomber) diferentes das do bomber_anims.txt (mesmo formato; tools/unity_char.py).
+#   animacao : quadros por pose : sequencia
+
+15 : 8 : 1*36 2*36 1*36 2*36 1*72 3*12 4*24 5*10 6*10 5*10 6*10 5*10 6*10 5*10 6*10 7*44 5*10 6*6 4*24 3*12 2*6# parado: pisca, baixa a viseira, a luz corre, levanta
+1F : 8 : 1 2 3 4 5                           # tempo esgotado
+20 : 8 : 1 2 3 4 5                           # vitoria

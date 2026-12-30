@@ -212,7 +212,7 @@ accept:
     lda.l !menu
     cmp #$01
     bne .title
-    lda #$01
+    jsl !MD_PAUSE                   ; (1; a Boss Rush goes back to its menu)
     sta.l $7E631A                   ; the Normal Game menu starts on the world map
     lda #$03
     bra .mode

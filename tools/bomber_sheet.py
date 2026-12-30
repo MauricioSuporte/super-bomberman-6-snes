@@ -29,11 +29,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from sb6 import bomber  # noqa: E402
 from sb6.features import bombers  # noqa: E402
-from sb6.features.bombers import CHARS  # noqa: E402
+from sb6.features.bombers import CHARS, EXTRA_CHARS  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DIR = os.path.join(ROOT, "assets", "bombers")
 SHEET = os.path.join(DIR, "bomber.png")
+SHEET_CHARS = (*CHARS, *EXTRA_CHARS)
 
 
 def char_files(c):
@@ -87,7 +88,7 @@ def relabel(rom, chars=None):
     base = bomber.load_scripts(anims) if os.path.exists(anims) else {}
     paths = [] if chars else [(os.path.join(DIR, "bomber_sb6.png"), {})]
     paths += [(char_files(c)[1], bomber.load_scripts(char_files(c)[3]) if os.path.exists(char_files(c)[3]) else {})
-              for c in (chars or CHARS)]
+              for c in (chars or SHEET_CHARS)]
     for path, own in paths:
         if not os.path.exists(path):
             continue
@@ -99,7 +100,7 @@ def relabel(rom, chars=None):
 
 def check_chars(rom, ref):
     """ref: Bomberman's sheet as read (None without bomber_sb6.png + BombermanPallete.png)."""
-    for c in CHARS:
+    for c in SHEET_CHARS:
         _, sheet, pal, scripts = char_files(c)
         if not (os.path.exists(sheet) and os.path.exists(pal)):
             continue
@@ -109,13 +110,13 @@ def check_chars(rom, ref):
         try:
             own = bomber.load_scripts(scripts, ref["br"].cols) if os.path.exists(scripts) else {}
             brc = bomber.BomberRom(rom, {**ref["br"].scripts, **own}, 0)
-            if bombers._key_column(pal) != bombers._key_column(ref["palette"]):
+            if bombers._key_column(pal) != bombers._key_column(ref["palette"]) or c in bombers.FIXED_COLORS:
                 # painted with the key colors of its own palette picture
                 raw, counts, loose = bomber.sheet_pixels(brc, sheet, ref["sheet"])
                 if not counts:
                     print(f"char{c}: sheet not painted yet (Bomberman's art is used)")
                     continue
-                cmap, pals, snapped, merged = bomber.own_layout(counts, pal, [tuple(k) for k in ref["notes"]["fixed"]],
+                cmap, pals, snapped, merged = bomber.own_layout(counts, pal, [tuple(k) for k in ref["notes"]["fixed"]] + list(bombers.FIXED_COLORS.get(c, ())),
                                                                 loose, merge=True)
                 cells, edited, n = bomber.own_cells(raw, cmap), {a for a, maps in brc.poses() if maps}, dict(snapped=snapped)
                 if merged:

@@ -139,9 +139,9 @@ e4_frame:
     lda.l $7E1D1E
     and #$A7
     bne .out
-    lda.l $7E1D23
-    beq .out
-    bmi .out
+    jsl !MD_FRAME                   ; (the Boss Rush's time; A = 1: EASY goes on with nobody alive)
+    cmp #$00
+    bne .alive
     ldx #$00
 -   txa
     cmp.l $7E0000|!roster
@@ -159,14 +159,17 @@ e4_frame:
     bcs .done
     lda.l $7E17FA,x
     bpl .next
-    lda $2C,x                       ; held actions (direct page, as $C5:0633)
-    and #$01
-    beq .next
+    jsl !MD_SEAT                    ; Start (held, as $C5:0633) or EASY, by the difficulty: asm/modes.asm
+    bcc .next
     txa
     sta.l $7E0000|!t6
     jsr revive
-    lda.l $7E1D23
-    beq .done
+    lda.l $7E0000|!t6
+    tax
+    lda.l $7E17FA,x                 ; (no safe cell: tried again)
+    bmi .skip
+    txa
+    jsl !MD_REVIVED
 .skip:
     lda.l $7E0000|!t6
     tax
@@ -371,7 +374,6 @@ revive:
 +    pha
     lda.l $7E0000|!t6
     sta $8D
-    jsl c5_revive_fx
     lda.l $7E0000|!t6
     tax
     pla
@@ -393,8 +395,10 @@ revive:
     lda.l $7E0000|!t6
     jsl $C428CF
     lda.l $7E1D23
+    beq +
     dec a
     sta.l $7E1D23
++
     lda.l $7E0000|!t6
     tax
     lda.l seat_bits,x
