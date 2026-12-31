@@ -13,7 +13,7 @@ org !C5
 si_spread:
     lda $1D1A
     bit #$01
-    bne .sb5                    ; Battle
+    bne .battle
     phx
     ldx #$0000
 .find:
@@ -43,6 +43,27 @@ si_spread:
 .done:
     plx
     jmp $404C
+.battle:
+    lda $1031
+    cmp #$74                    ; an arena: the menus' amounts (asm/battle_menu.asm)
+    bne .sb5
+    jsl !BM_ITEMS
+-   lda $0E1F                   ; (a few blocks stay empty: $40DE never ends once every block has an item)
+    cmp #$05
+    bcc +
+    jsl !BM_ITEM
+    cmp #$00
+    beq +
+    phx
+    phy
+    sep #$10
+    jsr $40DE
+    rep #$10
+    ply
+    plx
+    dec $0E1F
+    bne -
++   jmp $404C
 .none:
     plx
 .sb5:

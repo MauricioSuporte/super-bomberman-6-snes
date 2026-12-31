@@ -892,7 +892,10 @@ pal_lookup:
 if !W1PAL                           ; set 4 ids $F0+: World 1's own stage palettes (features/sb1_stages.py ext)
     CMP #$04
     BNE .notw1
-    CPY #$DF
+    CPY.b #!ARID-1                  ; the arenas' (asm/arena.asm)
+    BNE +
+    JML !AR_PAL
++   CPY #$DF
     BCC .notw1
     REP #$20
     LDA.w #(!W1PAL-2*$EF)&$FFFF
@@ -920,7 +923,15 @@ if !LOCN != 0                       ; set 8 ids !LPAL / + 1 on a stage with kind
     CPY.b #!LPAL+1
     BCS .notloc
     LDA.l $7E1031
-    SEC
+    CMP #$74                        ; (a Battle arena's tractors: asm/arena.asm ar_oam)
+    BNE +
+    LDA.b #!TRACPAL>>16
+    STA $AA
+    REP #$20
+    LDA.w #(!TRACPAL-2*(!LPAL-1))&$FFFF
+    STA $A8
+    BRA .done30
++   SEC
     SBC #!LOCST
     CMP #!LOCN
     BCS .loc8

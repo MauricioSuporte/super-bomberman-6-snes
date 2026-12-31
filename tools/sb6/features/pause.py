@@ -47,7 +47,7 @@ INSET = 2                   # pixels between the cell edge and the frame
 PAL_FRAME = 6
 LABEL_ROW = 11              # STAGE w-s over SB5's WORLD w - ss (rows 11-12, columns 4-27 rewritten)
 PAL_LABEL = 1               # WORLD's green; the digits and "-" are SB5's own (tiles $82-$8C / $92-$9C)
-ROUND_TOP = [0xEC, 0x82, 0xED, 0xEE, 0xEF]   # R O U N D (O = the digit 0; bottoms + $10): an Endless round's label
+ROUND_TOP = [0xEC, 0x82, 0xED, 0xEE, 0xEF]   # R O U N D (O = the digit 0; bottoms + $10): a creator stage's label
 LABEL_TILE = 0xA6           # S T A G E in SB5's stage font (features/world1.py puts them there; bottoms + $10)
 # 8 x 16 letters in the style of SB5's big digits: 2-pixel strokes inside a 1-pixel dark outline (4-neighbour: rounded corners)
 LETTERS = {
@@ -113,6 +113,7 @@ TOP_ROWS = 4                # stroke rows 0-3 in color 3, 4-6 in color 2
 
 MAIN = ["RESUME", "RETURN TO WORLD MAP", "RETURN TO TITLE"]
 QUESTIONS = ["RETURN TO WORLD MAP?", "RETURN TO TITLE SCREEN?"]
+ALT = "RETURN TO MENU"
 ANSWERS = ["NO", "YES"]
 
 
@@ -200,11 +201,17 @@ def build_tables():
         return b"".join(struct.pack("<32H", *r) for r in rows)
 
     screens = [screen([], framed=False)]
-    for sel in range(len(MAIN)):
-        lines = [(2 * i, OPT_COL, t, PAL_SEL if i == sel else PAL_TEXT) for i, t in enumerate(MAIN)]
-        lines.append((2 * sel, OPT_COL - 2, ">", PAL_SEL))
-        screens.append(screen(lines))
-    for q in QUESTIONS:
+
+    def main(texts):
+        for sel in range(len(texts)):
+            lines = [(2 * i, OPT_COL, t, PAL_SEL if i == sel else PAL_TEXT) for i, t in enumerate(texts)]
+            lines.append((2 * sel, OPT_COL - 2, ">", PAL_SEL))
+            screens.append(screen(lines))
+    main(MAIN)
+    for q in QUESTIONS + [None]:
+        if q is None:                       # Battle, the stage creator (asm/pause.asm !alt): 8-10, 11-12
+            main([MAIN[0], ALT, MAIN[2]])
+            q = ALT + "?"
         for sel in range(2):
             col = 16 - (len(q) + 1) // 2
             ans = 15

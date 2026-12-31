@@ -4,8 +4,6 @@
     python tools/coop4_check.py [STAGE_HEX ...]          (default: the whole campaign)
     COOP4_HEARTS=1 python tools/coop4_check.py 6C       (normal damage, hearts replenished)
     COOP4_DIFF=2 python tools/coop4_check.py             (on HARD: enemies 1.5 times as fast, 2 hits)
-    COOP4_ENDLESS=40 python tools/coop4_check.py         (Endless, that many rounds won: 40 = its fastest enemies, 2 hits;
-                                                         COOP4_SEED=n: other rooms, features/rooms.py)
     PLAYERS=3 python tools/coop4_check.py 18            (2-4 players; default 4)
 
 Runs tools/mesen/stage_test.lua with tools/mesen/coop4_check.lua on build/Super Bomberman 6.sfc (4 seats, nobody
@@ -119,15 +117,19 @@ def spawn_safety(res, shut=True, fixed=False, lava=False, pass40=None):
     return bad
 
 
-def run(stage):
+def run(stage, room=None):
+    """room: a made room (features/arena_rooms.py) "room,theme,flip,cast,foes" on the carrier stage."""
     os.makedirs(OUT, exist_ok=True)
-    res = os.path.join(OUT, f"{stage:02X}.txt")
+    name = f"{stage:02X}" + ("_" + room.replace(",", "_") if room else "")
+    res = os.path.join(OUT, f"{name}.txt")
     if os.path.exists(res):
         os.remove(res)
-    env = dict(os.environ, SB6_PLAYERS=os.environ.get("PLAYERS", "4"), PLAN="a", STAGE_WAIT="99999", SB6_OUT=os.path.join(OUT, f"{stage:02X}_nav"),
-               OUT=os.path.join(OUT, f"{stage:02X}_run"), RING=os.path.join(ROOT, "tools", "mesen", "coop4_check.lua"),
+    env = dict(os.environ, SB6_PLAYERS=os.environ.get("PLAYERS", "4"), PLAN="a", STAGE_WAIT="99999", SB6_OUT=os.path.join(OUT, f"{name}_nav"),
+               OUT=os.path.join(OUT, f"{name}_run"), RING=os.path.join(ROOT, "tools", "mesen", "coop4_check.lua"),
                COOP4_STAGE=f"{stage:02X}", COOP4_OUT=res, END=os.environ.get("END", "1500"),
                SB6_LUA=os.path.join(ROOT, "tools", "mesen"))
+    if room:
+        env.update(COOP4_ROOM=room)
     subprocess.run([MESEN, "--testrunner", ROM, os.path.join(ROOT, "tools", "mesen", "stage_test.lua")], env=env,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=1800)
     if not os.path.exists(res):

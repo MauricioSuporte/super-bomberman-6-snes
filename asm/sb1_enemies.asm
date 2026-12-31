@@ -2285,6 +2285,7 @@ rnd_off:
 ; ---- OAM: after SB5's builder ($C0:0B5D) ----
 clown_oam:
     jsl $C01459
+    jsl !AR_OAM                 ; the arenas' tractors (asm/arena.asm)
     php
     sep #$30
     lda.l $7E1031

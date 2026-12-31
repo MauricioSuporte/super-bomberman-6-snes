@@ -11,7 +11,8 @@ import os
 from .. import asar
 from ..rombuild import BuildError
 from ..romlib import off
-from . import world2
+from . import gimmicks, world2
+from .. import mdtable
 
 ASM = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "asm", "magnet.asm")
 ITEM = 0x0F                 # SB5's mine item
@@ -33,7 +34,7 @@ def apply(rb):
     runs, syms = asar.assemble_into(rb.d, ASM, {
         "PLACE": f"${place:06X}", "C5": f"${reg.cursor:06X}", "SMSTAGE": f"${world2.MAGNET_STAGE:02X}", "SMCOUNT": str(len(world2.MAGNETS)),
         "SMCELLS": ",".join(f"${16 * y + x:02X}" for x, y, _ in world2.MAGNETS),
-        "SMDIR": f"${world2.SMDIR:06X}"})
+        "SMDIR": f"${world2.SMDIR:06X}", "MCELLS": f"${mdtable.AR_MAGNETS:06X}", "PMAG1": f"${gimmicks.ID['magnet0'] - 3:02X}"})
     start, end = reg.cursor, syms["end_c5"]
     out = bytearray(rb.d)
     for o, d in runs:

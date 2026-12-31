@@ -57,7 +57,10 @@ class RomBuild(Rom):
         if zlib.crc32(old) != crc:
             raise BuildError(f"{name}: the original data at ${start:06X} is not the expected one")
         self.patch(start, old, b"\xFF" * size, f"freed: {purpose}")
-        self.add_region(name, start, start + size, purpose)
+        # SB6_NO_REUSE="name part,...": those stay empty, so that a read of them (tools/mesen/loads.lua) is the old data's
+        import os
+        kept = any(k and k in name for k in os.environ.get("SB6_NO_REUSE", "").split(","))
+        self.add_region(name, start, start + (1 if kept else size), purpose)
 
     def alloc(self, region, data, label, align=1):
         """Places `data` in a region (never across a bank) and returns its address."""

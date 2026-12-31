@@ -105,8 +105,12 @@ mg_rest:
 .out:
     lda.l $7E1031               ; 2-1's magnets (features/world2.py) pull every bomb at rest
     cmp #!SMSTAGE
+    beq ++
+    cmp #$74                    ; (an arena's: asm/arena.asm gm_find)
     bne +
-    jsr sm_pull
+    lda.l !MCELLS
+    beq +
+++  jsr sm_pull
 +   jmp $2058
 .look:
     lda $0F38,x                 ; (between two cells: not now)
@@ -171,12 +175,34 @@ sm_pull:
     bit #$40
     bne .magnetbomb_no
     ldy #!SMCOUNT-1
+    lda.l $7E1031
+    cmp #$74
+    bne .magnet
+    lda.l !MCELLS
+    tay
+    dey
 .magnet:
     lda $0E7C,x
     sta $B1
     phx
     tyx
+    lda.l $7E1031
+    cmp #$74
+    beq .arena
+    lda.l !SMDIR,x
+    sta $B3
     lda.l sm_cells,x
+    bra .cell
+.arena:
+    lda.l !MCELLS+1,x
+    tax
+    lda.l $7E2500,x             ; (up, right, down, left -> 0 right 1 down 2 left 3 up)
+    sec
+    sbc #!PMAG1
+    and #$03
+    sta $B3
+    txa
+.cell:
     plx
     sta $9F                     ; the magnet's cell
     eor $B1
@@ -228,10 +254,7 @@ sm_pull:
     lda #$02
 .have:
     sta $B4                     ; the bomb's way to the magnet: it must face the opposite one (2 steps around)
-    phx
-    tyx
-    lda.l !SMDIR,x
-    plx
+    lda $B3                     ; (its way)
     eor $B4
     cmp #$02
     bne .next

@@ -889,6 +889,7 @@ def apply(rb):
              b"\x22" + rb.le24(syms["w2_theme"]) + b"\xEA" * 19,"field set-up: theme tables (asm/world2.asm w2_theme: 2-5's theme)")
     SYMS["start"], SYMS["gate"], SYMS["hatch"] = syms["w2_magnets_start"], syms["w2_gate_start"], syms["w2_hatch_start"]
     SYMS["light"] = syms["w25_light_start"]
+    SYMS.update(darkl=syms["w25_darkl"], litl=syms["w25_litl"])
     SYMS["intro6"], SYMS["shield6"], SYMS["ai6"] = syms["w26_intro"], syms["w26_shield"], syms["w26_ai"]  # (start_shield.py: shield6)
     _escape(rb, syms)
     for at in (0xC15389, 0xC15390, 0xC15397):     # (LDA $C23BE4,X: the list's 3 bytes)

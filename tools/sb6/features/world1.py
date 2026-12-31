@@ -33,7 +33,7 @@ INTRO_ARC = 0x4D              # set 3: stage intro / HUD font, VRAM $5400 (tile 
 MAP_ARC = 0x0D                # set 3: world map label font, VRAM $5000, raw
 INTRO_ARR = 0xE0              # set 4 arrangement "ZONE  -" -> "STAGE  -"
 INTRO_TOP = [0xA6, 0xA7, 0xA8, 0xA9, 0xAA]   # S T A G E (bottoms + $10)
-ROUND_ARR = 0xC7              # set 4 arrangement: "ROUND" (the slot of SB5's freed Password $C7), Endless
+ROUND_ARR = 0xC7              # set 4 arrangement: "ROUND" (the slot of SB5's freed Password $C7), the creator's stages
 DASH_ARR = 0xC6               # set 4 arrangement: "-" alone (the slot of SB5's freed Password $C6)
 PAL_INTRO = 1                 # the letters' BG3 palette (SB5's ZONE / WORLD green)
 
@@ -147,7 +147,7 @@ def text(rb, base_rom, out_dir):
         font[(t - 0x80) * 16:(t - 0x7F) * 16] = top
         font[(t + 0x10 - 0x80) * 16:(t + 0x10 - 0x7F) * 16] = bot
     font += bytes(0x800 - len(font))                             # (tiles $F7-$FF: nothing else there)
-    for c, t in zip("ROUND", pause.ROUND_TOP):                   # an Endless round's letters (O = the digit 0)
+    for c, t in zip("ROUND", pause.ROUND_TOP):                   # a creator stage's letters (O = the digit 0)
         if c != "O":
             top, bot = pause.big_letter(pause.LETTERS[c])
             for o, x in ((t, top), (t + 0x10, bot)):
@@ -194,7 +194,7 @@ def text(rb, base_rom, out_dir):
     # "ROUND " (6 x 2), asm/pause.asm intro_label puts the digits after it
     rw = [letter | t for t in pause.ROUND_TOP] + [0x2080] + [letter | t + 0x10 for t in pause.ROUND_TOP] + [0x2090]
     rnd = bytes([6, 2, 0, 0, 0]) + lz.compress(bytes(w & 0xFF for w in rw)) + lz.compress(bytes(w >> 8 for w in rw)) + bytes(1)
-    r_ = rb.alloc("free_e2", rnd, "ROUND: an Endless round's intro arrangement (set 4 $C7)")
+    r_ = rb.alloc("free_e2", rnd, "ROUND: a creator stage's intro arrangement (set 4 $C7)")
     if r_ >> 16 != tab >> 16:
         raise BuildError("ROUND arrangement outside the set 4 bank")
     rslot = tab + 2 * (ROUND_ARR - 1)

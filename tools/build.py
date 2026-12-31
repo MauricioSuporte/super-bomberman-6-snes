@@ -15,7 +15,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from sb6.rombuild import RomBuild, BuildError  # noqa: E402
-from sb6.features import achievements, bomberman_sprites, credits, modes, bombers, bombs, boot_logo, coop, eggs, explosions, game_sfx, hud, items, louie_abilities, louies, menu_bg, oam, options, start_shield, pause, picker, portal, magnet, poyo, sb1_enemies, sb1_music, sb1_stages, stage_items, title, title_music, unpack, voice_sfx, world1, world2, world3, world_map  # noqa: E402
+from sb6.features import achievements, arena, battle_heads, battle_menu, bomberman_sprites, credits, modes, bombers, bombs, boot_logo, coop, creator, eggs, explosions, game_sfx, hud, items, louie_abilities, louies, menu_bg, oam, options, start_shield, pause, picker, portal, magnet, poyo, sb1_enemies, sb1_music, sb1_stages, stage_items, title, title_music, unpack, voice_sfx, world1, world2, world3, world_map  # noqa: E402
 from sb6 import bomber as sprite_bomber  # noqa: E402
 from sb6.objsheets import ObjSheets  # noqa: E402
 
@@ -88,8 +88,11 @@ def main():
         ("pad_d1b", 0xD1EFDF, 0xD20000),
         ("modes", 0xD20000, 0xD21500),
         ("unpack", 0xD21500, 0xD21800),
-        ("endless", 0xD21800, 0xD22200),
-        ("pad_d2", 0xD22200, 0xD28000),
+        ("pad_d2b", 0xD21800, 0xD22200),
+        ("arena", 0xD22200, 0xD24000),
+        ("bmenu", 0xD24000, 0xD25000),
+        ("creator", 0xD25000, 0xD26A00),
+        ("pad_d2", 0xD26A00, 0xD28000),
         ("pad_d2b", 0xD2D981, 0xD30000),
         ("pad_d7", 0xD7AD4B, 0xD80000),
         ("pad_df", 0xDF4B92, 0xDF8000),
@@ -281,6 +284,8 @@ def main():
     hz = hud.apply(rb, base_rom, os.path.join(args.out, "hud_preview.png"))
     print(f"hud: SB6 status HUD in the Normal Game ({hz['bg3_tiles']} BG3 tiles; clock stopped), "
           f"preview build/hud_preview.png")
+    bh = battle_heads.apply(rb, base_rom, {0: info["palettes"], **{c["char"]: c["palettes"] for c in info["chars"]}}, bombers.PICK_CHARS)
+    print(f"battle score bar: {bh['heads']} SB6 heads ({bh['bytes']} bytes of OBJ tiles)")
     pick = picker.apply(rb, base_rom, info, tinfo["syms"], wmap["wmap_nmi"], wmap["wmap_op"], w1["w1_op"],
                         pz["pause_nmi"])
     print(f"picker: character + color (L/R) selection in the Normal Game, {pick['bomber_colors']} colors for Bomberman")
@@ -325,6 +330,12 @@ def main():
           f"{vo['bytes']} bytes of ROM; rings " + ", ".join(f"${r:04X} ({n} blocks{', with B' if sh else ''}{f', start {lw} semitones lower' if lw else ''})"
                                                 for r, n, sh, lw in vo["rings"]))
 
+    ar = arena.apply(rb)
+    bm = battle_menu.apply(rb, ar, pick["s_pick"], b"")
+    cr = creator.apply(rb, ar)
+    print(f"stage creator: {cr['families']} brushes, tables {cr['tables']} B, code {cr['code']} B")
+    print(f"Battle menus: {bm['tiles']} tiles, tables {bm['tables']} B, code {bm['code']} B")
+    print(f"arenas: 24 battle stages of 5 layouts, themes {ar['themes']} B, maps {ar['blobs']} B, code {ar['code']} B")
     recs = sb1_enemies.relocate_types(rb)       # enemy records with types $40 on (2-4's), after every change of one
     print(f"enemy records: types 1-${0x3F + len(sb1_enemies.EXTRA_TYPES):02X} at ${recs:06X}")
     sb1_enemies.clown_packets(rb, clown)

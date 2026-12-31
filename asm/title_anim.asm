@@ -93,7 +93,7 @@ s_wait:
     db $5D,$99,$01,$86,$01,$49,.back_end-.back  ; [$0199] = 1: back from the character
 .back:                                  ; selection with B: the players menu,
     db $5B,$00,$5F,$99,$01              ; cursor on the players count (as the
-    db $FF,$91,$09,$0B,$10,$08,$03      ; NORMAL GAME accept at $C7:18B6)
+    db $FF,$91,$09,$0B,$10,$0C,$03      ; NORMAL GAME accept at $C7:18B6)
     db $FF,$8D,!PLAYERS_ARR,!SET,$03,$00,$00
     db $5B,$01,$5F,$36,$10
     db $5D,$29,$01,$61,$FF,$5F,$32,$10  ; $1032 = [$0129] - 1

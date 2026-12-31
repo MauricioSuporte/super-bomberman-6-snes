@@ -137,7 +137,13 @@ pk_loop:
 ; FF 1A nn (M/X 8-bit, [$0D] = operand, $0A-$0C = next op, $73 = task).
 pick_op:
     lda [$0D]
-    cmp #$F0
+    cmp #$EF                        ; EF n: the arenas (asm/arena.asm)
+    bne +
+    jml !AR_OP
++   cmp #$EE                        ; EE n: the Battle menus (asm/battle_menu.asm)
+    bne +
+    jml !BM_OP
++   cmp #$F0
     bcs +
     jml $C1467C
 +
@@ -269,7 +275,9 @@ endif
     sta $1D20,x
     dex
     bpl -
-    lda #$03
+    lda.l !BMW+$13                  ; (from the Battle menus: mode 4 goes on)
+    clc
+    adc #$03
     sta $1031
     lda #$00
     sta.l !live
@@ -365,9 +373,13 @@ pick_apply:
     lda.l !on
     cmp #$01
     bne .out
-    lda.l $7E1D1A                   ; Battle
+    lda.l $7E1D1A                   ; Battle: SB5's own, but on the arenas
     and #$01
+    beq +
+    lda.l $7E1031
+    cmp #$74
     bne .out
++
     jsr unchosen
     ldx #$00
 -   lda.l !char,x
@@ -786,6 +798,7 @@ logic:
     rts
 .found:
     stx !act
+    jsl !BM_PADS                    ; Battle: a COM's turn is 1P's
     lda $40,x
     and #$0F
     beq .lr
@@ -1860,6 +1873,18 @@ endif
 if !ACH_NMI
     jsl !ACH_NMI                    ; the achievements' graphics and palettes (asm/achievements.asm)
 endif
+    lda.w $102F                     ; (one line of the VBlank in all: only in the modes that have them)
+    cmp #$04
+    bne +
+    jsl !BM_NMI                     ; the Battle menus' maps and miniatures (asm/battle_menu.asm)
+    jsl !CR_NMI                     ; the stage creator's workbench (asm/creator.asm)
+    bra ++
++   cmp #$11
+    beq ++
+    cmp #$74
+    bne +
+++  jsl !AR_NMI                     ; the arenas' mechanisms: their moving colors (asm/arena.asm)
++
 if !CRED_NMI
     jsl !CRED_NMI                   ; the credits' rows (asm/credits.asm)
 endif
@@ -1971,13 +1996,14 @@ nmi_hover:
 
 ; once loaded: the locked characters' portraits dimmed (cellswap at rest)
 nmi_lock:
-    lda.l !SL+$7A
-    beq +
+    lda.l !SL+$7A               ; the next cell to look at
+    cmp #!N
+    bcc +
     clc
     rts
-+   lda #$01
-    sta.l !SL+$7A
-    ldy #$00
++   tay
+    lda #$03                    ; three portraits a frame (512 bytes each)
+    pha
 -   tya
     jsr islocked
     bcc +
@@ -1985,9 +2011,18 @@ nmi_lock:
     ldx #$00
     jsr cellswap
     ply
+    lda $01,s
+    dec a
+    sta $01,s
+    bne +
+    iny
+    bra ++
 +   iny
     cpy #!N
     bcc -
+++  pla
+    tya
+    sta.l !SL+$7A
     sec
     rts
 

@@ -228,6 +228,26 @@ gs_sound:
     cmp #$02
     bne .no1
     xba
+    cmp #$42                ; the sounds of one zone's own set (driver commands $67 up): an arena has another set, where
+    beq .zone               ; their pointers are empty and the driver ran into data until it hung (docs/ROM_MAP.md)
+    cmp #$53
+    bcc .known
+.zone:
+    pha
+    lda.l $7E1031
+    cmp #$74                ; a Battle arena
+    beq .arena
+    cmp #$11                ; a made room (asm/arena.asm !CARRIER, !OVR)
+    bne .keep
+    lda.l $7FEF88
+    cmp #$B6
+    bne .keep
+.arena:
+    pla
+    brl .yes
+.keep:
+    pla
+.known:
     cmp #$33                ; score of a dead enemy (~70 frames after the hit): silent like SB1,
     beq .score              ; gs_enemy played the death sound at the hit
     cmp.l !DUP              ; the same sound again in the same frame (4 bombs dropped or going off at once): one request

@@ -2,11 +2,17 @@
 any match of 4 bytes or more in the same bank; ends with a token without a match (offset 0). SB5's format (sb6/lz.py) only copies from
 2-64 bytes back; this one is about a third smaller on tiles and several times faster to unpack (MVN)."""
 
+from . import memo
+
 MIN = 4
 
 
 def compress(data):
-    data = bytes(data)
+    return _compress(bytes(data))
+
+
+@memo.disk()
+def _compress(data):
     n = len(data)
     if not 0 < n <= 0x10000:
         raise ValueError(f"pack: {n} bytes")

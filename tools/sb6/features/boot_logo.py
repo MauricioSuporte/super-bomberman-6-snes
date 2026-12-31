@@ -9,6 +9,7 @@ graphics set 5 (archive 3, palette 2, arrangement 5) and redirects the script.
 """
 from PIL import Image
 
+from .. import memo
 from ..snesgfx import Layer, PaletteSlot, TileSet, best_palettes, build_layer_map, cgram_block
 
 TILE_LIMIT = 0x300  # BG1 map at VRAM word $3000
@@ -32,6 +33,15 @@ def free_old(rb):
 
 def convert(path, starts=((1, "mean"), (1, "hist"), (2, "mean"))):
     img = Image.open(path).convert("RGBA")
+    out = _convert(img.tobytes(), img.size, starts)
+    out["preview"] = Image.frombytes(*out["preview"])
+    return out
+
+
+@memo.disk("sb6.snesgfx")
+def _convert(data, size, starts):
+    img = Image.frombytes("RGBA", size, data)
+    path = "boot logo"
     if img.size != (256, 224):
         raise ValueError(f"{path}: boot logo must be 256x224, got {img.size}")
     layer = Layer("boot", img, opaque_required=True)
@@ -46,4 +56,4 @@ def convert(path, starts=((1, "mean"), (1, "hist"), (2, "mean"))):
         raise ValueError(f"boot logo uses {len(tiles.tiles)} tiles; limit is {TILE_LIMIT}")
     colors = cgram_block(slots)
     return dict(tiles=tiles.data(), words=words, colors=colors, error=err, start=start,
-                preview=preview, count=len(tiles.tiles))
+                preview=(preview.mode, preview.size, preview.tobytes()), count=len(tiles.tiles))

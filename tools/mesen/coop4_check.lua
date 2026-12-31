@@ -32,23 +32,22 @@ end, emu.callbackType.exec, 0xC00AF9, 0xC00AF9)
 local forced = false
 -- COOP4_DIFF: the difficulty (0-3, asm/modes.asm $7F:FCA2; the page's own choice without it)
 local DIFF = tonumber(os.getenv("COOP4_DIFF") or "")
--- COOP4_ENDLESS: that many rounds won in the Endless mode (!BR, !EN, !ROUND, !EASY, !FRAC, !XLIFE: its enemies' pace and hits)
-local ENDLESS = tonumber(os.getenv("COOP4_ENDLESS") or "")
 local function force(a, v)
   if not forced and v >= 0x0D and v < 0x74 then
     forced = true
     if DIFF then emu.write(0x1FCA2, DIFF, emu.memType.snesWorkRam) end
-    if ENDLESS then
-      local seed = tonumber(os.getenv("COOP4_SEED") or "0")            -- (which rooms: features/rooms.py)
-      emu.write(0x1FCE3, seed & 0xFF, emu.memType.snesWorkRam) emu.write(0x1FCE4, seed >> 8, emu.memType.snesWorkRam)
-      for a, b in pairs({[0x1FCA3] = 2, [0x1FCA7] = 15, [0x1FCDC] = 15, [0x1FCE0] = 1, [0x1FCE1] = ENDLESS, [0x1FCE5] = 1,
-                         [0x1FCE6] = math.min(192, 5 * ENDLESS), [0x1FCE7] = math.min(3, ENDLESS // 40)}) do
-        emu.write(a, b, emu.memType.snesWorkRam)
+    if os.getenv("COOP4_ROOM") then        -- a made room (asm/arena.asm !AR): "room,theme,flip,cast,foes" (theme 0-based)
+      local v = {} for x in string.gmatch(os.getenv("COOP4_ROOM"), "%d+") do v[#v + 1] = tonumber(x) end
+      for a, b in pairs({[0x1FCA3] = 2, [0x1FCA7] = 15, [0x1FCDC] = 15, [0x1FCE0] = 2}) do emu.write(a, b, emu.memType.snesWorkRam) end   -- (as a stage of the creator: asm/modes.asm !BR, !EN)
+      for a, b in pairs({[0] = v[2], [1] = 0, [8] = 0xB6, [9] = v[4], [10] = v[1] & 0xFF, [11] = v[1] >> 8, [12] = v[3], [13] = v[5], [14] = 0}) do
+        emu.write(0x1EF80 + a, b, emu.memType.snesWorkRam)
       end
     end
     return STG
   end
 end
+-- COOP4_SHOTS: stage frames whose picture is written to COOP4_OUT_<frame>.png
+local SHOTS = {} for x in string.gmatch(os.getenv("COOP4_SHOTS") or "", "%d+") do SHOTS[tonumber(x)] = true end
 emu.addMemoryCallback(force, emu.callbackType.write, 0x1031, 0x1031)
 emu.addMemoryCallback(force, emu.callbackType.write, 0x7E1031, 0x7E1031)
 
@@ -86,6 +85,7 @@ emu.addEventCallback(function()
   if not st and forced and mode == STG then st = f end
   if not st then return end
   local k = f - st
+  if SHOTS[k] then local h = io.open(OUTF .. "_" .. k .. ".png", "wb") h:write(emu.takeScreenshot()) h:close() end
   if k > 260 then
     if hearts then
       for seat = 0, 3 do emu.write(0x1662 + seat, 3, emu.memType.snesWorkRam) end

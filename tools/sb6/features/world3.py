@@ -1156,6 +1156,9 @@ def cart_code(rb):
     cs = SPECS[SECOND]["syms"]
     rb.patch(0xC55F35, bytes.fromhex("A9 30 22 03 1F C0"), jsl(cs["cart_obj"]) + bytes([0x80, 0x40]),
              "mine cart: its tiles / colors / animations (3-2's own: asm/w3stage.asm cart_obj; else SB5's)")
+    rb.patch(0xC55F13, bytes.fromhex("C9 90 F0 36"), bytes.fromhex("C9 74 F0 1E"), "mine cart: the arenas' (mode $74) as 3-2's (SB5's Battle stage 8 is out)")
+    rb.patch(0xC55F7C, bytes.fromhex("AD 2F 10 C9 2C"), jsl(cs["cart_go"]) + b"\x60", "mine cart: a ride starts (asm/w3stage.asm cart_go)")
+    rb.patch(0xC56010, bytes.fromhex("AD 2F 10 C9 2C"), jsl(cs["cart_end"]) + b"\x60", "mine cart: a ride is over (asm/w3stage.asm cart_end)")
     rb.patch(0xC55DB8, bytes.fromhex("BD AF 0C 9D 4F 0D"), jsl(cs["cart_tick"]) + b"\xEA\xEA",
              "mine cart, each frame of a ride: 3-2's way round the screen and lava jump (asm/w3stage.asm cart_tick)")
     rb.patch(0xC44289, bytes.fromhex("DA BD 2A 18 85"), jsl(cs["cart_hits"]) + b"\x60",

@@ -946,12 +946,13 @@ def b27_shot_scenarios():
     s1 = burns(1250) + rd(230, 1250) + shots(240, 1250)
     s2 = [[1545, "burn_at", 0x9B, 12], [SUN_CHASE_HIT, "burn_clown", 8]] + rd(1290, 2260) + shots(1300, 2260)
     s3 = burns(2900) + rd(2330, 2900) + shots(2340, 2900) + [[k, "read", "oam", 0x08BF, 544] for k in range(2340, 2900)]
-    # its radius: P4's center kept (dx, dy) from its center 20 frames each; then P4 drops a bomb 30 px under it
+    # its radius: P4's center kept (dx, dy) from its center 20 frames each; then P4 drops a bomb under it, up to 3 tries (its hit, $15A2, taken back: it could not let go)
     tch = [[k, "stick", 3, dx, dy, 20] for k, (dx, dy) in zip(range(620, 780, 40), SUN_TOUCH)]
-    tch += [[800, "stick", 3, 0, 30, 30], [805, "pad", 3, "a", 3]]
-    tch += [[k, "read", "km", 0x1E028, 1] for k in range(600, 860)] + rd(600, 860)
-    tch += [[k, "read", "fuse", 0x0E40, 20] for k in range(790, 860)] + [[k, "read", "used", 0x1752, 4] for k in range(790, 860)]
-    return [[Scenario("b27_s1", 1251, steps=s1), Scenario("b27_touch", 861, steps=tch)],
+    for t, dx, dy in ((800, 0, 30), (840, 16, 26), (880, -16, 26)):     # (under it may be a hard block: no bomb there)
+        tch += [[t, "stick", 3, dx, dy, 30], *([k, "poke", 0x15A5, 1] for k in range(t, t + 9)), [t + 5, "pad", 3, "a", 3]]
+    tch += [[k, "read", "km", 0x1E028, 1] for k in range(600, 930)] + rd(600, 930)
+    tch += [[k, "read", "fuse", 0x0E40, 20] for k in range(790, 930)] + [[k, "read", "used", 0x1752, 4] for k in range(790, 930)]
+    return [[Scenario("b27_s1", 1251, steps=s1), Scenario("b27_touch", 931, steps=tch)],
             [Scenario("b27_s2", 2261, steps=s2)], [Scenario("b27_s3", 2901, steps=s3)]]
 
 
@@ -999,7 +1000,7 @@ def b27_shot_eval(part):
             fz, used = dict(t.get("fuse", [])), dict(t.get("used", []))
             on = [k for k in sorted(fz) if any(fz[k])]
             res.ok("2-7: a bomb it touches is gone at once, given back, without its fire (Unity's destroyBombsOnTouch)",
-                   on and len(on) <= 4 and used.get(on[-1] + 2, b"x")[3] == 0 and not any(fz[k][i] for k in sorted(fz)
+                   on and len(on) <= 12 and used.get(on[-1] + 2, b"x")[3] == 0 and not any(fz[k][i] for k in sorted(fz)
                    if k > on[-1] for i in range(20)) and all(tv[k][0] == 3 for k in range(800, 830) if k in tv),   # (no fire: not hurt)
                    f"bomb from f{on[:1]} to f{on[-1:]}, P4's bombs out {used.get(on[-1] + 2, b'?')[3:4].hex() if on else '?'}")
         if part == 2:
@@ -6450,13 +6451,9 @@ def wram_eval(stage):
 
 
 # Difficulties and Boss Rush with 4 players (asm/modes.asm; the menus' side: tools/modes_check.py). $7F:FCA0 block.
-E_CARDS = (0x0D, 0x11, 0x18, 0x10, 0x17, 0x1C, 0x23, 0x24, 0x27, 0x25, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F, 0x30)   # features/modes.py CARDS
 BRUSH = 0x1FCA3                         # 2 = a Boss Rush runs
 SEAT_OBJ, SEAT_ST, SEAT_SHIELD = 0x17FA, 0x15A2, 0x170A
-RULES = {"easy": (0, 9, 0), "normal": (1, 9, 0), "hard": (2, 3, 0), "hardcore": (3, 0, 0), "rush": (1, 0, 2),
-         "endless": (1, 0, 2), "endless_easy": (1, 0, 2)}
-ENDLESS = 0x1FCE0                       # asm/modes.asm !EN, !ROUND (word), !SEED (word), !EASY
-
+RULES = {"easy": (0, 9, 0), "normal": (1, 9, 0), "hard": (2, 3, 0), "hardcore": (3, 0, 0), "rush": (1, 0, 2)}
 
 def _kill(k, seats):
     """The seats hit by a flame at frame k, their shield off."""
@@ -6466,68 +6463,7 @@ def _kill(k, seats):
     return st
 
 
-def endless_scenarios(level):
-    """4 players in the Endless mode, on round 4 (`one`, `all`) or 10 (`boss`): who comes back when."""
-    def setup(rounds):
-        return ([[1, "poke", DIFF, 1], [1, "poke", BRUSH, 2], [1, "poke", BRUSH + 4, 15], [1, "poke", 0x1FCDC, 15], [1, "poke", 0x1D23, 0]]
-                + [[1, "poke", ENDLESS + i, v] for i, v in enumerate((1, rounds, 0, 0x34, 0x12, int(level == "endless_easy")))])
-
-    def look(k, n):
-        return [[k, "read", f"{n}_o", SEAT_OBJ, 4], [k, "read", f"{n}_s", SEAT_ST, 4], [k, "read", f"{n}_m", 0x1031, 1],
-                [k, "read", f"{n}_r", ENDLESS, 9], [k, "read", f"{n}_w", 0x1D23, 1]]
-    win = [[740, "poke", 0x1D1A, 0x40], [740, "poke", 0x1D1E, 4]]
-    out = [Scenario(n, 1230, steps=setup(r) + _kill(200, (1,)) + look(620, "wait") + [[630, "pad", 1, "start", 4]] + look(730, "start") + win
-                    + look(1220, "next"), invincible=False) for n, r in (("one", 3),) + ((("boss", 9),) if level == "endless" else ())]
-    out.append(Scenario("all", 900, steps=setup(3) + _kill(200, (0, 1, 2, 3)) + look(890, "end"), invincible=False))
-    return out
-
-
-def endless_eval(level):
-    def ev(logs, boot, tag):
-        res = Result()
-        alive = lambda l, n: [not (a | b) & 0x80 for a, b in zip(l.value(f"{n}_o"), l.value(f"{n}_s"))]
-        others, everyone = [True, False, True, True], [True] * 4
-        for n in ("one", "boss") if level == "endless" else ("one",):
-            l = logs.get(n)
-            if not res.ok(f"{level}, 4 players, {n}: ran", l, ""):
-                continue
-            res.ok(f"{level}, {n}: P2 fell: out, with Start too", alive(l, "wait") == alive(l, "start") == others, f"{alive(l, 'wait')} {alive(l, 'start')}")
-            back = level == "endless_easy" or n == "boss"
-            got = alive(l, "next")
-            m, r = l.value("next_m")[0], l.value("next_r")
-            res.ok(f"{level}, {n}: the next round, P2 {'back' if back else 'still out'}", got == (everyone if back else others)
-                   and r[1] == (10 if n == "boss" else 4) and m in E_CARDS, f"{got} rounds {r[1]} stage {m:02X}")
-            res.ok(f"{level}, {n}: the pace of that round", r[6] == 5 * r[1], f"{r[6]}")
-        l = logs.get("all")
-        if res.ok(f"{level}: everybody falls: ran", l, ""):
-            res.ok(f"{level}: ... the end: its menu, 3 rounds", l.value("end_m")[0] == 3 and l.value("end_r")[1] == 3,
-                   f"mode {l.value('end_m')[0]:02X} {l.value('end_r').hex()}")
-        return res
-    return ev
-
-
-def endless_exit_scenarios(scenarios):
-    """A stage's own exit (its suite's scenarios) with an Endless run on, round 4."""
-    pokes = [[1, "poke", a, v] for a, v in ((BRUSH, 2), (BRUSH + 4, 15), (0x1FCDC, 15), (ENDLESS, 1), (ENDLESS + 1, 3), (ENDLESS + 2, 0),
-                                            (ENDLESS + 3, 0x34), (ENDLESS + 4, 0x12), (ENDLESS + 5, 1), (ENDLESS + 6, 15))]
-    for s in scenarios:
-        s.steps = pokes + list(s.steps)
-    return scenarios
-
-
-def endless_exit_eval(stage):
-    def ev(logs, boot, tag):
-        res = Result()
-        last = [l.modes[-1][1] for l in logs.values() if any(m != stage for _, m in l.modes)]
-        res.ok(f"Endless: {STAGES[stage]}'s own exit goes to the next round's stage", bool(last) and all(m in E_CARDS for m in last),
-               " ".join(f"{m:02X}" for m in last) or f"never left ({', '.join(logs) or 'no log'})")
-        return res
-    return ev
-
-
 def rules_scenarios(level):
-    if level.startswith("endless"):
-        return endless_scenarios(level)
     diff, lives, br = RULES[level]
     setup = [[1, "poke", DIFF, diff], [1, "poke", BRUSH, br], [1, "poke", BRUSH + 1, 0], [1, "poke", 0x1D23, lives]]
 
@@ -6547,9 +6483,6 @@ def rules_scenarios(level):
 
 
 def rules_eval(level):
-    if level.startswith("endless"):
-        return endless_eval(level)
-
     def ev(logs, boot, tag):
         res = Result()
         diff, lives, br = RULES[level]

@@ -779,6 +779,7 @@ c5_clock:
 c5_reserve:
     jsr $01B4
     jsl e4_reserve
+    jsl !AR_SOFT                    ; an arena: no more soft blocks than cells left (asm/arena.asm)
     rts
 
 print "SYM end_c5 ", hex(pc())
@@ -1210,6 +1211,11 @@ org !E4
 ; tools/coop4_check.py). C set = not created ($1D50 does not count it).
 ; Keeps A, X, Y.
 e4_spawn:
+    jsl !AR_FOE                     ; (a made room has its own enemies: asm/arena.asm)
+    bcc +
+    sec
+    rtl
++
     sta.l $7E1D51
     ; Four seats bombing during the core crash: leave out the plain walkers,
     ; retaining the divers, jumper, strike, shock and rolling attacks.
@@ -1401,7 +1407,6 @@ e4_reserve:
     phk
     plb                             ; (res_dir / res_side)
     sep #$30
-    jsl !MD_ROOMSOFT                ; (an Endless round's room has its own number of soft blocks)
     ldx #$03                        ; seats out of the stage: SB5's 3x3 kept clear ($C5:01B4 does it for bombers)
 -   jsr seat_out
     bcs +

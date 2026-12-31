@@ -997,6 +997,12 @@ def _slots(px):
     return at
 
 
+@memo.disk()
+def _best_pack(windows, anims):
+    packer = _Strips(windows, anims)
+    return min((packer.pack(random.Random(n)) for n in range(PACK_TRIES)), key=lambda t: t[0])[1:]
+
+
 def convert(br, cells, only=None, stream=False):
     """Cells -> (strips [bytes of 1 KB], {animation: strip}, {mapping: pieces}, streamed).
 
@@ -1064,9 +1070,9 @@ def convert(br, cells, only=None, stream=False):
     windows = []
     for a, poses in sorted(streamed.items()):
         windows += [px for m, (px, _, _) in sorted(poses.items())]
-    windows = list(dict.fromkeys(windows))
+    windows = [bytes(w) for w in dict.fromkeys(windows)]
     packer = _Strips(windows, anims)
-    _, strips, left = min((packer.pack(random.Random(n)) for n in range(PACK_TRIES)), key=lambda t: t[0])
+    strips, left = _best_pack(windows, anims)
 
     data, anim_strip, mappings, where = [], {}, {}, {}
     for si, s in enumerate(strips):

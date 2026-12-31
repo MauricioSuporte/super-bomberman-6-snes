@@ -475,11 +475,16 @@ sb1m_song:
     bne .sb5
     pla
 +   pha
+    lda.l !MODE             ; the key: the stage; in a Battle arena the player's song (asm/arena.asm !SONGK, $D0 on)
+    cmp #$74
+    bne +
+    lda.l $7FEF8F
++   sta.l $7FEFEB
     ldx #$00
 -   lda.l !SB1M_TABLE,x
     cmp #$FF
     beq .none
-    cmp.l !MODE
+    cmp.l $7FEFEB
     beq .ours
     inx
     inx

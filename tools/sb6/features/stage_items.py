@@ -41,7 +41,7 @@ def apply(rb):
             raise BuildError(f"stage_items: bad list for stage ${stage:02X}")
         table += [stage] + items + [0]
     table.append(0xFF)
-    reg = rb.regions["c5"]
+    reg = rb.regions["pad_c5"]
     runs, syms = asar.assemble_into(rb.d, ASM, {"C5": f"${reg.cursor:06X}",
                                                 "TABLE": ",".join(f"${b:02X}" for b in table)})
     start, end = reg.cursor, syms["end_c5"]
@@ -50,7 +50,7 @@ def apply(rb):
         if not (off(start) <= o and o + len(d) <= off(end)):
             raise BuildError(f"stage_items.asm wrote outside its section at file offset {o:06X}")
         out[o:o + len(d)] = d
-    if rb.alloc("c5", bytes(out[off(start):off(end)]), "stage items: World 1's lists (asm/stage_items.asm)") != start:
+    if rb.alloc("pad_c5", bytes(out[off(start):off(end)]), "stage items: World 1's lists (asm/stage_items.asm)") != start:
         raise BuildError("stage_items: code moved")
     a = syms["si_spread"]
     rb.patch(0xC53FEF, bytes.fromhex("AD 1A 1D"), bytes([0x4C, a & 0xFF, a >> 8 & 0xFF]),

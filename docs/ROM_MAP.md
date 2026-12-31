@@ -716,40 +716,63 @@ a table of `JML`s (`mdtable.ENTRY`, `!MD_<NAME>` in every source).
   1/1/1/0, given again after a defeat (the stage again, the time runs on); nothing saved in the files.
 * Unlocks (`features/achievements.py` CATALOG, 13 entries): Mecha = 1-6 on HARD, Miner and the Boss Rush = the campaign, Kamikaze, hard bosses and
   HARDCORE = the campaign on HARD, Cossack = on HARDCORE, Grampa = Boss Rush EASY, Bookworm = Boss Rush HARD under 10:00, NIGHTMARE = Boss Rush HARD, Big Bomber = NIGHTMARE,
-  Tiny = the cheat, Bonsaber = round 30 of the Endless mode. Lady and
+  Tiny = the cheat, Bonsaber = the Boss Rush on NORMAL (Unity: its Endless mode). Lady and
   Bomberman are open.
 * Checked by `qa_check.py modes` (one player, menus, battery RAM, a whole Boss Rush a difficulty, unlocks) and `rules` (4 players);
   frame rate on HARD: `COOP4_DIFF=2 python tools/coop4_check.py`.
 
-## Endless mode (`asm/modes.asm` second half, region `endless`; `features/modes.py` `build_endless`)
+## Arenas: Battle stages, made rooms, kept stages (`features/arena.py`, `arena_rooms.py`, `gimmicks.py`, `asm/arena.asm`)
 
-SB6 Unity's (EndlessRun, EndlessRooms, QuickDirector) on the Boss Rush's screens and hooks: `!EN` = 1 with the Boss Rush's `!BR` states.
+One engine for Battle Mode (Unity's 24 stages x 5 layouts), the made rooms (the creator's RANDOM) and the creator's stages.
 
-* GAME MODES' third item, always open. Picker, then its window: Continue (the kept run), Normal, Easy (2-4 players), the best run
-  alone / with friends (rounds, then the shorter time). Hint lines have their own tiles, sent with them (`line`).
-* Rounds = the campaign's stages with their own enemies, cores and way out (`clear` writes the next one over `$1031`). `epick`: rounds 1-9 =
-  nine of Worlds 1 and 2's ten, then all 16 as shuffled decks, never the same twice in a row; every tenth round a boss (1-6, 1-7,
-  2-6, 2-7, 3-7, 3-8, again), hard bosses from round 30. The order comes from `!SEED` alone.
-* Pace: `!FRAC` = 5 / 256 a round, 192 at most (Unity: 2 %, 1.75). SB5's enemies: their speed when made (`eenemy`); ours: second
-  steps in `!FRAC` / 256 of the stage frames, actors in 4 groups (`actor`). One hit more every 40 rounds, 3 at most.
-* A fallen seat is out until a boss is beaten, on Easy one round; Start does nothing. Items and hearts stay from round to round. Everybody down: its window
-  with the rounds and the time; a round already won then counts.
-* Battery RAM `$30:7F60-$7F94`: the records at every round won, the run (round, seed, seats, time, items) at the start of each round, so the pause's way
-  out or switching off keeps it; the end erases it. Louies are not kept there.
-* ROUND n instead of STAGE w-s at the start and in the pause: `R U N D` in archive `$4D`'s free tiles `$EC-$EF` / `$FC-$FF` (O = the digit 0; the archive is `$800`
-  bytes now), set 4 arrangement `$C7`. Boss rounds show it in the pause only, as SB5's boss stages have no intro text (2-7 has).
-* Rooms (`features/rooms.py`, `room` / `roomsoft` / `roomfoe`): a round is not the campaign's stage as it is. The build makes up to 48 rooms a stage by
-  the rules of Unity's drawings (`Docs/roguelike/level-design.md` there: the grid of pillars, at most 4 out, short walls joining neighbouring pillars,
-  one symmetry, no dead end, nothing shut) and checks them; a room = other hard blocks, enemies' starts (>= 7 steps from every seat, 6 on 3-5) and
-  number of soft blocks (80-106 %). Which one: `16 * card + seed low ^ seed high + round` mod the count, so a kept run opens the same one again.
-  `room` replaces the `JSL $C0357B` at `$C2:0C01` / `$C2:0C1B` (ops `0A` / `0C`): the field's map is open at `[$93]` = `$7E:2500` (`$94` = `$26` = the other
-  layer's) and not drawn yet; SB5 builds the collision map from it later. `roomfoe` (from `eenemy`, `$C3:04F3`) moves the enemy about to
-  be placed at `$1D28` / `$1D2A`; `roomsoft` (from `e4_reserve`) sets `$0E1F`. The stages' own pieces, the cells beside solid ones and those round the
-  seats stay. 2-3 gets no new wall (its springs' landings), 2-2 / 2-4 keep their enemies, 3-2 (rails, lava) only changes its number of soft blocks.
-* Not ported: Unity's drawings one by one with their devices (belts, powder, thin ice...), a cast mixed from other stages, random items, its
-  dark rounds, enemies that turn and chase (EnemyTemper levels 1-2), its 5 songs and the choice in the pause, games played / enemies defeated.
-* Checked by `qa_check.py modes` (endless*), `rules` (4 players), `endless` (every stage's own exit), `rooms` (every room of every stage: `tools/rooms_check.py`); frame rate at its top pace:
-  `COOP4_ENDLESS=40 COOP4_SEED=n python tools/coop4_check.py` (n = other rooms).
+* Modes: `$74` = a Battle arena (SB5's Battle modes `$75-$A7` name its record; their maps, metatiles and most tiles are freed,
+  `arena.OLD_DATA`, list made by `tools/battle_old_data.py`), `$11` = the carrier of made rooms (`arena.CARRIER`, 1-2's record). State `!AR` = `$7F:EF80`:
+  stage - 1, layout, `!GMODE` (+6), `$B6` = a made room (+8), its room (+$0A), the song (+$0F).
+* A map = 13 x 11 metatile ids that mean the same in every theme (0-9 floors, walls, soft block; the border; `gimmicks.P_*`). A theme = tiles
+  (set 4 archive id `$DF`), colors (the same id), metatiles + collisions, opened into `$7F:1000` (`unpack`) by `ar_theme`; made from
+  `assets/battle` (`tools/unity_battle_assets.py`).
+* Script ops: `FF 1A EF n`: 0 soft blocks, 1 starts and mechanisms (`gm_start`), 2-4 the carrier's, 5 / 6 load / start the chosen song.
+  `FF 1A EE n`: `$10-$15` Battle menus, `$40-$45` creator. A script must be in a bank from `$C6` on (below, it is found and
+  never run). SB5's tasks may run with a DB where `$2500` is not WRAM: `lda.l $7E2500,x`. The NMI writes the pads to `$19-$1C`: no scratch there.
+  Every extra `jsl` in `pick_nmi` costs VBlank: test `$102F` first.
+* Rooms (`arena_rooms.make`): the build draws them (symmetry, pillars out / joined, one mechanism, the middle and the corners free) and checks them; the
+  game picks room x mirroring x theme x cast and scatters the soft blocks (`ar_new`, seed = `$0069` there; `!AR+4` is overwritten by `layout`).
+* Mechanisms: `gm_task`, every frame while `!GHEAD+1` is not 0 (`gimmicks.head`; a stage whose mechanism has no metatile must be listed there).
+  `gm_flames` looks at 8 of the listed cells a frame and calls `gm_lit` with the cell's effect (`E_*`).
+  Belts (`$0F64` = 1), arrows, springs (SB5's), portals, bushes / igloos, powder, lights (2-5's dark), dynamite, power ground,
+  thin ice, magnets (`asm/magnet.asm` sm_pull), grates, shocks, sand / currents, geysers; machines at `!GM`: volcanoes, boilers + fuse, pyramids' worm;
+  mushrooms that grow back (16); SB5's mine cart on Unity's rails with its button (9, 12; the cart runs in mode `$74` too).
+  - 11 impulse rope (`gm_rope`): 15 frames of pushing the border = SB5's spring flight (`$C4:4989`, `$1D14`) the other way, 8 cells (`ROPEFAR`, `ar_rope`).
+  - 17 tractors (`gm_tractors`), 22 snowballs and penguins' rockets (`gm_snow`): positions at `!GM`, drawn after SB5's OAM builder (`ar_oam`) in the
+    tiles / colors of an object of theirs (set 8 ids `$40` / `$41`, colors `$3F` / `$40` in mode `$74` only). An OBJ archive is a list of 8 x 16 columns:
+    `arena._obj_blocks`. A snowball rests on a soft block of its own, put once the scatter is over.
+  - 24 push blocks (`gm_slide`): one cell away from the fire, if that cell is free. Its enemies (`arena.CASTLE`) are the campaign's:
+    one kind a layout (OBJ colors), fewer where 4 players fell under 50 fps.
+* The end of a match = script `$C6:77FE` (mode 5, score board); `$7E:35C2` the winner. `won` (`asm/battle_menu.asm`) keeps the stage in battery RAM
+  `$30:7FA0`; stages 11-24 open as in Unity (`battle_menu.LOCKS`, `is_open`; campaign clears through `BM_PASS`).
+* Songs (`battle_menu` MUSIC): SB2's three battle songs and SB3's, native (`sb1_music.STAGES` keys `$D0-$D3`), SB5's A / B. SB3's needs two stand-in
+  samples (`stand=`: 16 fit, it has 18). SB1's and SB4's battle songs of Unity are not there.
+* Tools: `tools/mesen/arena_shot.lua` (pictures, seats' cells, bytes, fps of any layout; env in its header), `tools/arena_check.py`, `rounds_check.py`.
+
+## Battle menus (`features/battle_menu.py`, `asm/battle_menu.asm`)
+
+Mode 4, op `FF 1A EE $10-$15`. SINGLE OR TAG -> PLAYER SELECT -> the picker -> TEAM MEMBERS (tag) -> RULE CONFIG -> STAGE SELECT -> its 5 layouts ->
+SPECIFIC SETTINGS (handicap, items, START); B goes back one step. Choices `!CFG` = `$7F:EFB0` (`battle_menu.C`), kept until the power goes. SB5's awards still
+follow a match. After the 24 stages the carousel offers the creator's Battle stages.
+
+## Themes, score bar
+
+Arena themes (`arena._rgb(..., ground=True)`): the see-through pixels of a wall / block show the theme's ground, as in Unity (they were black). Stage 13's border
+is only its top row in Unity too. A block destroyed = Unity's own pictures (`breakEffect` of each theme, `assets/battle/burn_<n>.png`: 5 of them, one palette of 15
+colors) over the ground; the build stops on a see-through pixel in a field tile (`_theme` `holes`: it would show CGRAM 0).
+
+Battle score bar: `features/battle_heads.py` (SB6's heads in each bomber's own colors; `head` in `asm/battle_heads.asm` = the object's tile + the character's place in
+the sheet). In a battle the seats own OBJ palette slots 1-5, the castle's foes ask for 6 / 7 (`foepal`).
+
+## Stage creator (`features/creator.py`, `asm/creator.asm`)
+
+GAME MODES -> STAGE CREATOR. 12 stages in battery RAM (`$30:6480-$71FF`; `$6500` = the draft, slot n at `$6500 + 256 n`). A stage = a made room + its starts, so
+it is played by the arenas' engine, as a Battle stage or a Normal Game one (exit in the middle). `tools/creator_check.py`.
 
 ## Packed graphics (`tools/sb6/pack.py`, `tools/sb6/features/unpack.py`, `asm/unpack.asm`)
 
@@ -3022,8 +3045,10 @@ The full list with sizes is generated in `build/sb6.map`.
 
 ## Known 4-player failures
 
+* 3-3 (`portal`): 48-49 fps in the second in which the room opens (frame 1019) in about 1 start of 5, 50+ in the others; 2-1 (`coop4_check.py`): 48 in about 4 runs of
+  10 (52-57 in the others). Same with the ROM that still had the Roguelike and Endless modes (2026-12-31).
 * 3-1, 4 players bombing (`coop4_check.py`): the lowest second depends on where the bombs fall: 41-59 fps over builds and bomb rhythms (also before the
-  difficulties); its other seconds 53-60. In the Endless mode (seen from round 10 on), 41-42 in the second in which the last
+  difficulties); its other seconds 53-60. On generated runs, 41-42 in the second in which the last
   core goes and the Bubble Chip opens (the stage is won; no second step runs then), in half of the runs.
   Two checks of the suites fail on that margin with the build of 2026-12-30: `portal` 3-1 while the Bubble Chip opens (48; 55 in 6 of 7 runs started a few
   frames apart) and `voice` 1-4 (one main-loop pass lost at frame 446; none in 4 other runs).

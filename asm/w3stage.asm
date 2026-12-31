@@ -1644,16 +1644,23 @@ if !KIND == 1
 ; ---- 3-2's mine cart: SB5's task $C5:5D06 on the rails of `rails` ----
 cart_obj:                       ; (JSL at $C5:5F35, Y = its object; M/X 8-bit) its tiles, colors, animations
     lda $102F
+    cmp #$74                    ; (the arenas' cart: the last two slots)
+    beq +
     cmp #!STAGE
     bne .stock
-    lda #$07                    ; (an SB6 enemy sheet's: object type 7)
++   lda #$07                    ; (an SB6 enemy sheet's: object type 7)
     sta $04FF,y
     lda #$08
     sta $0AE7
     lda #!CARTARC
     jsl $C01F03
+    lda $102F
+    cmp #$74
+    beq +
     lda #$38                    ; (the enemies' slots: theirs is the same palette; P3 / P4 and the Louies keep 5-7)
-    sta $0348
+    bra ++
++   lda #$FE
+++  sta $0348
     lda #!CARTPAL
     jsl $C01F23
     lda #!CARTANIM
@@ -1728,18 +1735,45 @@ cart_hits:                      ; (JSL at $C4:4289, each frame of a ride, X = th
     plx
     rtl
 
+cart_go:                        ; (JSL at $C5:5F7C: a ride starts)
+    lda $102F
+    cmp #$74
+    beq +
+    lda #$02
+    xba
+    lda #$5B
+    jml $C00CED
++   jsl !AR_RIDE
+    lda #$02
+    xba
+    lda #$23                    ; (SB5's Louie jump)
+    jml $C00CED
+
+cart_end:                       ; (JSL at $C5:6010: it is over)
+    lda $102F
+    cmp #$74
+    beq +
+    lda #$02
+    xba
+    lda #$5A
+    jml $C00CED
++   jml !AR_STOP
+
 cart_burn:                      ; (JSL at $C4:4219, X = the rider's cell, a soft block's ($1052 bit 5)) on 3-2 it burns as in a blast ($C5:441D:
 ;                                 its 5 pictures, then its item or the floor; C = all done here), else SB5's: gone at once, a puff
     lda $102F
+    cmp #$74
+    beq +
     cmp #!STAGE
     bne .stock
-    lda $1052,x
++   lda $1052,x
     and #$10                    ; (it burns already)
     beq +
     txa
     jsl $C5441D
 +   sec
     rtl
+
 .stock:
     txa
     jsl $C04352
@@ -1750,6 +1784,8 @@ cart_burn:                      ; (JSL at $C4:4219, X = the rider's cell, a soft
 
 cart_roll:                      ; (JSL at $C5:5FE3, twice a cell of its way) SB5's rolling sound $59; 3-2's is cart_tick's
     lda $102F
+    cmp #$74
+    beq .no
     cmp #!STAGE
     beq .no
     lda #$02
@@ -1765,7 +1801,10 @@ cart_tick:                      ; (JSL at $C5:5DB8, every frame of a ride; X = i
     lda $102F
     cmp #!STAGE
     beq +
-    rtl
+    cmp #$74
+    bne ++
+    jml !AR_CART
+++  rtl
 +   phx
     lda $0CD7,x                 ; its way (1 right, 2 down, 3 left, 4 up)
     pha
@@ -2338,6 +2377,8 @@ print "SYM cart_tick ", hex(cart_tick)
 print "SYM cart_roll ", hex(cart_roll)
 print "SYM cart_hits ", hex(cart_hits)
 print "SYM cart_burn ", hex(cart_burn)
+print "SYM cart_go ", hex(cart_go)
+print "SYM cart_end ", hex(cart_end)
 endif
 print "SYM end ", hex(end)
 end:

@@ -53,6 +53,8 @@ org !ORG
 !dw    = !V+$72         ; label digits: world, stage tens, units
 !dt    = !V+$73
 !du    = !V+$74
+!MRUN  = $7FFCA3        ; asm/modes.asm !BR (+$3D !EN)
+!alt   = !V+$0B         ; 1 = Battle, the stage creator: RETURN TO MENU (mode 4), no world map; 2 = the words alone
 !na    = !V+$0D         ; new actions of the live seats
 !nd    = !V+$0E         ; new directions
 !w     = !V+$0F         ; NMI word scratch
@@ -67,10 +69,16 @@ pm_open:
     sta.l !st
     sta.l !tiles                    ; (a stage left through the menu kept them)
     lda.l $7E1D1A
-    and #$01
+    and #$01                        ; Battle
+    bne +
+    lda.l !MRUN                     ; a Boss Rush / a stage of the creator (asm/modes.asm !BR, !EN)
     beq +
-    jmp .done                       ; Battle: SB5's pause
-+   lda #$5A
+    lda.l !MRUN+$3D
+    lsr a                           ; 2 -> 1; a Boss Rush (0): the word alone, its menu is mode 3's
+    bne +
+    lda #$02
++   sta.l !alt
+    lda #$5A
     sta.l !sig
     lda #$00
     sta.l !menu
@@ -212,9 +220,15 @@ accept:
     lda.l !menu
     cmp #$01
     bne .title
+    lda.l $7E1D1A
+    and #$01
+    bne +
     jsl !MD_PAUSE                   ; (1; a Boss Rush goes back to its menu)
     sta.l $7E631A                   ; the Normal Game menu starts on the world map
-    lda #$03
++   lda.l !alt
+    and #$01
+    clc
+    adc #$03
     bra .mode
 .title:
     lda #$01                        ; as SB6's pause: the title without its intro
@@ -247,6 +261,14 @@ show:
     clc
     adc.l !sel
 ++  sta.l !scr
+    lda.l !alt
+    beq +
+    lda.l !scr                      ; (their texts: pause.py ALT)
+    cmp #$06
+    bcs +
+    adc #$07
+    sta.l !scr
++
     jml $C500A6
 
 count:                              ; -> A = lines of the menu
@@ -263,9 +285,17 @@ pads:                               ; new actions / directions of the live seats
     sta.l !na
     sta.l !nd
     ldx #$04
--   lda.l $7E17FA,x
+-   lda.l $7E1D1A
+    and #$01
+    beq ++
+    lda.l $7E6269,x                 ; Battle: whoever plays, out or not; never a COM
+    and #$7F
+    cmp #$01
+    beq +++
+    bra +
+++  lda.l $7E17FA,x
     bmi +
-    lda.l $7E0036,x
++++ lda.l $7E0036,x
     ora.l !na
     sta.l !na
     lda.l $7E003B,x
@@ -565,7 +595,7 @@ label:                              ; STAGE w-s -> !lbuf (rows LROW/+1, columns 
     pha
     phk
     plb
-    jsl !MD_ROUND                   ; an Endless round: ROUND n
+    jsl !MD_ROUND                   ; a stage of the creator: ROUND n
     bcc .stage
     rep #$10
     ldx #$0000

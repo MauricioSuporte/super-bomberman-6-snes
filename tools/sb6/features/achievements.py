@@ -2,7 +2,7 @@
 
 CATALOG: 13 entries: the cheat "kode" (TinyBomber: Konami code up up down down left right left right B A, GlobalUnlockController, typed
 on the title), the campaign by difficulty and the Boss Rush (asm/modes.asm unlocks them). Unity's Battle ones
-are not here; Bonsaber's = round 30 of the Endless mode.
+are not here; Bonsaber's = the Boss Rush on NORMAL (Unity: round 30 of its Endless mode).
 
 * Saved apart from SB5's files, in battery RAM `$30:7F00` (SB5 uses `$30:6000-$61EA`): "SB6A", the flags
   (word, bit n = achievement n), a check byte (lo + hi + $5A) and its complement; anything else reads as 0.
@@ -67,7 +67,7 @@ CATALOG = [
            (NEW, "Cossack", "Bomber"), 7),
     _entry("GrampaBomber", "Grampa Bomber", ("CLEAR BOSS RUSH ON", "EASY"), "Grampa Bomber",
            (NEW, "Grampa Bomber", "Unlocked"), 9),
-    _entry("BonsaberBomber", "Bonsaber Bomber", ("WIN ROUND 30 OF THE", "ENDLESS MODE"), "Bonsaber Bomber",
+    _entry("BonsaberBomber", "Bonsaber Bomber", ("CLEAR BOSS RUSH ON", "NORMAL"), "Bonsaber Bomber",
            (NEW, "Bonsaber", "Bomber"), 10),
     _entry("BossRush", "BOSS RUSH", ("CLEAR NORMAL GAME ON", "ANY DIFFICULTY"), "Boss Rush Mode",
            ("New Mode", "Boss Rush", "Unlocked")),

@@ -25,6 +25,7 @@ $3000 (command 1 -> SB1's song, 2-4 -> SB5's), SB1's samples from $8000, the res
 and subroutines, the jingles' samples) in the free parts of $300C-$43FF and $8000-$F4FF: the song and
 the jingles use an echo delay of 1 (buffer $F500-$FCFF; none of them has an echo voice).
 """
+import functools
 import math
 import os
 import struct
@@ -57,6 +58,9 @@ STAGES = [(0x0D, "w1", 0x2300), (0x11, "w2", 0x2300), (0x18, "w3", 0x2400), (0x1
           (0x33, "w3hm", 0x5800),          # the World 3 Hall (a stage, features/world3.py HALL): level-warp-screen.mid
           (0x0B, "achm", 0x5800),          # not a stage: mode $0B, the achievements scene (tools/compose_ach.py, an original piece)
           (0x07, "credm", 0x5800),         # not a stage: mode 7, the credits after 3-8 (tools/compose_credits.py, an original piece)
+          # not stages: the Battle arenas' (asm/arena.asm; the player's choice MUSIC, key $D0 + it), Unity's BattleModeMusics: SB2's
+          # (its music ids 91, 101, 111) and SB3's (id 34); its two SB5 ones are SB5's own ids $14 / $15
+          (0xD0, "bt1sb2", 0x5800), (0xD1, "bt2sb2", 0x5800), (0xD2, "bt3sb2", 0x5800), (0xD3, "btsb3", 0xFD00),
           (0xE2, "savem", 0x5800),         # not a stage: the save files' and character selection's song (tools/compose_menus.py; uploaded by
           (0xE3, "battlem", 0x5800),       # asm/title_music.asm menu_song under the key $E0 + track); the Battle Mode menus'
           (0x03, "w3map3", 0xFD00)]        # not a stage: mode 3, the world map's Hudson song (ZONE3 only: ZONE1 / ZONE2 play SB1's /
@@ -72,6 +76,7 @@ IMAGE_FILES = {"w21m": "sb2_world_map.bin", "w22m": "sb2_world_map.bin", "w23m":
                **{f"w2{n}sb2": "sb2_world_map.bin" for n in range(1, 8)},
                "w25m": "sb2_world_map.bin", "w26m": "sb2_world_map.bin", "w27m": "sb2_world_map.bin",
                "savem": "sb2_world_map.bin", "battlem": "sb2_world_map.bin",
+               **{f"bt{n}sb2": "sb2_world_map.bin" for n in range(1, 4)}, "btsb3": "sb3_battle.bin",
                "achm": "sb2_world_map.bin", "credm": "sb2_world_map.bin", "w31m": "sb2_world_map.bin", "w32m": "sb2_world_map.bin", "w3hm": "sb2_world_map.bin",
                "w3mapm": "sb2_world_map.bin", "w3map3": "sb3_planets.bin", "w31sb3": "sb3_swamp_attack.bin", "w32sb3": "sb3_firestorm.bin",
                "w33sb3": "sb3_w33.bin", "w34sb3": "sb3_w34.bin", "w35sb3": "sb3_w35.bin", "w36sb3": "sb3_w36.bin", "w37sb3": "sb3_w37.bin", "w38sb3": "sb3_w38.bin"}
@@ -90,7 +95,7 @@ BAR_ROWS = {"w21m": 8, "w22m": 8, "w23m": 8, "w24m": 8, "w25m": 4, "w26m": 8, "w
 # $C0:0E7F waits for the echo: 1-6 fell to 47 fps with 4 players); 12 units a row halve its ticks
 # songs too long to leave the cornered sound's part B free (World 2's and the boss's driver songs): their
 # list takes that ARAM too (gs_song = SB1M_SONG never sends B, the cornered sound plays part A only)
-NO_PART_B = {"savem", "battlem", "w2", "boss", "achm", "credm", "w3mapm", "w3map3"}          # achm / w3mapm / w3map3: no stage SFX in the achievements scene / on the map
+NO_PART_B = {"bt1sb2", "bt2sb2", "bt3sb2", "btsb3", "savem", "battlem", "w2", "boss", "achm", "credm", "w3mapm", "w3map3"}          # achm / w3mapm / w3map3: no stage SFX in the achievements scene / on the map
 # SB1 samples kept at a lower rate (song name -> ((srcn, rate factor), ...)), their notes' pitch scaled up.
 # Re-encoding to BRR adds noise that grows as the rate drops: at half the rate World 2's piano sounded grainy
 # (BRR noise -34 dB), at 0.9 it is -44 dB, and the piano has nothing above 8 kHz to lose (-48 dB).
@@ -177,6 +182,7 @@ def pitch_of(note, mult):
     return BASE_PITCH * 2 ** ((note - 24) / 12) * mult / BASE_MULT
 
 
+@functools.lru_cache(None)
 def volume_pan(vl, vr):
     """Hudson (volume, pan) whose S-DSP VOL L/R is closest to (vl, vr)."""
     best = None
@@ -627,6 +633,8 @@ NATIVE = {"w31sb3": dict(head=0x400E, slow=((0x11, 0.6), (0x15, 0.8), (0x16, 0.3
           "w36sb3": dict(head=0x400E, slow=((0x11, 0.3), (0x12, 0.3), (0x19, 0.5), (0x1A, 0.5), (0x17, 0.8)), gain={0: 1.1}),
           "w37sb3": dict(head=0x400C, slow=((0x10, 0.3), (0x12, 0.5), (0x13, 0.5), (0x14, 0.8), (0x16, 0.6), (0x19, 0.6), (0x17, 0.8)),
                          gain={0: 1.0}),
+          "btsb3": dict(head=0x400A, stand=((0x1A, 0x1F), (0x22, 0x18)), slow=((0x10, 0.3), (0x11, 0.3), (0x12, 0.6), (0x13, 0.5), (0x14, 0.8), (0x15, 0.5), (0x18, 0.3),
+                                           (0x1D, 0.3), (0x20, 0.3), (0x21, 0.5), (0x16, 0.6)), gain={0: 1.0}, unused=(0x19,)),
           # SB3 id 19 shares five instruments with id 18 under different sample numbers.
           "w38sb3": dict(head=0x400C, slide_scale={0x13: 0.5, 0x16: 0.5}, slow=((0x10, 0.6), (0x11, 0.5), (0x13, 0.5), (0x15, 0.6),
                                            (0x16, 0.5), (0x17, 0.5), (0x19, 0.8)), gain={0: 1.0})}
@@ -732,7 +740,10 @@ SB2_NATIVE = {"w21sb2": dict(seq="sb2_stage1_seq.bin", song=2, gain=1.2, channel
               "w24sb2": dict(seq="sb2_stage4_seq.bin", song=2, gain=1.2, channels={0: 2, 1: 0, 2: 1}, swap=_NO_QUAU),
               "w25sb2": dict(seq="sb2_stage5_seq.bin", song=2, gain=1.2, channels={1: 2, 2: 1}, swap=_NO_QUAU),
               "w26sb2": dict(seq="sb2_boss_seq.bin", song=0, gain=1.2, channels={0: 4, 1: 2, 2: 5, 4: 0, 5: 1}),
-              "w27sb2": dict(seq="sb2_boss_machine_seq.bin", song=0, gain=1.2, channels={1: 5, 5: 1}, swap=_NO_QUAU)}
+              "w27sb2": dict(seq="sb2_boss_machine_seq.bin", song=0, gain=1.2, channels={1: 5, 5: 1}, swap=_NO_QUAU),
+              "bt1sb2": dict(seq="sb2_battle1_seq.bin", song=0, gain=1.2, swap=_NO_QUAU),
+              "bt2sb2": dict(seq="sb2_battle2_seq.bin", song=0, gain=1.2, swap=_NO_QUAU),
+              "bt3sb2": dict(seq="sb2_battle3_seq.bin", song=0, gain=1.2)}
 SB2_SEQ, SB2_TUNING = 0x2E00, 0x5900
 SB2_OPS = dict(OPS) | {0xE2: 2}
 
@@ -933,6 +944,8 @@ def build(image, path, rom, sb1_dir, unit_choices=(24, 16, 12), cheer_dir=None, 
             data, lp, f = slow_shot(smp[s][0], q)
         smp[s] = (data, lp)
         song["tunings"][s] = struct.pack(">H", round(struct.unpack(">H", song["tunings"][s][:2])[0] * f)) + song["tunings"][s][2:]
+    for s, t in native.get("stand", ()) if native else ():      # (a sample a few notes play: another one in its place)
+        smp[s], song["tunings"][s] = smp[t], song["tunings"][t]
     for s, q in slow:
         data, lp, f = slow_rate(*smp[s], q)
         smp[s] = (data, lp)
@@ -952,7 +965,7 @@ def build(image, path, rom, sb1_dir, unit_choices=(24, 16, 12), cheer_dir=None, 
     root = {s: next(r for r in srcns if smp[r] == smp[s] and
                     (not native or song["tunings"][r] == song["tunings"][s])) for s in srcns}
     if len(set(root.values())) > len(free_dirs):
-        raise BuildError("SB1 music: too many samples")
+        raise BuildError(f"SB1 music: too many samples ({len(set(root.values()))}, {len(free_dirs)} fit)")
     dir_of = {s: free_dirs[k] for k, s in enumerate(sorted(set(root.values())))}
     dir_of = {s: dir_of[root[s]] for s in srcns}
     dirs, tunings = bytearray(4 * n_dirs), bytearray(4 * n_dirs)

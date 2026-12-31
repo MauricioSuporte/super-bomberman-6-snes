@@ -119,17 +119,18 @@ Super Bomberman 6: SNES ROM hack of *Super Bomberman 5 (USA)*. See README.md
 * OAM builder (`features/oam.py` + `asm/oam.asm`): SB5's loops over objects and sprites rewritten (~40 % less time, same OAM), every stage.
   Empty mappings must skip the piece loop. Decrementing zero wraps and overwrites the tasks after OAM (Poyo SFX regression).
 * Title menus as Unity's: `features/options.py` (menu `$1036` 0 = GAME MODES / ACHIEVEMENTS / OPTIONS, 5 = GAME
-  MODES -> NORMAL GAME / BATTLE GAME / ENDLESS (/ BOSS RUSH), 3 = OPTIONS: DISCORD -> QR code from `assets/options/discord_qr.png`, RESET
+  MODES -> NORMAL GAME / BATTLE GAME / STAGE CREATOR (/ BOSS RUSH), 3 = OPTIONS: DISCORD -> QR code from `assets/options/discord_qr.png`, RESET
   SAVE -> Unity's confirm box; 4 = QR / box; BG3 set 5 arrangements 6-12); new options go in OPTIONS. SB5's Options,
   Sound Test and Password screens are freed (mode 7 runs the credits and returns to the title, `$0B` is the achievements scene). Scripts
   that walk the title press A twice (menu 0 then 5) and set `$7F:FD82` = `$FFFF` (no locked character).
 * Difficulties and Boss Rush: `features/modes.py` + `asm/modes.asm` (Unity's rules and unlocks; fixed entry table `sb6/mdtable.py`, `!MD_<NAME>` in every
   source; state `$7F:FCA0`, battery RAM `$30:7F10`); a new enemy with its own routine is made faster on HARD by `actor` (a second step, only
   early in the pass). `qa_check.py modes rules`, `COOP4_DIFF=2 python tools/coop4_check.py`; docs/ROM_MAP.md "Difficulties and Boss Rush".
-* Endless mode: second half of `asm/modes.asm` (region `endless`, same bank; its window in `features/modes.py` `build_endless`), on the Boss Rush's states and hooks with
-  `!EN` = 1: shuffled campaign stages, a boss every tenth, pace `!FRAC` (`actor`, `eenemy`), records and the kept run in battery RAM `$30:7F60`. Second steps (HARD's too)
-  stop for 30 frames after a late one (`!COOL`). Its rooms (other pillars / walls, enemies' starts, soft blocks) are made and checked by the build:
-  `features/rooms.py` (`STAGES`: update it when a stage's map, ids or enemies change), `room*` in the asm. `qa_check.py modes rules endless rooms`, `COOP4_ENDLESS=40 python tools/coop4_check.py`; docs/ROM_MAP.md "Endless mode".
+* Arenas (`features/arena.py`, `arena_rooms.py`, `gimmicks.py`, `asm/arena.asm`): one engine for Battle Mode's 24 stages x 5 layouts (Unity's: art, mechanisms,
+  unlocks, songs), the made rooms and the creator's stages; metatile ids mean the same in every theme. A new mechanism = a `Piece` + an `E_*` effect
+  in `gm_lit`, or a routine of `gm_task` (list its stage in `gimmicks.head`); sprites of its own in `ar_oam`. Look at a layout: `tools/mesen/arena_shot.lua`; all 120: `tools/battle_check.py [stage | stage-layout ...]` (fps, starts; `FIVE=1` = 5 bombers).
+* Battle menus (`features/battle_menu.py`, `asm/battle_menu.asm`), stage creator (`features/creator.py`, `asm/creator.asm`; `tools/creator_check.py`): docs/ROM_MAP.md has a section each.
+  QA agents: `.claude/agents/sb6-qa-tecnico.md`, `sb6-juiz-fidelidade.md`.
 * Packed data (`features/unpack.py`, `asm/unpack.asm`, `sb6/pack.py`): graphics a screen / stage only needs once it is loaded are stored packed and opened
   in `$7F:1000-$DFFF` while it is black, never during play. New per-stage graphics go through `unpack.stage_put`, a screen's through `unpack.wram` + `store`;
   `qa_check.py wram` proves nobody else writes there.
@@ -143,8 +144,8 @@ Super Bomberman 6: SNES ROM hack of *Super Bomberman 5 (USA)*. See README.md
   tiles `$C0+` / palette 1: SB5's title cursor object still runs there, hidden in the fade-out; SB5's random animated
   cells `$C1:6DB6` held there); a character
   whose achievement is not obtained is locked in the picker (`char_locks`: dimmed, A refused). RESET SAVE erases
-  SB5's files (its own init) and the achievements. OBSEL on the title is `$63`: small sprites are 16x16. Battle and Endless
-  achievements wait for those modes. `qa_check.py ach`.
+  SB5's files (its own init) and the achievements. OBSEL on the title is `$63`: small sprites are 16x16. Battle
+  achievements wait. `qa_check.py ach`.
 * Character select (Normal Game): `features/picker.py` + `asm/picker.asm`
   redraw SB5's Battle picker like the SB6 fan game's SkinSelect: SB5's
   script sets the screen up, then its task sleeps in `pk_loop` while

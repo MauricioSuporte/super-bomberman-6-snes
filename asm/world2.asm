@@ -453,6 +453,10 @@ w2_theme:
 .done:
     rtl
 .own:                           ; themes past SB5's: !THEMETAB = metatile words, then collision words, from !THEMEX
+    cmp.w #!ARTHEME             ; (the arenas': asm/arena.asm)
+    bne +
+    jml !AR_THEME
++
     asl                         ; (2-5, 2-6: features/world2.py; 3-1: world3.THEME)
     tax
     lda.l !THEMETAB-2*!THEMEX,x
@@ -581,6 +585,24 @@ w25_dark:
     rts
 
 ; lit: as before the dark; M/X 8-bit, DB $80
+; the same for the arenas (asm/arena.asm)
+w25_darkl:
+    phb
+    lda #$80
+    pha
+    plb
+    jsr w25_dark
+    plb
+    rtl
+w25_litl:
+    phb
+    lda #$80
+    pha
+    plb
+    jsr w25_lit
+    plb
+    rtl
+
 w25_lit:
     lda.l !SPSV
     sta.w $0308
@@ -1145,6 +1167,8 @@ print "SYM w26_guard ", hex(w26_guard)
 print "SYM w26_cell ", hex(w26_cell)
 print "SYM w26_dead ", hex(w26_dead)
 print "SYM w2_theme ", hex(w2_theme)
+print "SYM w25_darkl ", hex(w25_darkl)
+print "SYM w25_litl ", hex(w25_litl)
 print "SYM w25_light_start ", hex(w25_light_start)
 print "SYM w25_crack ", hex(w25_crack)
 print "SYM w25_lists ", hex(w25_lists)

@@ -739,7 +739,10 @@ arc_entry:
     sta $C6
     rtl
 .lo:                            ; ids $E0-$EF: entries 16-31 (after $FF's; features/sb1_stages.py next_id)
-    cmp #$DF
+    cmp #!ARID-1                ; the arenas' (asm/arena.asm)
+    bne +
+    jml !AR_ARC
++   cmp #$DF
     bcc .orig
     lda.b #(!W1ARC-8*$CF)>>16
     sta $C8
@@ -748,7 +751,23 @@ arc_entry:
     sta $C6
     rtl
 .orig:
-    lda #$E3
+    lda $0AE7                   ; set 8, World 3's first two local ids in a Battle arena: its tractors, its snow (asm/arena.asm ar_oam)
+    cmp #$08
+    bne +
+    cpy #$3F
+    bcc +
+    cpy #$41
+    bcs +
+    lda.l $7E1031
+    cmp #$74
+    bne +
+    lda.b #!TRACARC>>16
+    sta $C8
+    rep #$20
+    lda.w #(!TRACARC-8*$3F)&$FFFF
+    sta $C6
+    rtl
++   lda #$E3
     sta $C8
     rep #$20
     lda.l $C01C96,x

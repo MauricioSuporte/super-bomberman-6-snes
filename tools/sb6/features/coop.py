@@ -196,8 +196,8 @@ def _title_menu(rb):
     rb.patch(0xC718BD, bytes.fromhex("FF 8D 07 04 03 00 00"),
              bytes([0xFF, 0x8D, PLAYERS_ARR, TITLE_SET, 0x03, 0x00, 0x00]), "title: 1-4 PLAYER GAME menu")
     for a in (0xC718B6, 0xC719B7):
-        rb.patch(a, bytes.fromhex("FF 91 09 0B 10 06 03"), bytes.fromhex("FF 91 09 0B 10 08 03"),
-                 "title: menu clear block 8 rows")
+        rb.patch(a, bytes.fromhex("FF 91 09 0B 10 06 03"), bytes.fromhex("FF 91 09 0B 10 0C 03"),
+                 "title: menu clear block 12 rows")
     rb.patch(0xC719E6, bytes.fromhex("5B 01"), bytes.fromhex("5B 03"), "title: players menu has 4 entries")
     # Down / up in the players menu: SB5 kept the cursor on 1 PLAYER while pad 2 was unplugged (a
     # 44-byte block); FF 1A F7 (asm/picker.asm) sets the last item to the pads plugged in a row - 1,
