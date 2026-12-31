@@ -291,7 +291,7 @@ script accumulator (`61` = add).
 
 Menu music since 2026-12-30: only the title is streamed. The save files / character selection play `savem` and the Battle menus
 `battlem`, Hudson songs composed for SB6 (`tools/compose_menus.py`: three versions each, `SB6_SONGS="savem=save_b,battlem=battle_c"`
-picks others, the default is a / a); a battle starts with SB5's own jingle (the song's command 2). `menu_song` in
+picks others; the owner approved a / a, the default, on 2026-12-30); a battle starts with SB5's own jingle (the song's command 2). `menu_song` in
 `asm/title_music.asm` uploads them; `!mm` (`$019C`) = 1 while one plays. Paragraphs below that speak of streamed tracks 2-4 describe the former version.
 
 * API `$C0:0CED` (JSL; A = id, B = group, 8-bit):
@@ -705,20 +705,51 @@ a table of `JML`s (`mdtable.ENTRY`, `!MD_<NAME>` in every source).
   enemies, no life, dead seats out for good, a defeat = GAME OVER with END only and the file emptied.
 * Enemy speed: SB5's own enemies (routine in bank `$C3`) get `$15D2 / $15EA` x 1.5 when they are made (`enemy`, `$C3:04F3`). SB6's
   own move by their own steps, so their routine runs twice every other pass (`actor`, `$C4:223F`), odd and even actors on
-  different passes and only while the pass is early (first frame, before line `!HLINE` = 40): all at once took 1-2, 1-4, 3-1..3-4
+  different passes, only while the pass is early (first frame, before line `!HLINE` = 40) and not for 30 stage frames after a late one (`!COOL`;
+  it took HARD's 3-1 / 3-2 from 46 / 49 to 56 / 54 fps): all at once took 1-2, 1-4, 3-1..3-4
   to 39-42 fps with 4 players bombing. On a busy screen they are therefore a little slower than x 1.5.
 * Bosses on HARD / HARDCORE or with a Boss Rush's hard bosses: 1-6, 2-6, 3-7 one more hit; 1-7 and 2-7 two more, 1-7's clown x 1.5 fast (2-7's
   Sun Mask keeps its speed: not ported); 3-8 three more (HARDCORE one).
 * SB5 saves again on the way out of GAME OVER (modes 8 / 9, script op at `$C0:48CA`): `no_save` (`$C0:48D6`) stops it on HARDCORE.
-* Boss Rush (GAME MODES' third item once the campaign is cleared): picker, then its window (4 difficulties, three best times, L / R
+* Boss Rush (GAME MODES' fourth item once the campaign is cleared): picker, then its window (4 difficulties, three best times, L / R
   = hard bosses once HARD is cleared); stages 1-6, 1-7, 2-6, 2-7, 3-7, 3-8 in a row, life / bombs / fire / speed 5/4/4/3, 4/3/3/2, 1/2/2/1,
   1/1/1/0, given again after a defeat (the stage again, the time runs on); nothing saved in the files.
 * Unlocks (`features/achievements.py` CATALOG, 13 entries): Mecha = 1-6 on HARD, Miner and the Boss Rush = the campaign, Kamikaze, hard bosses and
   HARDCORE = the campaign on HARD, Cossack = on HARDCORE, Grampa = Boss Rush EASY, Bookworm = Boss Rush HARD under 10:00, NIGHTMARE = Boss Rush HARD, Big Bomber = NIGHTMARE,
-  Tiny = the cheat. Bonsaber's (Unity: round 30 of the Endless mode, not in this game) = Boss Rush HARD or NIGHTMARE with hard bosses. Lady and
+  Tiny = the cheat, Bonsaber = round 30 of the Endless mode. Lady and
   Bomberman are open.
 * Checked by `qa_check.py modes` (one player, menus, battery RAM, a whole Boss Rush a difficulty, unlocks) and `rules` (4 players);
   frame rate on HARD: `COOP4_DIFF=2 python tools/coop4_check.py`.
+
+## Endless mode (`asm/modes.asm` second half, region `endless`; `features/modes.py` `build_endless`)
+
+SB6 Unity's (EndlessRun, EndlessRooms, QuickDirector) on the Boss Rush's screens and hooks: `!EN` = 1 with the Boss Rush's `!BR` states.
+
+* GAME MODES' third item, always open. Picker, then its window: Continue (the kept run), Normal, Easy (2-4 players), the best run
+  alone / with friends (rounds, then the shorter time). Hint lines have their own tiles, sent with them (`line`).
+* Rounds = the campaign's stages with their own enemies, cores and way out (`clear` writes the next one over `$1031`). `epick`: rounds 1-9 =
+  nine of Worlds 1 and 2's ten, then all 16 as shuffled decks, never the same twice in a row; every tenth round a boss (1-6, 1-7,
+  2-6, 2-7, 3-7, 3-8, again), hard bosses from round 30. The order comes from `!SEED` alone.
+* Pace: `!FRAC` = 5 / 256 a round, 192 at most (Unity: 2 %, 1.75). SB5's enemies: their speed when made (`eenemy`); ours: second
+  steps in `!FRAC` / 256 of the stage frames, actors in 4 groups (`actor`). One hit more every 40 rounds, 3 at most.
+* A fallen seat is out until a boss is beaten, on Easy one round; Start does nothing. Items and hearts stay from round to round. Everybody down: its window
+  with the rounds and the time; a round already won then counts.
+* Battery RAM `$30:7F60-$7F94`: the records at every round won, the run (round, seed, seats, time, items) at the start of each round, so the pause's way
+  out or switching off keeps it; the end erases it. Louies are not kept there.
+* ROUND n instead of STAGE w-s at the start and in the pause: `R U N D` in archive `$4D`'s free tiles `$EC-$EF` / `$FC-$FF` (O = the digit 0; the archive is `$800`
+  bytes now), set 4 arrangement `$C7`. Boss rounds show it in the pause only, as SB5's boss stages have no intro text (2-7 has).
+* Rooms (`features/rooms.py`, `room` / `roomsoft` / `roomfoe`): a round is not the campaign's stage as it is. The build makes up to 48 rooms a stage by
+  the rules of Unity's drawings (`Docs/roguelike/level-design.md` there: the grid of pillars, at most 4 out, short walls joining neighbouring pillars,
+  one symmetry, no dead end, nothing shut) and checks them; a room = other hard blocks, enemies' starts (>= 7 steps from every seat, 6 on 3-5) and
+  number of soft blocks (80-106 %). Which one: `16 * card + seed low ^ seed high + round` mod the count, so a kept run opens the same one again.
+  `room` replaces the `JSL $C0357B` at `$C2:0C01` / `$C2:0C1B` (ops `0A` / `0C`): the field's map is open at `[$93]` = `$7E:2500` (`$94` = `$26` = the other
+  layer's) and not drawn yet; SB5 builds the collision map from it later. `roomfoe` (from `eenemy`, `$C3:04F3`) moves the enemy about to
+  be placed at `$1D28` / `$1D2A`; `roomsoft` (from `e4_reserve`) sets `$0E1F`. The stages' own pieces, the cells beside solid ones and those round the
+  seats stay. 2-3 gets no new wall (its springs' landings), 2-2 / 2-4 keep their enemies, 3-2 (rails, lava) only changes its number of soft blocks.
+* Not ported: Unity's drawings one by one with their devices (belts, powder, thin ice...), a cast mixed from other stages, random items, its
+  dark rounds, enemies that turn and chase (EnemyTemper levels 1-2), its 5 songs and the choice in the pause, games played / enemies defeated.
+* Checked by `qa_check.py modes` (endless*), `rules` (4 players), `endless` (every stage's own exit), `rooms` (every room of every stage: `tools/rooms_check.py`); frame rate at its top pace:
+  `COOP4_ENDLESS=40 COOP4_SEED=n python tools/coop4_check.py` (n = other rooms).
 
 ## Packed graphics (`tools/sb6/pack.py`, `tools/sb6/features/unpack.py`, `asm/unpack.asm`)
 
@@ -2992,9 +3023,14 @@ The full list with sizes is generated in `build/sb6.map`.
 ## Known 4-player failures
 
 * 3-1, 4 players bombing (`coop4_check.py`): the lowest second depends on where the bombs fall: 41-59 fps over builds and bomb rhythms (also before the
-  difficulties); its other seconds 53-60. On HARD the lowest seconds of 3-1 (42-46) and 3-2 (49) are under 50.
+  difficulties); its other seconds 53-60. In the Endless mode (seen from round 10 on), 41-42 in the second in which the last
+  core goes and the Bubble Chip opens (the stage is won; no second step runs then), in half of the runs.
   Two checks of the suites fail on that margin with the build of 2026-12-30: `portal` 3-1 while the Bubble Chip opens (48; 55 in 6 of 7 runs started a few
   frames apart) and `voice` 1-4 (one main-loop pass lost at frame 446; none in 4 other runs).
+* Checks that depend on the random soft blocks / the boot's frame (compared 2026-12-30 over 8 different ways through the picker, the build before the
+  Endless mode against the one with it: same rates): `voice` 1-4 "start" loses 1-4 main-loop passes in 3 of 8 (both builds), 1-5 in 0-1 of 8;
+  `portal` 3-1's rain is on at frame 50 or 52 (the check wants 50; 2-3 of 8 fail); `fx` 3-3's P4 sometimes cannot walk past the chip (0-1 of 8); `voice` 2-5 "good" loses passes in 1-2 of 8 (both). To tell a real
+  regression, vary the fixture's `picks`: moving only `ready` keeps the same stage and says nothing.
 
 Louie bumping into another Louie (1-1, 4 riders): the frame before the bump's star shows the walking Louie
 with a piece missing / moved (seen once, `$C4` walk -> animation `$1B`; no strip upload that frame, the OAM

@@ -47,10 +47,12 @@ Suites (tools/qa/suites.py has the scenarios and the ids they look for):
            (all 9 characters over World 1) and every seat given items; every stage, on foot and on Louies: the
            seats walk into the top row (two under the lives tab) and pass under the HUD (no sprite pixel in it)
   rules    1-1 with 4 players on each difficulty and in a Boss Rush: a dead seat back at once (EASY), out (NORMAL, HARDCORE,
-           Boss Rush), back with Start for a life (HARD); everybody dead: the stage again, or GAME OVER (HARDCORE)
+           Boss Rush), back with Start for a life (HARD); everybody dead: the stage again, or GAME OVER (HARDCORE); the Endless
+           mode: a fallen seat back after a boss (EASY: next round), everybody down = its end
+  endless  the stages' own exits (portals, gates, cores, 3-7's boss) in the Endless mode: the next round's stage
   modes    the title's side of them with one player (tools/modes_check.py): the difficulty page and its locks, the save file,
            lives, enemies' hits and speed, GAME OVER / CONTINUE, the whole Boss Rush on 4 difficulties (order, loadout, time,
-           best times in battery RAM), every achievement / character these unlock
+           best times in battery RAM), the Endless mode (rounds, records, the kept run, result), every achievement / character these unlock
   wram     nothing writes the WRAM where a stage's packed data is opened ($7F:1000-$DFFF, features/unpack.py)
   wmap     every stage with a pause: RETURN TO WORLD MAP -> YES, the map's 7 stage markers drawn from the
            marker sheet (SB5 loaded it with the stage's last sprite width: 1-3 showed stage tiles); the map
@@ -91,6 +93,8 @@ Suites (tools/qa/suites.py has the scenarios and the ids they look for):
            unlocked as built, the cheat "kode" saves TinyBomber, LifeUp and the toast sliding down on time and on the
            screen, OPTIONS: DISCORD's QR, RESET SAVE's box (cancel, erase); ~40 s)
   perf     tools/coop4_check.py (fps >= 50, Louie colors, P3/P4 colors, safe starts; ~1 min)
+  rooms    tools/rooms_check.py (the Endless mode's rooms, every one of every stage: the map as built, enemies in place, safe
+           starts for 4 seats; ~2 min)
   flames   tools/flame_check.py (explosions look like 1-1's on every stage; ~1 min)
 
 The first run after a build boots each fixture once (~10 s each, in parallel) and keeps its savestate in
@@ -111,7 +115,7 @@ ROOT = engine.ROOT
 JOBS = int(os.environ.get("JOBS", "6"))
 SLOW = {"perf", "flames"}
 EXTERNAL = {"perf": ["tools/coop4_check.py"], "flames": ["tools/flame_check.py"], "menus": ["tools/menu_check.py"],
-            "ach": ["tools/ach_check.py"], "modes": ["tools/modes_check.py"]}
+            "ach": ["tools/ach_check.py"], "modes": ["tools/modes_check.py"], "rooms": ["tools/rooms_check.py"]}
 
 
 def _jobs():
@@ -157,6 +161,9 @@ def _jobs():
                    f"s{st:02X}_w3visible") for st in (*range(0x2B,0x32), 0x6C)]
     out["fx"] += [(S.stage_fx(st), S.pierce_scenarios(st), S.pierce_eval(st), f"s{st:02X}_4p_pierce") for st in S.STAGES]
     out["rules"] = [(S.stage_fx(0x0D), S.rules_scenarios(v), S.rules_eval(v), f"s0D_4p_rules_{v}") for v in S.RULES]
+    ends = [(S.portal_fx(st), S.portal_scenarios(st), st) for st in S.PORTAL_NEXT if st not in S.WORLD3]
+    ends += [(S.stage_fx(st), S.room3_scenarios(st), st) for st in (0x2D, 0x2E, 0x2F, 0x30)] + [(S.stage_fx(0x31), S.boss3_scenarios(0x31), 0x31)]
+    out["endless"] = [(fx, S.endless_exit_scenarios(sc), S.endless_exit_eval(st), f"s{st:02X}_endless") for fx, sc, st in ends]
     out["wram"] = [(S.stage_fx(st), S.wram_scenarios(st), S.wram_eval(st), f"s{st:02X}_4p_wram") for st in S.STAGES]
     out["hud"] = [(S.stage_fx(st), S.hud_scenarios(st), S.hud_eval(st), f"s{st:02X}_4p_hud") for st in S.STAGES]
     out["hud"].append((S.out_fx(0x0D), S.hud_out_scenarios(), S.hud_out_eval, "s0D_4p_hud_out"))

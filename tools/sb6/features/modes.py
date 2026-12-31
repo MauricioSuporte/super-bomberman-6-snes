@@ -1,9 +1,12 @@
-"""Difficulties of the Normal Game and the Boss Rush, as SB6 Unity's (SaveFileMenu, GameManager, BossRushSession).
+"""Difficulties of the Normal Game, the Boss Rush and the Endless mode, as SB6 Unity's (SaveFileMenu, GameManager,
+BossRushSession, EndlessRun).
 
 * New Game: after the file, a DIFFICULTY window (EASY, NORMAL, HARD, HARDCORE; NORMAL first) in SB5's own window; the
   file keeps it (battery RAM `$30:7F10`, apart from SB5's files: an old save is NORMAL). HARDCORE is locked until the
   campaign is cleared on HARD.
-* BOSS RUSH (GAME MODES' third item, once the campaign is cleared): the character selection, then its window: EASY,
+* ENDLESS (GAME MODES' third item): the character selection, then its window: CONTINUE (the kept run), NORMAL, EASY, the
+  records alone and with friends; a run's result is shown there. Rules: the second half of asm/modes.asm (region `endless`).
+* BOSS RUSH (GAME MODES' fourth item, once the campaign is cleared): the character selection, then its window: EASY,
   NORMAL, HARD, NIGHTMARE (locked until HARD is cleared), the three best times of each, hard bosses on / off
   (left / right, once the campaign is cleared on HARD).
 * The rules (lives, dead seats, enemies, bosses, the run's stages / loadout / time, unlocks): asm/modes.asm.
@@ -17,9 +20,9 @@ import struct
 import numpy as np
 from PIL import Image
 
-from . import unpack
+from . import rooms, unpack
 from .. import asar, menufont
-from ..mdtable import CODE, CODE_END, ENTRY
+from ..mdtable import CODE, CODE2, CODE2_END, CODE_END, ENTRY
 from ..rombuild import BuildError
 from ..romlib import off
 from ..snesgfx import encode_4bpp
@@ -30,6 +33,8 @@ OP = 0xF3                                # FF 1A F3 n (asm/picker.asm pick_op)
 WRAM = 0x7FFCA0
 RUSH = (0x67, 0x68, 0x26, 0x6A, 0x31, 0x6C)     # 1-6, 1-7, 2-6, 2-7, 3-7, 3-8 (BossRushSession)
 CLEAR16, STAGE38 = 0x6B, 0x6C
+# Endless: the rounds' stages (the first 10 = Worlds 1 and 2: rounds 1-9), the bosses of rounds 10, 20...
+CARDS = (0x0D, 0x11, 0x18, 0x10, 0x17, 0x1C, 0x23, 0x24, 0x27, 0x25, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F, 0x30)
 
 # VRAM (words): the Normal Game menu's screen leaves tiles $1F2-$2FF free (Battle's picker art, not loaded there);
 # BG1 map $3000. Window: SB5's "SELECT A FILE" (arrangement set 6 $CA).
@@ -47,10 +52,10 @@ FRAME = {
     22: "210c " * 9 + "296a" + " 2969" * 12 + " 696a" + " 210c" * 9,
 }
 SIDE = "2937 2938" + " 210c" * 28 + " 6938 2937"
-ITEM_X, ITEM_Y, ITEM_DY = (96, 40), 64, 18       # item text: x per page, first y, pixels from one to the next
+ITEM_X, ITEM_Y, ITEM_DY = (96, 40, 40), 64, 18       # item text: x per page, first y, pixels from one to the next
 HINT_ROW, HINT_ROWS = 17, 4
-ITEMS = (("Easy", "Normal", "Hard", "Hardcore"), ("Easy", "Normal", "Hard", "Nightmare"))
-TITLES = ("DIFFICULTY", "BOSS RUSH")
+ITEMS = (("Easy", "Normal", "Hard", "Hardcore"), ("Easy", "Normal", "Hard", "Nightmare"), ("Continue", "Normal", "Easy"))
+TITLES = ("DIFFICULTY", "BOSS RUSH", "ENDLESS")
 HINTS = (
     ("Infinite lives", "Instant respawn"), ("Infinite lives", ""),
     ("Stronger enemies", "Limited lives and continues"), ("Stronger enemies", "Only 1 life"),
@@ -61,7 +66,18 @@ HINTS = (
 LOADOUT = ((24, "Life"), (72, "Bombs"), (136, "Fire"), (184, "Speed"))
 HB_ROW = 19                              # the Boss Rush's "Hard bosses" line: rows 19-20
 TIMES_ROW, TIMES_COL = 10, 19            # its times: 8 characters, 3 lines of two rows
-FONT = "0123456789:.-"
+FONT = "0123456789:.- "
+# Endless: its two hint lines have tiles of their own, sent with them (asm/modes.asm `line`). Numbers: 8 characters from
+# column NUMCOL on (a round's 3 digits at their right)
+SLOT_TILES = 54                          # a line's tiles
+SLOT1 = TILE_END - 2 * SLOT_TILES
+NUMCOL = 19
+LINES = ("Back to the saved run", "Who falls is back after a boss", "Who falls is back next round", "No saved run",
+         "Easy is for 2 to 4 players", "How far can you get", "Rounds cleared", "The saved run will be lost", "Round", "Time",
+         "New record")
+LEFT = {"Rounds cleared": 8 * NUMCOL - 8, "Round": 8 * NUMCOL - 8, "Time": 8 * NUMCOL - 8, "New record": 8 * NUMCOL - 8}   # right ends
+EHINTS = ((0, 8), (1,), (2,), (3,), (4,), (1, 7), (2, 7), (5,), (5, 7), (6, 9), (6, 10))    # asm/modes.asm ehint's numbers
+RECORDS = ((0, "Solo"), (1, "Time"), (2, "Team"), (3, "Time"))
 
 
 class Page:
@@ -139,7 +155,7 @@ def build_page(k):
         hints.append(b"".join(struct.pack("<32H", *r) for r in rows).ljust(64 * HINT_ROWS, b"\0")[:64 * (HINT_ROWS if k == 0 else 2)])
     font, hb = [], []
     if k == 1:
-        for ch in FONT:
+        for ch in FONT[:-1]:
             c = np.zeros((16, 8), np.uint8)
             w = menufont.glyph(ch).shape[1] + 2
             menufont.text(c, (8 - w + 1) // 2, 0, ch)
@@ -151,6 +167,50 @@ def build_page(k):
     if TILE0 + len(pg.tiles) > TILE_END:
         raise BuildError(f"modes: page {k} needs {len(pg.tiles)} tiles, {TILE_END - TILE0} free")
     return pg, maps, hints, struct.pack(f"<{len(font)}H", *font), hb
+
+
+def build_endless():
+    """-> (static tiles, 4 maps [run kept / not, alone], number font, [(tiles, map) a line])."""
+    pg = Page(TILE0)
+    ttl = pg.rows(menufont.title(TITLES[2], 160), TITLE_ATTR)
+    maps = []
+    for var in range(4):
+        body = _canvas(9)
+        for i, name in enumerate(ITEMS[2]):
+            off_ = i == 0 and var & 1 or i == 2 and var & 2
+            menufont.text(body, ITEM_X[2], ITEM_Y + ITEM_DY * i - 64, name, fill=2 if off_ else 4)
+        for k, name in RECORDS:
+            menufont.text(body, 8 * NUMCOL - 8 - menufont.text_width(name), 16 * k, name)
+        rows = {r: _words(FRAME[r]) for r in FRAME}
+        for j in (0, 1):
+            rows[5 + j][6:26] = ttl[j]
+        for j, r in enumerate(_inner(pg.rows(body, TEXT_ATTR))):
+            rows[8 + j] = r
+        for r in range(17, 21):
+            rows[r] = _words(SIDE)
+        maps.append(b"".join(struct.pack("<32H", *rows[r]) for r in range(ROW0, ROW0 + ROWS)))
+    font = []
+    for ch in FONT:
+        c = np.zeros((16, 8), np.uint8)
+        if ch != " ":
+            menufont.text(c, (8 - menufont.glyph(ch).shape[1] - 2 + 1) // 2, 0, ch)
+        font += [r[0] for r in pg.rows(c, TEXT_ATTR)]
+    if TILE0 + len(pg.tiles) > SLOT1:
+        raise BuildError(f"modes: Endless' page needs {len(pg.tiles)} tiles, {SLOT1 - TILE0} free")
+    lines = []
+    for i, s in enumerate(LINES):
+        lower = any(len(h) == 2 and h[1] == i for h in EHINTS)
+        lp = Page(SLOT1 + SLOT_TILES * lower)
+        c = _canvas(2)
+        if s in LEFT:
+            menufont.text(c, LEFT[s] - menufont.text_width(s), 0, s)
+        else:
+            _centered(c, 0, s)
+        m = b"".join(struct.pack("<32H", *r) for r in _inner(lp.rows(c, TEXT_ATTR)))
+        if len(lp.tiles) > SLOT_TILES:
+            raise BuildError(f"modes: {s!r} needs {len(lp.tiles)} tiles, {SLOT_TILES} free")
+        lines.append((b"".join(lp.tiles), m))
+    return pg, maps, struct.pack(f"<{len(font)}H", *font), lines
 
 
 def preview(path, pages, cgram=None):
@@ -236,7 +296,7 @@ def script_new_game():
 def script_rush():
     """State 1 of the menu in a Boss Rush, after the character selection (jumped to by features/picker.py: `00` ends the
     task; HOLE = the way back, patched there). The start: SB5's fade, player reset, the loadout, the first stage."""
-    accept = (bytes.fromhex("24 4C 12 C7 FD 08 FF 6F") + _op(0x22) + bytes([0x0F, RUSH[0], 0x00]))
+    accept = (bytes.fromhex("24 4C 12 C7 FD 08 FF 6F") + _op(0x22) + bytes([0x0F, RUSH[0]]) + _op(0x24) + b"\x00")
     return menu_script(1, accept, HOLE)
 
 
@@ -280,6 +340,17 @@ def apply(rb, ach, out):
             add("FONTMAP", font)
             add("HB0", hb[0])
             add("HB1", hb[1])
+    epg, emaps, efont, elines = build_endless()
+    if len(blob) - at["HB1"] - len(pages[1][4][1]) or at["HB0"] != at["FONTMAP"] + 4 * (len(FONT) - 1):
+        raise BuildError("modes: the Boss Rush page's number font moved")
+    add("TILES2", b"".join(epg.tiles))
+    add("FONTMAP2", efont)
+    for v in range(4):
+        add(f"MAP2{v}", emaps[v])
+    add("BLANKROWS", b"".join(struct.pack("<32H", *_words(SIDE)) for _ in range(HINT_ROWS)))
+    for i, (t, m) in enumerate(elines):
+        add(f"LT{i}", t)
+        add(f"LM{i}", m)
     data = unpack.wram(len(blob))
     packed = unpack.store(rb, ["pad_d2", "free_e9", "free_ea", "free_eb"], blob, data, "difficulty / Boss Rush windows")
     lo = lambda n: f"${(data + at[n]) & 0xFFFF:04X}"
@@ -290,27 +361,43 @@ def apply(rb, ach, out):
                 TIMEV=f"${MAP + 32 * TIMES_ROW + TIMES_COL:04X}", FONTMAP=f"${data + at['FONTMAP']:06X}",
                 HINTS=",".join(lo(f"H{i}") for i in range(10)), RUSH=",".join(f"${s:02X}" for s in RUSH),
                 CLEAR16=f"${CLEAR16:02X}", STAGE38=f"${STAGE38:02X}", UNLOCK=f"${ach['ach_unlock']:06X}",
-                AFLAGS=f"${ach['flags']:06X}")
-    for n in ("TILES0", "TILES1", "MAP00", "MAP01", "MAP10", "MAP11", "HB0", "HB1"):
+                AFLAGS=f"${ach['flags']:06X}", CODE2=f"${CODE2:06X}", NTILES2=f"${32 * len(epg.tiles):04X}",
+                FONT2=str(at["FONTMAP2"] - at["FONTMAP"]), LINEROWS=str(64 * HINT_ROWS), NUMCOL=str(NUMCOL), RECV=f"${MAP + 32 * 8 + NUMCOL:04X}",
+                SLOTV1=f"${16 * SLOT1:04X}", SLOTV2=f"${16 * (SLOT1 + SLOT_TILES):04X}",
+                CARDS=",".join(f"${s:02X}" for s in CARDS), BOSSES=",".join(f"${s:02X}" for s in RUSH),
+                LINES=",".join(f"{h[0] + 1},{h[1] + 1 if len(h) == 2 else 0}" for h in EHINTS),
+                LINETAB=",".join(f"{lo(f'LT{i}')},{len(t)},{lo(f'LM{i}')}" for i, (t, _) in enumerate(elines)))
+    for n in ("TILES0", "TILES1", "MAP00", "MAP01", "MAP10", "MAP11", "HB0", "HB1", "TILES2", "MAP20", "MAP21", "MAP22",
+              "MAP23", "BLANKROWS"):
         defs[n] = lo(n)
     defs.update(unpack.defs("WIN", packed))
     for name, bit in ach["bits"].items():
         defs.update({"A_" + name: f"${bit:02X}", "B_" + name: str(bit // 8), "M_" + name: f"${1 << bit % 8:02X}"})
+    endless_rooms = rooms.apply(rb, CARDS)
+    defs["ROOMS"] = f"${endless_rooms['base']:06X}"
+    for i, n in enumerate(("RB", "RB1", "RB2", "RB3")):       # a record's first bytes, their bank
+        defs[n] = f"${(endless_rooms['base'] & 0xFF0000) + i:06X}"
     runs, syms = asar.assemble_into(rb.d, ASM, defs)
-    lo_, hi = off(CODE), off(syms["end"])
-    if syms["end"] > CODE_END:
-        raise BuildError("modes.asm does not fit its region")
-    code = bytearray(rb.d[lo_:hi])
+    parts = [("modes", CODE, syms["end"], CODE_END, "difficulties, Boss Rush, unlocks (asm/modes.asm)"),
+             ("endless", CODE2, syms["end2"], CODE2_END, "the Endless mode (asm/modes.asm)")]
+    out_ = bytearray(rb.d)
     for o, x in runs:
-        if o < lo_ or o + len(x) > hi:
-            raise BuildError(f"modes.asm wrote outside its region at file offset {o:06X}")
-        code[o - lo_:o - lo_ + len(x)] = x
-    if rb.alloc("modes", bytes(code), "difficulties, Boss Rush, unlocks (asm/modes.asm)") != CODE:
-        raise BuildError("modes: code moved")
+        if not any(off(a) <= o and o + len(x) <= off(e) for _, a, e, _, _ in parts):
+            raise BuildError(f"modes.asm wrote outside its regions at file offset {o:06X}")
+        out_[o:o + len(x)] = x
+    for region, a, e, limit, label in parts:
+        if e > limit:
+            raise BuildError(f"modes.asm does not fit region {region}: {e - limit} bytes over")
+        if rb.alloc(region, bytes(out_[off(a):off(e)]), label) != a:
+            raise BuildError("modes: code moved")
     patches(rb)
+    for a in (0xC20C01, 0xC20C1B):      # (ops 0A and 0C: 2-4's field comes with the second)
+        rb.patch(a, bytes.fromhex("22 7B 35 C0"), bytes([0x22]) + rb.le24(ENTRY["room"]),
+                 "Endless rooms: the stage's map changed before it is drawn")
     s_new = rb.alloc("free_c7_options", script_new_game(), "script: New Game's difficulty (features/modes.py)")
     # $C7:10DF (a free file accepted): SFX, the 64-frame accept, FF 4F, $6258, $6257, $1046, $1037, $35B2, $103A, 45 72
     rb.patch(0xC710DF, bytes.fromhex("42 04 02 24 4C 12 C7"), bytes([0x24]) + rb.le24(s_new) + bytes([0x45, 0x20, 0xFF]),
              "New Game: the difficulty after the file")
     preview(os.path.join(out, "modes_preview.png"), pages)
-    return dict(syms, tiles=[len(p[0].tiles) for p in pages], bytes=len(blob), code=len(code))
+    return dict(syms, tiles=[len(p[0].tiles) for p in pages] + [len(epg.tiles)], bytes=len(blob),
+                code=syms["end"] - CODE + syms["end2"] - CODE2, rooms=endless_rooms)

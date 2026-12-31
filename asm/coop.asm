@@ -1401,6 +1401,7 @@ e4_reserve:
     phk
     plb                             ; (res_dir / res_side)
     sep #$30
+    jsl !MD_ROOMSOFT                ; (an Endless round's room has its own number of soft blocks)
     ldx #$03                        ; seats out of the stage: SB5's 3x3 kept clear ($C5:01B4 does it for bombers)
 -   jsr seat_out
     bcs +

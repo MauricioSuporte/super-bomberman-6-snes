@@ -6450,9 +6450,12 @@ def wram_eval(stage):
 
 
 # Difficulties and Boss Rush with 4 players (asm/modes.asm; the menus' side: tools/modes_check.py). $7F:FCA0 block.
+E_CARDS = (0x0D, 0x11, 0x18, 0x10, 0x17, 0x1C, 0x23, 0x24, 0x27, 0x25, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F, 0x30)   # features/modes.py CARDS
 BRUSH = 0x1FCA3                         # 2 = a Boss Rush runs
 SEAT_OBJ, SEAT_ST, SEAT_SHIELD = 0x17FA, 0x15A2, 0x170A
-RULES = {"easy": (0, 9, 0), "normal": (1, 9, 0), "hard": (2, 3, 0), "hardcore": (3, 0, 0), "rush": (1, 0, 2)}
+RULES = {"easy": (0, 9, 0), "normal": (1, 9, 0), "hard": (2, 3, 0), "hardcore": (3, 0, 0), "rush": (1, 0, 2),
+         "endless": (1, 0, 2), "endless_easy": (1, 0, 2)}
+ENDLESS = 0x1FCE0                       # asm/modes.asm !EN, !ROUND (word), !SEED (word), !EASY
 
 
 def _kill(k, seats):
@@ -6463,7 +6466,68 @@ def _kill(k, seats):
     return st
 
 
+def endless_scenarios(level):
+    """4 players in the Endless mode, on round 4 (`one`, `all`) or 10 (`boss`): who comes back when."""
+    def setup(rounds):
+        return ([[1, "poke", DIFF, 1], [1, "poke", BRUSH, 2], [1, "poke", BRUSH + 4, 15], [1, "poke", 0x1FCDC, 15], [1, "poke", 0x1D23, 0]]
+                + [[1, "poke", ENDLESS + i, v] for i, v in enumerate((1, rounds, 0, 0x34, 0x12, int(level == "endless_easy")))])
+
+    def look(k, n):
+        return [[k, "read", f"{n}_o", SEAT_OBJ, 4], [k, "read", f"{n}_s", SEAT_ST, 4], [k, "read", f"{n}_m", 0x1031, 1],
+                [k, "read", f"{n}_r", ENDLESS, 9], [k, "read", f"{n}_w", 0x1D23, 1]]
+    win = [[740, "poke", 0x1D1A, 0x40], [740, "poke", 0x1D1E, 4]]
+    out = [Scenario(n, 1230, steps=setup(r) + _kill(200, (1,)) + look(620, "wait") + [[630, "pad", 1, "start", 4]] + look(730, "start") + win
+                    + look(1220, "next"), invincible=False) for n, r in (("one", 3),) + ((("boss", 9),) if level == "endless" else ())]
+    out.append(Scenario("all", 900, steps=setup(3) + _kill(200, (0, 1, 2, 3)) + look(890, "end"), invincible=False))
+    return out
+
+
+def endless_eval(level):
+    def ev(logs, boot, tag):
+        res = Result()
+        alive = lambda l, n: [not (a | b) & 0x80 for a, b in zip(l.value(f"{n}_o"), l.value(f"{n}_s"))]
+        others, everyone = [True, False, True, True], [True] * 4
+        for n in ("one", "boss") if level == "endless" else ("one",):
+            l = logs.get(n)
+            if not res.ok(f"{level}, 4 players, {n}: ran", l, ""):
+                continue
+            res.ok(f"{level}, {n}: P2 fell: out, with Start too", alive(l, "wait") == alive(l, "start") == others, f"{alive(l, 'wait')} {alive(l, 'start')}")
+            back = level == "endless_easy" or n == "boss"
+            got = alive(l, "next")
+            m, r = l.value("next_m")[0], l.value("next_r")
+            res.ok(f"{level}, {n}: the next round, P2 {'back' if back else 'still out'}", got == (everyone if back else others)
+                   and r[1] == (10 if n == "boss" else 4) and m in E_CARDS, f"{got} rounds {r[1]} stage {m:02X}")
+            res.ok(f"{level}, {n}: the pace of that round", r[6] == 5 * r[1], f"{r[6]}")
+        l = logs.get("all")
+        if res.ok(f"{level}: everybody falls: ran", l, ""):
+            res.ok(f"{level}: ... the end: its menu, 3 rounds", l.value("end_m")[0] == 3 and l.value("end_r")[1] == 3,
+                   f"mode {l.value('end_m')[0]:02X} {l.value('end_r').hex()}")
+        return res
+    return ev
+
+
+def endless_exit_scenarios(scenarios):
+    """A stage's own exit (its suite's scenarios) with an Endless run on, round 4."""
+    pokes = [[1, "poke", a, v] for a, v in ((BRUSH, 2), (BRUSH + 4, 15), (0x1FCDC, 15), (ENDLESS, 1), (ENDLESS + 1, 3), (ENDLESS + 2, 0),
+                                            (ENDLESS + 3, 0x34), (ENDLESS + 4, 0x12), (ENDLESS + 5, 1), (ENDLESS + 6, 15))]
+    for s in scenarios:
+        s.steps = pokes + list(s.steps)
+    return scenarios
+
+
+def endless_exit_eval(stage):
+    def ev(logs, boot, tag):
+        res = Result()
+        last = [l.modes[-1][1] for l in logs.values() if any(m != stage for _, m in l.modes)]
+        res.ok(f"Endless: {STAGES[stage]}'s own exit goes to the next round's stage", bool(last) and all(m in E_CARDS for m in last),
+               " ".join(f"{m:02X}" for m in last) or f"never left ({', '.join(logs) or 'no log'})")
+        return res
+    return ev
+
+
 def rules_scenarios(level):
+    if level.startswith("endless"):
+        return endless_scenarios(level)
     diff, lives, br = RULES[level]
     setup = [[1, "poke", DIFF, diff], [1, "poke", BRUSH, br], [1, "poke", BRUSH + 1, 0], [1, "poke", 0x1D23, lives]]
 
@@ -6472,7 +6536,10 @@ def rules_scenarios(level):
                 [k, "read", f"{n}_m", 0x1031, 1]]
     one = setup + _kill(200, (1,)) + [[k, "read", f"d{k}", SEAT_OBJ + 1, 1] for k in range(256, 300)] + look(620, "wait") + [[630, "pad", 1, "start", 4]] + look(720, "start")
     out = [Scenario("one", 730, steps=one, invincible=False)]
-    if level != "easy":
+    if level == "easy":                 # (enemy 5's hits set to 7: a stage started again would set them to 0)
+        out.append(Scenario("all", 620, steps=setup + [[190, "poke", 0x1667, 7]] + _kill(200, (0, 1, 2, 3)) + look(610, "end")
+                            + [[610, "read", "mark", 0x1667, 1]], invincible=False))
+    else:
         out.append(Scenario("all", 1100, steps=setup + _kill(200, (0, 1, 2, 3)) + look(1090, "end")
                             + [[1090, "read", "load", 0x1662, 4], [1090, "read", "loadb", 0x4EBD, 4], [1090, "read", "loadf", 0x17CA, 4]],
                             invincible=False))
@@ -6480,6 +6547,9 @@ def rules_scenarios(level):
 
 
 def rules_eval(level):
+    if level.startswith("endless"):
+        return endless_eval(level)
+
     def ev(logs, boot, tag):
         res = Result()
         diff, lives, br = RULES[level]
@@ -6501,6 +6571,10 @@ def rules_eval(level):
         res.ok(f"{level}: P2's Start: {'in the game' if back else 'still out'}"
                + (", one life of the party's less" if level == "hard" else ""),
                got["start"] == ([True] * 4 if back else others, lives - (level == "hard"), 0x0D), str(got["start"]))
+        if level == "easy" and res.ok("easy: everybody dies at once: ran", logs.get("all"), ""):
+            l = logs["all"]
+            res.ok("easy: ... all four back at once, the same stage goes on", alive(l, "end") == [True] * 4 and l.value("mark")[0] == 7
+                   and l.value("end_m")[0] == 0x0D, f"{alive(l, 'end')}, enemy 5's hits {l.value('mark')[0]} (7: not started again)")
         if level != "easy" and res.ok(f"{level}: everybody dies: ran", logs.get("all"), ""):
             l = logs["all"]
             mode, left = l.value("end_m")[0], l.value("end_l")[0]

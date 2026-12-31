@@ -119,13 +119,17 @@ Super Bomberman 6: SNES ROM hack of *Super Bomberman 5 (USA)*. See README.md
 * OAM builder (`features/oam.py` + `asm/oam.asm`): SB5's loops over objects and sprites rewritten (~40 % less time, same OAM), every stage.
   Empty mappings must skip the piece loop. Decrementing zero wraps and overwrites the tasks after OAM (Poyo SFX regression).
 * Title menus as Unity's: `features/options.py` (menu `$1036` 0 = GAME MODES / ACHIEVEMENTS / OPTIONS, 5 = GAME
-  MODES -> NORMAL GAME / BATTLE GAME, 3 = OPTIONS: DISCORD -> QR code from `assets/options/discord_qr.png`, RESET
+  MODES -> NORMAL GAME / BATTLE GAME / ENDLESS (/ BOSS RUSH), 3 = OPTIONS: DISCORD -> QR code from `assets/options/discord_qr.png`, RESET
   SAVE -> Unity's confirm box; 4 = QR / box; BG3 set 5 arrangements 6-12); new options go in OPTIONS. SB5's Options,
   Sound Test and Password screens are freed (mode 7 runs the credits and returns to the title, `$0B` is the achievements scene). Scripts
   that walk the title press A twice (menu 0 then 5) and set `$7F:FD82` = `$FFFF` (no locked character).
 * Difficulties and Boss Rush: `features/modes.py` + `asm/modes.asm` (Unity's rules and unlocks; fixed entry table `sb6/mdtable.py`, `!MD_<NAME>` in every
   source; state `$7F:FCA0`, battery RAM `$30:7F10`); a new enemy with its own routine is made faster on HARD by `actor` (a second step, only
   early in the pass). `qa_check.py modes rules`, `COOP4_DIFF=2 python tools/coop4_check.py`; docs/ROM_MAP.md "Difficulties and Boss Rush".
+* Endless mode: second half of `asm/modes.asm` (region `endless`, same bank; its window in `features/modes.py` `build_endless`), on the Boss Rush's states and hooks with
+  `!EN` = 1: shuffled campaign stages, a boss every tenth, pace `!FRAC` (`actor`, `eenemy`), records and the kept run in battery RAM `$30:7F60`. Second steps (HARD's too)
+  stop for 30 frames after a late one (`!COOL`). Its rooms (other pillars / walls, enemies' starts, soft blocks) are made and checked by the build:
+  `features/rooms.py` (`STAGES`: update it when a stage's map, ids or enemies change), `room*` in the asm. `qa_check.py modes rules endless rooms`, `COOP4_ENDLESS=40 python tools/coop4_check.py`; docs/ROM_MAP.md "Endless mode".
 * Packed data (`features/unpack.py`, `asm/unpack.asm`, `sb6/pack.py`): graphics a screen / stage only needs once it is loaded are stored packed and opened
   in `$7F:1000-$DFFF` while it is black, never during play. New per-stage graphics go through `unpack.stage_put`, a screen's through `unpack.wram` + `store`;
   `qa_check.py wram` proves nobody else writes there.
@@ -312,7 +316,7 @@ exec callback at `$C0:0AF9` (end of the pad reader).
   history; `phrase_pcm` cuts the WAV to whole phrases, so that a bar is a whole number of chunks; the playlist goes
   into the segment table). Title (`TITLE_PHRASE`,
   8 x): 292 -> 253 KB. The save file
-  and Battle menus are Hudson songs since 2026-12-30 (`tools/compose_menus.py`, `savem` / `battlem`, three versions each, `SB6_SONGS`). New streamed music: measure the WAV's phrase
+  and Battle menus are Hudson songs since 2026-12-30 (`tools/compose_menus.py`, `savem` / `battlem`, three versions each, a / a approved by the owner, `SB6_SONGS`). New streamed music: measure the WAV's phrase
   period first, make A/B WAVs, the owner listens.
 * The title intro's sounds (pan, drops) are one pre-mixed stream in bank
   `$FC`; `PAN_LEAD_FRAMES` is the measured wait from its start to the pan.

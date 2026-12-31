@@ -565,6 +565,31 @@ label:                              ; STAGE w-s -> !lbuf (rows LROW/+1, columns 
     pha
     phk
     plb
+    jsl !MD_ROUND                   ; an Endless round: ROUND n
+    bcc .stage
+    rep #$10
+    ldx #$0000
+-   lda.w rtop,x
+    sta.l !lt,x
+    lda.w rbot,x
+    sta.l !lb,x
+    inx
+    cpx #$000C
+    bne -
+    sep #$10
+    ldx #$0C
+    lda.l !EN_RD
+    cmp #$0D
+    beq +
+    jsr .digit
++   lda.l !EN_RD+1
+    cmp #$0D
+    beq +
+    jsr .digit
++   lda.l !EN_RD+2
+    jsr .digit
+    jmp .count
+.stage:
     lda.l $7E102F                   ; SB5 writes the digits ($1CB7, $1CB9-$1CBA) for stages $0D-$66 only
     cmp #$67
     bcc .num
@@ -683,6 +708,10 @@ label:                              ; STAGE w-s -> !lbuf (rows LROW/+1, columns 
     inx
     rts
 
+rtop:
+    dw !RTOP
+rbot:
+    dw !RBOT
 bossnum:                            ; stage $67 + i: world << 4 | stage (0 = none)
     db !BOSSNUM
 bossend:
@@ -729,6 +758,44 @@ intro_tick:
     rtl
 
 intro_label:
+    jsl !MD_ROUND
+    bcs .round
+    jmp .stage
+.round:                             ; ROUND n (set 4 $C7, then SB5's digits, 2 wide each)
+    lda #$0A                        ; first column: centred on 16, 7-9 cells
+    pha
+    sta $1D28
+    lda #$0E
+    sta $1D2A
+    lda #$C7
+    jsl $C00009
+    lda $01,s
+    clc
+    adc #$06
+    sta $01,s
+    ldx #$00
+-   lda.l !EN_RD,x
+    cmp #$0D
+    beq +
+    phx
+    pha
+    lda $03,s
+    sta $1D28
+    inc a
+    sta $03,s
+    lda #$0E
+    sta $1D2A
+    pla
+    clc
+    adc #$EA
+    jsl $C00009
+    plx
++   inx
+    cpx #$03
+    bne -
+    pla
+    rtl
+.stage:
     lda.l $7E102F
     asl a
     tax

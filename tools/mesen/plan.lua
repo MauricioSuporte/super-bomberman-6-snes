@@ -29,7 +29,7 @@ local watch, lastw = nil, nil
 local seats = {}
 -- the battery RAM as a new cartridge (SB5 and asm/modes.asm set theirs up again), then SRAM0
 for i = 0, 0x1FF do emu.write(i, 0, SR) end
-for i = 0x1F00, 0x1F5F do emu.write(i, 0, SR) end
+for i = 0x1F00, 0x1FBF do emu.write(i, 0, SR) end
 local s0 = os.getenv("SRAM0")
 if s0 then for i, b in ipairs(unhex(s0)) do emu.write(0x1F00 + i - 1, b, SR) end end
 emu.addEventCallback(function()

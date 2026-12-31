@@ -47,6 +47,7 @@ INSET = 2                   # pixels between the cell edge and the frame
 PAL_FRAME = 6
 LABEL_ROW = 11              # STAGE w-s over SB5's WORLD w - ss (rows 11-12, columns 4-27 rewritten)
 PAL_LABEL = 1               # WORLD's green; the digits and "-" are SB5's own (tiles $82-$8C / $92-$9C)
+ROUND_TOP = [0xEC, 0x82, 0xED, 0xEE, 0xEF]   # R O U N D (O = the digit 0; bottoms + $10): an Endless round's label
 LABEL_TILE = 0xA6           # S T A G E in SB5's stage font (features/world1.py puts them there; bottoms + $10)
 # 8 x 16 letters in the style of SB5's big digits: 2-pixel strokes inside a 1-pixel dark outline (4-neighbour: rounded corners)
 LETTERS = {
@@ -58,6 +59,12 @@ LETTERS = {
           "##..##", "##..##", "######", "######"],
     "E": ["######", "######", "##....", "##....", "##....", "##....", "#####.", "#####.", "##....", "##....",
           "##....", "##....", "######", "######"],
+    "R": ["#####.", "######", "##..##", "##..##", "##..##", "##..##", "#####.", "#####.", "##..##", "##..##",
+          "##..##", "##..##", "##..##", "##..##"],
+    "U": ["##..##"] * 12 + ["######", ".####."],
+    "N": ["##..##", "##..##", "##..##", "###.##", "###.##", "###.##", "######", "######", "##.###", "##.###",
+          "##.###", "##..##", "##..##", "##..##"],
+    "D": ["#####.", "######"] + ["##..##"] * 10 + ["######", "#####."],
 }
 
 
@@ -268,6 +275,8 @@ def apply(rb):
             "LEFT": f"${fw['l']:04X}",
             "RIGHT": f"${fw['r']:04X}", "BLANK": f"${BLANK:04X}",
             "LS0": f"${0x2000 | PAL_LABEL << 10 | LABEL_TILE:04X}",
+            "RTOP": ",".join(f"${0x2000 | PAL_LABEL << 10 | t:04X}" for t in ROUND_TOP) + f",${BLANK:04X}",
+            "RBOT": ",".join(f"${0x2000 | PAL_LABEL << 10 | t + 0x10:04X}" for t in ROUND_TOP) + f",${BLANK:04X}",
             "BOSSNUM": ",".join(f"${b:02X}" for b in boss_numbers()), "INTROBOSS": f"${INTRO_BOSS:02X}", "HALL": "$33",
             "RAINP": f"${world3.SYMS['w3s_rainp']:06X}",
             "LVRAM": f"${BG3_MAP + 32 * LABEL_ROW:04X}", "LC0": str(LEFT + 1), "LC1": str(RIGHT - 1)}

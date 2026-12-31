@@ -33,6 +33,7 @@ INTRO_ARC = 0x4D              # set 3: stage intro / HUD font, VRAM $5400 (tile 
 MAP_ARC = 0x0D                # set 3: world map label font, VRAM $5000, raw
 INTRO_ARR = 0xE0              # set 4 arrangement "ZONE  -" -> "STAGE  -"
 INTRO_TOP = [0xA6, 0xA7, 0xA8, 0xA9, 0xAA]   # S T A G E (bottoms + $10)
+ROUND_ARR = 0xC7              # set 4 arrangement: "ROUND" (the slot of SB5's freed Password $C7), Endless
 DASH_ARR = 0xC6               # set 4 arrangement: "-" alone (the slot of SB5's freed Password $C6)
 PAL_INTRO = 1                 # the letters' BG3 palette (SB5's ZONE / WORLD green)
 
@@ -145,6 +146,14 @@ def text(rb, base_rom, out_dir):
         top, bot = pause.big_letter(pause.LETTERS[c])
         font[(t - 0x80) * 16:(t - 0x7F) * 16] = top
         font[(t + 0x10 - 0x80) * 16:(t + 0x10 - 0x7F) * 16] = bot
+    font += bytes(0x800 - len(font))                             # (tiles $F7-$FF: nothing else there)
+    for c, t in zip("ROUND", pause.ROUND_TOP):                   # an Endless round's letters (O = the digit 0)
+        if c != "O":
+            top, bot = pause.big_letter(pause.LETTERS[c])
+            for o, x in ((t, top), (t + 0x10, bot)):
+                if any(font[(o - 0x80) * 16:(o - 0x7F) * 16]):
+                    raise BuildError(f"tile ${o:02X} of the stage intro font is in use")
+                font[(o - 0x80) * 16:(o - 0x7F) * 16] = x
     for t in (0xAB, 0xBB):                                       # ZONE's last column
         font[(t - 0x80) * 16:(t - 0x7F) * 16] = bytes(16)
     # old font data: nothing else names it (one archive entry; the stock OBJ sheet table copy is freed); the
@@ -154,7 +163,7 @@ def text(rb, base_rom, out_dir):
                 "freed SB5 stage intro font with ZONE (set 3 archive $4D, LZ); its first byte stays")
     new_src = rb.alloc([r for r in ("free_d5_font", "free_d5", "bulk") if r in rb.regions], lz.compress(bytes(font)),
                        "STAGE: stage intro font (set 3 archive $4D)")
-    rb.patch(ea, e, bytes([0x00, 0x54, 0x70, 0x07, new_src & 0xFF, (new_src >> 8) & 0xFF, new_src >> 16, 0x03]),
+    rb.patch(ea, e, bytes([0x00, 0x54, 0x00, 0x08, new_src & 0xFF, (new_src >> 8) & 0xFF, new_src >> 16, 0x03]),
              "STAGE: set 3 archive $4D = the font with STAGE")
 
     # ---- the intro arrangement: STAGE (5), gap, gap (the world digit), dash; asm/pause.asm intro_label places it
@@ -181,6 +190,15 @@ def text(rb, base_rom, out_dir):
     if d >> 16 != tab >> 16:
         raise BuildError("dash arrangement outside the set 4 bank")
     rb.patch(dslot, old, bytes([d & 0xFF, (d >> 8) & 0xFF]), "STAGE: set 4 arrangement $C6 = the dash")
+
+    # "ROUND " (6 x 2), asm/pause.asm intro_label puts the digits after it
+    rw = [letter | t for t in pause.ROUND_TOP] + [0x2080] + [letter | t + 0x10 for t in pause.ROUND_TOP] + [0x2090]
+    rnd = bytes([6, 2, 0, 0, 0]) + lz.compress(bytes(w & 0xFF for w in rw)) + lz.compress(bytes(w >> 8 for w in rw)) + bytes(1)
+    r_ = rb.alloc("free_e2", rnd, "ROUND: an Endless round's intro arrangement (set 4 $C7)")
+    if r_ >> 16 != tab >> 16:
+        raise BuildError("ROUND arrangement outside the set 4 bank")
+    rslot = tab + 2 * (ROUND_ARR - 1)
+    rb.patch(rslot, bytes(rb.d[off(rslot):off(rslot) + 2]), bytes([r_ & 0xFF, r_ >> 8 & 0xFF]), "ROUND: set 4 arrangement $C7")
 
     # ---- world map label (archive $0D, raw): tiles 1-8 / $11-$18
     ma = _entry(rb, SET3, MAP_ARC)

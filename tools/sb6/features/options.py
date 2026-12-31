@@ -2,7 +2,7 @@
 
 SB5's title menu (menu `$1036` = 0: NORMAL GAME / BATTLE GAME / OPTIONS) becomes Unity's main menu, GAME MODES /
 ACHIEVEMENTS / OPTIONS (set 5 arrangement 8, drawn where SB5 drew its set 4 arrangement 5):
-* GAME MODES: menu 5 (arrangement 9: NORMAL GAME / BATTLE GAME); SB5's own checks of menu 0 items 0 / 1
+* GAME MODES: menu 5 (arrangement 9: NORMAL GAME / BATTLE GAME / ENDLESS, 13 with BOSS RUSH); SB5's own checks of menu 0 items 0 / 1
   (players menu / Battle) test menu 5 now. B: the title menu. B in the players menu: GAME MODES.
 * ACHIEVEMENTS: the scene, mode `$0B` (features/achievements.py); back on the title with the cursor on it
   (`$0199` = 2, asm/title_anim.asm `s_wait`).
@@ -51,8 +51,8 @@ SB5_LETTERS = {"I": (0x2128, 0x2127), "S": (0x2129, 0x212B), "O": (0x2116, 0x211
                "P": (0x2117, 0x212A)}
 SUB_W = 12                        # menu arrangements' width (ACHIEVEMENTS)
 # Unity's TitleScreenController menus (Main, GameModes, Options) as far as the hack has them
-MENUS = {"top": ("GAME MODES", "ACHIEVEMENTS", "OPTIONS"), "modes": ("NORMAL GAME", "BATTLE GAME"),
-         "rush": ("NORMAL GAME", "BATTLE GAME", "BOSS RUSH"),   # once the Boss Rush is open (features/modes.py)
+MENUS = {"top": ("GAME MODES", "ACHIEVEMENTS", "OPTIONS"), "modes": ("NORMAL GAME", "BATTLE GAME", "ENDLESS"),
+         "rush": ("NORMAL GAME", "BATTLE GAME", "ENDLESS", "BOSS RUSH"),   # once the Boss Rush is open (features/modes.py)
          "options": ("DISCORD", "RESET SAVE")}
 
 # SB5's menu block (title.py moves it up 7 rows, coop.py makes it 8 rows high): FF 91 x y w h layer.
@@ -252,12 +252,12 @@ def apply(rb, title_set, scene_record):
         return MENU_CLEAR + draw(arr) + _set(0x1036, m) + _set(0x1032, item) + _set(0x1037, last) + cursor_y
 
     md = lambda n, fill=b"": bytes([0xFF, 0x1A, 0xF3, n]) + fill          # asm/modes.asm
-    three = menu(ARR_RUSH, MODES, 0, 2)
-    two = menu(ARR_MODES, MODES, 0, 1)
-    open_modes = md(0x33) + bytes([0x49, len(three) + 2]) + three + bytes([0x45, len(two)]) + two
-    # GAME MODES' items: 0 / 2 (NORMAL GAME / BOSS RUSH) both open the players menu; the op keeps which one
+    four = menu(ARR_RUSH, MODES, 0, 3)
+    three = menu(ARR_MODES, MODES, 0, 2)
+    open_modes = md(0x33) + bytes([0x49, len(four) + 2]) + four + bytes([0x45, len(three)]) + three
+    # GAME MODES' items: 0 / 2 / 3 (NORMAL GAME / ENDLESS / BOSS RUSH) all open the players menu; the op keeps which one
     rb.patch(0xC718AF, bytes.fromhex("5D 32 10 86 00"), md(0x34, b"\x00"),
-             "title: BOSS RUSH is GAME MODES' item 2 (asm/modes.asm)")
+             "title: ENDLESS and BOSS RUSH are GAME MODES' items 2 and 3 (asm/modes.asm)")
     open_opts = menu(ARR_OPTIONS, SUBMENU, 0, 1)
     # ACHIEVEMENTS: the scene (as SB5's OPTIONS did: flag 6, the mode, then the task waits for the fade-out)
     # ($1036 = 4 on the way back: the call site ends the task at $C7:1AA3 as SB5's OPTIONS did)

@@ -29,7 +29,7 @@ def wram(size, base=UNPACK_BASE):
 
 def _regions(rb):
     """The regions with most room first (the bank-bound ones left alone)."""
-    names = [n for n in rb.regions if not n.startswith(("bank81", "free_81", "e3_", "c0", "c7", "objmap", "bulk", "modes", "unpack"))]
+    names = [n for n in rb.regions if not n.startswith(("bank81", "free_81", "e3_", "c0", "c7", "objmap", "bulk", "modes", "endless", "unpack"))]
     return sorted(names, key=lambda n: -rb.regions[n].free())
 
 

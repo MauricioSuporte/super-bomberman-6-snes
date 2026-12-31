@@ -20,6 +20,7 @@ build if any byte is not `$FF` in the base ROM. Allocations are listed in
 | `$FD:0000-$FF:FFFF` | 192 KB | `music_fd`, `music_fe`, `music_ff`: 2-4's enemy code and records (`music_fe`), songs, packed stage blocks. |
 | `$D2:0000-$D2:14FF` | 5376 B | `modes`: `asm/modes.asm` (difficulties, Boss Rush); starts with a table of `JML`s at fixed addresses (`tools/sb6/mdtable.py`). SB5's padding. |
 | `$D2:1500-$D2:17FF` | 768 B | `unpack`: `asm/unpack.asm` (packed data -> `$7F`), its table of stage blocks. SB5's padding. |
+| `$D2:1800-$D2:21FF` | 2560 B | `endless`: the Endless mode (second half of `asm/modes.asm`, same bank); ~140 B left. Its rooms' table (17 KB, `features/rooms.py`) is in `free_eb`. SB5's padding. |
 | `$EC:0000-$EF:FFFF` | 256 KB | `stream_ec`..`stream_ef`: bomber poses streamed one by one (DMA sources, `asm/bombers.asm`). `stream_ef` currently holds the parts of Super Bomberman 2's sound RAM image the ZONE2 world map music plays (19 KB stored: the samples shared with 2-1's song and the accept recording are read from elsewhere, `world_map.sound` `DRIVERS` keep), `stream_ed` the Hudson upload list of World 1's 1-1 music (SB1's song, 27.7 KB: sequence + samples, `sb1_music.py`). |
 | `$F0:0000-$F2:FFFF` | 192 KB | `obj_f0`..`obj_f2`: OBJ sheets (raw 4bpp, 1 KB strips aligned to `$400`: bomber, Louie sheets recolored for palette entries 1-7) and the relocated OBJ sheet table (`tools/sb6/objsheets.py`). |
 | `$F3:8000-$F3:FFFF` | 32 KB | `objmap`: sprite mappings and bomber animation scripts, addressed as bank `$B3` (the OAM builder needs WRAM in the data bank). |
@@ -186,6 +187,7 @@ leaves 25 bytes in `free_d6`). ~517 KB stays free in all regions; `free_c8_sheet
 |---|---|
 | `$7F:1000-$7F:DFFF` | Unpacked data (`tools/sb6/features/unpack.py`, `asm/unpack.asm`): nothing else writes it on any screen or stage (measured with 4 players on the 22 stages and in a pause: `qa_check.py wram`). A stage: its own block from `$1000` (at most ~37 KB), the HUD's at `$A200-$DFFF`. A screen (title, picker, achievements, map, Boss Rush / difficulty windows) opens its own from `$1000`. Opened only while the screen is black or the stage loads, read from there as it was read from ROM. A new user of this area goes through `unpack.wram` / `stage_put`. |
 | `$7F:FC94-$7F:FC9B` | `asm/unpack.asm`: scratch. |
+| `$7F:FCE0-$7F:FCF7` | the Endless mode (`asm/modes.asm`): `+$00` on, `+$01` rounds won (word), `+$03` seed (word), `+$05` Easy, `+$06` pace, `+$07` extra hits, `+$08` pace counter, `+$09` new record, `+$0A` the round's 3 digits, `+$0D` hard bosses, `+$0E` first stage, `+$0F` its window's state, `+$10` scratch (2 words), `+$14` stage frames without second steps (HARD too), `+$15` the round's room (word: its record), `+$17` its enemies placed (bits). |
 | `$7F:FCA0-$7F:FCDF` | difficulties and Boss Rush (`asm/modes.asm` `!W`, names there): `+$00` `$5AA5` once set up, `+$02` difficulty (0 EASY .. 3 HARDCORE), `+$03` Boss Rush (0 off, 1 its menu, 2 running, 3 its end), `+$04` its difficulty, `+$05` hard bosses, `+$06` New Game's file, `+$07` seats taking part, `+$08` seats that died, `+$09` the run's frames (3 bytes), `+$0D` the run's place, `+$24` 24 bytes: bank of the enemies that take a second step on HARD, `+$3C`, `+$3D` the run's seats / list. |
 | `$7F:E000-$7F:E687` (title only) | the animated title's copies used by its opening (`asm/title_anim.asm`). |
 | `$019C` | 1 = a menu's Hudson song plays (`asm/title_music.asm` `!mm`): `$010A` = 2 save menu, 3 Battle menus, 4 battle start. |
@@ -276,7 +278,7 @@ lo + hi + `$5A`, its complement; any other content reads as no achievement. Save
 runs SB5's own init (`$C0:4804`: signature, files) and saves the block with no achievement.
 `$30:7F10-$30:7F5E`: difficulties and Boss Rush (`asm/modes.asm` `!S`): signature, each file's difficulty (3 bytes), the best
 three times of each difficulty with normal / hard bosses (4 x 2 x 3 x 3 bytes, frames), a sum and its complement; other
-content = NORMAL files, no time. HARDCORE's GAME OVER empties SB5's file and blocks the save SB5 makes afterwards (`no_save`).
+content = NORMAL files, no time. `$30:7F60-$30:7F94`: the Endless mode (`!X`): "EN", records alone / with friends (rounds, frames), the kept run, a sum and its complement. HARDCORE's GAME OVER empties SB5's file and blocks the save SB5 makes afterwards (`no_save`).
 
 ## ARAM (sound RAM)
 
