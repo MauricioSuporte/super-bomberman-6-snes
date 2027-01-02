@@ -127,7 +127,7 @@ Super Bomberman 6: SNES ROM hack of *Super Bomberman 5 (USA)*. See README.md
 * Difficulties and Boss Rush: `features/modes.py` + `asm/modes.asm` (Unity's rules and unlocks; fixed entry table `sb6/mdtable.py`, `!MD_<NAME>` in every
   source; state `$7F:FCA0`, battery RAM `$30:7F10`); a new enemy with its own routine is made faster on HARD by `actor` (a second step, only
   early in the pass). `qa_check.py modes rules`, `COOP4_DIFF=2 python tools/coop4_check.py`; docs/ROM_MAP.md "Difficulties and Boss Rush".
-  Its menu's song = `rushm` (`midi_song.RUSH_VERSION` a / b / c, a in the ROM until the owner chooses).
+  Its menu's song = `rushm` (`midi_song.RUSH_VERSION` a / b / c; a chosen by the owner).
 * Arenas (`features/arena.py`, `arena_rooms.py`, `gimmicks.py`, `asm/arena.asm`): one engine for Battle Mode's 24 stages x 5 layouts (Unity's: art, mechanisms,
   unlocks, songs), the made rooms and the creator's stages; metatile ids mean the same in every theme. A new mechanism = a `Piece` + an `E_*` effect
   in `gm_lit`, or a routine of `gm_task` (list its stage in `gimmicks.head`); sprites of its own in `ar_oam`. Look at a layout: `tools/mesen/arena_shot.lua`; all 120: `tools/battle_check.py [stage | stage-layout ...]` (fps, starts; `FIVE=1` = 5 bombers).

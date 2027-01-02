@@ -2246,6 +2246,7 @@ HUD: `hud_load` runs before the stage init, so it opens its own block (`!UNPACKH
 * 3-6's enemies are Unity's (Gurun, MechaBomb, Machinda, Dash: types `$5C`, `$5B`, `$5D`, `$5E`); SB5's `$19` / `$1A` are no longer there.
 * `$7E:012A` is 4 on every stage whoever plays (a seat may join): `e4_spawn` counts the seats' objects to leave the Fishman (3-3) and the
   Faroh (3-4) out with 4 seats (42 / 41 fps with them, 54 / 56 without). 3-4's Crawler too (`coop4_check.py 2E`: 43 fps with it, 58 without). Known: `portal` `w3play` still finds one second at 43 fps in 3-4 (4 seats bombing while both cores open: the web's pieces); 3-5 49-54 fps. Before, nobody ever met them.
+  3-4 stays with 2 enemies at 4 players for now (the owner, 2027-01-02).
   Checks: `qa_check.py portal --tag=w3foes`.
 
 * 3-3 .. 3-6 in Unity's colors (2027-01-01): `sb1_stages` `fit`: the pictures keep Unity's own 5-bit colors (`tools/unity_room3.py`
