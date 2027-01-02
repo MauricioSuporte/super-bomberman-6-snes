@@ -115,6 +115,42 @@ def battle():
     yield "back on the workbench", got["back"] == got["kept"] and notes[-1] == "done", "; ".join(notes[-3:])
 
 
+def _passage(way, steps, name):
+    p = NEW % "" + paint(*way) + draft("kept") + f"menu {ROW['TEST']}\nwait 60\n" + FIELD + map_("field") + "get out 7E1122 48\nwait 300\n"
+    p += "poke 7E17CA 04\npoke 7E4EBD 05\npoke 7E167A 40\npoke 7E4ED5 02\n" + steps      # (fire 4, 5 bombs, the kick)
+    got, notes = run(name, p)
+    return got, lambda w: [v[2] for k, v in got.items() if k.startswith(w + ".")], notes
+
+
+@case
+def passage():
+    """A way out of a side and in by the other (Unity's StageEdgePassages): on foot, a kicked bomb, fire, shut at sudden death."""
+    eyes = lambda cells: "".join(f"watch c{c:02X} 7E{0x1052 + c:04X}\n" for c in cells)
+    walk = lambda x, y, k, n: f"at 0 {x} {y}\nwait 6\ntrail {n} 1\nhold {k} 50\ntrail {n} 0\n"
+    got, _, _ = _passage((6, 3, "PASSAGE", 1), "vest 1\n" + walk(7, 1, "up", "u") + walk(7, 11, "down", "d"), "passage_v")
+
+    def steps(g, n):
+        s = [v[0] for k, v in g.items() if k.startswith(n) and k[len(n):].isdigit()]
+        return [c for i, c in enumerate(s) if not i or c != s[i - 1]]
+    yield "both ends are painted", got["kept"][16 + 6] == got["kept"][16 + 136] == gm.ID["pass"], ""
+    yield "the border is open there", got["field"][7] == got["field"][0xC7] == gm.ID["passB"], ""
+    yield "nothing goes past it", all(b & 0x80 for b in got["out"][:16]) and all(b & 0x80 for b in got["out"][32:48]), got["out"].hex()
+    yield "out at the top, in at the bottom", steps(got, "u")[:4] == [0x17, 0x07, 0xC7, 0xB7], bytes(steps(got, "u")).hex()
+    yield "out at the bottom, in at the top", steps(got, "d")[:4] == [0xB7, 0xC7, 0x07, 0x17], bytes(steps(got, "d")).hex()
+    got, seen, _ = _passage((4, 4, "PASSAGE", 0), "vest 1\n" + walk(1, 5, "left", "l") + walk(13, 5, "right", "r")
+                            + eyes((0x51, 0x50, 0x5E, 0x5D, 0x5C)) + "at 0 1 5\nwait 6\nkey a\nwait 4\nat 0 2 5\nwait 10\nhold left 24\nhold down 2\nwait 250\nunwatch\n"
+                            + "at 0 1 5\nwait 6\n" + eyes((0x50, 0x5E, 0x5D)).replace("watch c", "watch f") + "key a\nwait 6\nat 0 7 1\nwait 260\n", "passage_h")
+    yield "out on the left, in on the right", steps(got, "l")[:4] == [0x51, 0x50, 0x5E, 0x5D], bytes(steps(got, "l")).hex()
+    yield "out on the right, in on the left", steps(got, "r")[:4] == [0x5D, 0x5E, 0x50, 0x51], bytes(steps(got, "r")).hex()
+    yield "a kicked bomb rolls through", all(0x50 in seen(f"c{c:02X}") for c in (0x51, 0x50, 0x5E, 0x5D)), str({c: seen(f"c{c:02X}") for c in (0x50, 0x5E, 0x5D)})
+    yield "fire goes through, as far as it reaches", all(any(v & 7 and not v & 0x80 for v in seen(f"f{c:02X}")) for c in (0x50, 0x5E, 0x5D)), ""
+    # (1:02 left: hurry at 1:00)
+    got, seen, notes = _passage((4, 5, "PASSAGE", 0), "at 0 0 6\npoke 7E0E1E 01\npoke 7E0E1D 02\n" + eyes((0x60, 0x6E, 0x6D)) + "watch dead 7E15A2\n"
+                                "until 7E15A2 80 80 1500 dead\nwait 4\n" + map_("shut"), "passage_s")
+    yield "sudden death shuts both ends", got["shut"][0x60] == arena.border()[0x60] and got["shut"][0x6E] == arena.border()[0x6E], f"{got['shut'][0x60]:02X}"
+    yield "who is out there dies", any(v & 0x80 for v in seen("dead")) and seen("c6D")[-1] & 0x80 and "LATE" not in " ".join(notes), "; ".join(notes[-2:])
+
+
 @case
 def normal():
     p = NEW % "key down\n"

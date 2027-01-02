@@ -28,6 +28,7 @@ macro c0(addr)
 endmacro
 
 oam_loop:
+    jsl !STFIX                  ; (World 3's streamed enemies: asm/w3en.asm st_fix)
     ldy $049B
     jmp .test
 .blink:

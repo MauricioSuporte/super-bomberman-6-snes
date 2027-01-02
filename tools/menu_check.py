@@ -6,7 +6,7 @@ back, then a file -> the stage.
     python tools/menu_check.py          (also run by tools/qa_check.py, suite "menus")
 
 A second run (at the same time) opens the Battle Mode menus (their song, track 3), leaves them with B, opens them
-again and starts a battle (SB5's start jingle, track 4).
+again and starts a battle (no start jingle; its song once the countdown is over).
 
 Checks: every accept / back sound plays to its end (a screen's song is uploaded once the last sound has ended),
 the music of each screen (track: 1 title, streamed; 2 character selection and save files, without a pause
@@ -46,7 +46,7 @@ PADS = [("down", 1), ("down", 0), ("up", 1), ("down", 0)]
 PLAN = ["title", "start", "modes", "start", "players", "w10"] + [x for i, (b, _) in enumerate(PADS) for x in (b, "w10", f"mark:pads{i}")]
 PLAN += ["w10", "mark:title_accept", "start", "pick", "w20",
         "mark:pick_accept", "a", "ready", "oam:menu", "w10", "mark:menu_back", "b", "pick", "w20", "mark:color", "r", "w20",
-        "mark:pick_back", "b", "players", "w20", "start", "pick", "w20", "right", "w10", "right", "w20", "mark:pick_accept2", "a", "ready"]
+        "mark:pick_back", "b", "title", "w20", "start", "modes", "start", "players", "w20", "start", "pick", "w20", "right", "w10", "right", "w20", "mark:pick_accept2", "a", "ready"]
 for i in range(3):
     PLAN += [f"item:{i}", "w20", f"mark:open{i}", "a", "ready", f"oam:list{i}", "w10", f"mark:back{i}", "b", "ready",
              f"oam:back{i}"]
@@ -55,10 +55,8 @@ PLAN += ["item:0", "w20", "a", "ready", "w10", "mark:file", "stage", "w240", "ma
 # Battle Mode: 1300 frames idle in its menus (the music loops after 1074), B, then a battle
 BPLAN = ["title", "start", "modes", "down", "w20", "mark:battle_open", "start", "w100", "lit", "mark:battle_idle", "w1300",
          "mark:battle_back", "b", "title", "item:0", "start", "modes", "down", "w20", "start", "w100", "lit", "mark:battle_go",
-         "battle", "w200",
+         "battle", "w700",
          "mark:battle_on"]
-BATTLE_JINGLE = 70      # frames the battle's start jingle plays at least
-BATTLE_START_MAX = 200  # ... and at most from its request to the battle
 REST = 20               # frames a menu's song may be silent (a rest of all its voices)
 
 
@@ -277,8 +275,8 @@ def main():
     p = press_after("pick_back")
     n = sound_len(p) if p else 0
     check("B on the character selection: its sound plays to the end", n >= SFX_MIN, f"{n} frames")
-    lit = tl.first(p, lambda r: r["mode"] == 2 and r["menu"] == 1 and r["bright"] == 0x0F) if p else None
-    check("... back to the title's players menu", lit is not None, f"{lit - p if lit else '-'} frames")
+    lit = tl.first(p, lambda r: r["mode"] == 2 and r["menu"] == 0 and r["bright"] == 0x0F) if p else None
+    check("... back to the title's first menu", lit is not None, f"{lit - p if lit else '-'} frames")
     if lit:
         music("character selection -> title", p, lit, 1)
 
@@ -346,13 +344,9 @@ def main():
                  and r["v7"] == 1)
     check("... back to the title and its music", t is not None and playing(tl.at(t), 1), f"{t - p if t else '-'} frames")
     go = marks["battle_go"]
-    req = next((f for f, s in sounds if f > go and s == 0x0024), None)
     st = tl.first(go, lambda r: 0x74 <= r["mode"] < 0xA9)
-    on = [f for f, r in rows if req and req <= f < (st or 0) and r["track"] == 4 and r["v7"] == 1]
-    silent = next((f for f, r in rows if on and f > on[-1] and not r["v7"]), None)     # (rows = changes only)
-    check(f"battle start: SB5's start jingle plays at least {BATTLE_JINGLE} frames, the battle within {BATTLE_START_MAX}",
-          bool(on) and (silent or st) - on[0] >= BATTLE_JINGLE and st - req <= BATTLE_START_MAX,
-          f"request +{req - go if req else '-'}, on +{on[0] - req if on else '-'}, battle at +{st - req if st and req else '-'}")
+    check("battle start: without SB5's start jingle (the owner's call: the round's countdown has the voice)",
+          bool(st) and not [f for f, s in sounds if f > go and s == 0x0024], f"battle at +{st - go if st else '-'}")
     end_at = tl.at(marks["battle_on"])
     song = [s for f, s in sounds if st and f >= st and s >> 8 == 0]
     check("... the battle plays its own song (Hudson's driver back)", end_at["active"] == 0 and end_at["mm"] == 0 and bool(song),

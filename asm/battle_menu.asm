@@ -1,15 +1,16 @@
 ; Battle Mode's menus (tools/sb6/features/battle_menu.py has the overview and makes every table).
 ; Script op FF 1A FB n (pick_op): $10 set-up in forced blank, $11 the menus until they leave ($1037: 1 the title, 2 the
 ; character select, 3 the battle), $12 back from the character select, $13 BATTLE START blinks (sleeps), $14 the choices go
-; to SB5's battle. bm_nmi (from pick_nmi) sends one piece a frame, only what changed.
-; Layers: BG2 Unity's screen, BG1 the stages' miniatures, BG3 the texts; maps built in $7F.
+; to SB5's battle. What changes is queued (`push`, `queue`) and sent by bm_nmi (from pick_nmi), !BUDGET bytes a frame; the pads
+; wait for it. Layers: BG2 Unity's screen (tools/sb6/menubg.py: its two pictures are only other colors; a new title goes to the
+; tiles and the map not shown), BG1 the stages' pictures (features/battle_minis.py), BG3 the texts; maps built in $7F, where the
+; texts and titles of the language are opened too.
 asar 1.90
 hirom
 !c      = !CFG          ; the choices (features/battle_menu.py C_*)
 !on     = !BMW+$00      ; $B6 = the menus are up
 !scr    = !BMW+$01      ; screen
 !cur    = !BMW+$02      ; row
-!dirty  = !BMW+$03      ; to send: 1 BG3 map, 2 BG1 map, 4 miniatures, 8 / $10 BG2's two maps
 !swap   = !BMW+$04      ; frames to the next background picture
 !pic    = !BMW+$05      ; picture shown (0 / 1)
 !var    = !BMW+$06      ; stage select: 1 = choosing the layout
@@ -24,13 +25,24 @@ hirom
 !pk     = !BMW+$13      ; 1 = the character select runs for Battle (asm/picker.asm)
 !ino    = !BMW+$18      ; the item being hidden, how many of it left (bm_item)
 !ileft  = !BMW+$19
-!own    = !BMW+$1C      ; the creator's stage whose miniature is made
 !ACT    = $7FF000       ; $C5 = the stage creator (asm/modes.asm op .item)
 !save   = !CFG+$30      ; $12-$1B of the direct page while drawing
 !BS     = $307FA0       ; battery: "BW", the stages won (24 bits), opened by the campaign (24 bits), a check
 !n0     = !BMW+$16      ; the NMI's
 !TXT    = $D000         ; BG3 map ($7F)
 !MAP1   = $D800         ; BG1 map
+!Q      = !STATE+$00    ; 16 jobs: word destination, word source ($7F), word bytes, kind (0 VRAM, 1 CGRAM, 2 the BG2 map, 3 the layers)
+!qh     = !STATE+$80    ; the next one to send, the next free one
+!qt     = !STATE+$81
+!ld     = !STATE+$82    ; the pictures in VRAM: a stage, + $80 its variants, $FF none
+!tt     = !STATE+$83    ; the title shown
+!tp     = !STATE+$84    ; its place (0 / 1: tiles and map)
+!k0     = !STATE+$85    ; presses waiting for the queue
+!k1     = !STATE+$86
+!j0     = !STATE+$88    ; words, scratch
+!j1     = !STATE+$8A
+!j2     = !STATE+$8C
+!BUDGET = 1800
 
 org !BMENU
     jml bm_op
@@ -40,6 +52,9 @@ org !BMENU
     jml bm_pads
     jml hand_over
     jml passed
+bw_vec:
+    jml hand_over               ; $16-$18: the end of a round (asm/battle_win.asm, set by its features module)
+    jml opens
 
 bm_op:
     lda [$0A]
@@ -63,10 +78,9 @@ bm_op:
 +   cmp #$13
     bne +
     jmp blink
-+   cmp #$15
-    bne +
-    jmp won
-+   jmp hand_over
++   cmp #$16
+    bcs bw_vec
+    jmp hand_over
 
 ; ---- set-up ---------------------------------------------------------------
 setup:
@@ -121,20 +135,19 @@ setup:
     sta.l $7E0321
     sta.l $7E0323
     rep #$30
-    lda.w #!GFX_BANK            ; tiles + font, then the 20 maps
-    ldx.w #!GFX_SRC
-    ldy.w #!GFX_DST
-    jsl !UNPACK
-    rep #$30
+    lda.w #!T_GFX&$FFFF         ; the screens' tiles, the letters
+    ldx.w #$0000
+    ldy.w #!TTL
+    jsr opened
     lda.w #$0000
     sta.l $002116
-    lda.w #!GFX_DST
+    lda.w #!TTL
     sta.l $004362
     lda.w #!GFX_TILES
     jsr vram
     lda.w #$3000
     sta.l $002116
-    lda.w #!GFX_DST+!GFX_TILES
+    lda.w #!TTL+!GFX_TILES
     sta.l $004362
     lda.w #!GFX_FONT
     jsr vram
@@ -145,12 +158,28 @@ setup:
 -   sta.l $002118
     dex
     bne -
-    lda.w #!MAP_BANK
-    ldx.w #!MAP_SRC
-    ldy.w #!MAP_DST
-    jsl !UNPACK
+    lda.w #!T_BAS&$FFFF         ; their maps and colors
+    ldx.w #$0000
+    ldy.w #!BASE
+    jsr opened
+    sep #$30
+    jsl !MD_LANG                ; the language's titles and texts
+    asl #3
     rep #$30
-    ldx.w #$0000                ; colors: CGRAM 0-63 and SB5's shadow
+    and.w #$00FF
+    pha
+    tax
+    ldy.w #!TTL
+    lda.w #!T_LANG&$FFFF
+    jsr opened
+    pla
+    clc
+    adc.w #$0004
+    tax
+    ldy.w #!T_SCREENS&$FFFF
+    lda.w #!T_LANG&$FFFF
+    jsr opened
+    ldx.w #$0000                ; the letters' colors: CGRAM 0-15 and SB5's shadow
     sep #$20
     lda #$00
     sta.l $002121
@@ -158,7 +187,7 @@ setup:
     sta.l $002122
     sta.l $7E2910,x
     inx
-    cpx.w #128
+    cpx.w #32
     bcc -
     sep #$10
     lda.l !c
@@ -170,21 +199,65 @@ setup:
     dex
     bpl -
 .kept:
+    lda #$00
+    sta.l !qh
+    sta.l !qt
+    sta.l !k0
+    sta.l !k1
+    sta.l !tp
+    sta.l !pic
+    lda #$FF
+    sta.l !ld
+    sta.l !tt
     jsl !CR_SCR                 ; the creator's shelf, a stage of it that is gone
     lda #$B6
     sta.l !on
-    lda #30
+    lda #!SWAP
     sta.l !swap
     lda #$00
-    sta.l !pic
     sta.l !cnt+1
-    jsr bg_dirty
+    jsr looks
     jsr draw
     ply
     plx
     plb
     plp
     rtl
+
+; the data of entry X (bytes) of the table at A (bank !T_LANG's) opened at $7F:Y. M/X 16-bit
+opened:
+    phy
+    sta.l !j0
+    txa
+    clc
+    adc.l !j0
+    tax
+    lda.l !T_LANG&$FF0000,x
+    sta.l !j0
+    lda.l (!T_LANG&$FF0000)+2,x
+    xba
+    and.w #$00FF                ; (the table entry of its next piece, 0 none: battle_menu.PIECE)
+    asl a
+    asl a
+    pha
+    lda.l (!T_LANG&$FF0000)+2,x
+    and.w #$00FF
+    pha
+    lda.l !j0
+    tax
+    pla
+    jsl !UNPACK
+    rep #$30
+    plx
+    pla
+    cpx.w #$0000
+    bne +
+    rts
++   clc
+    adc.w #$2000
+    tay
+    lda.w #!T_GFX&$FFFF
+    bra opened
 
 vram:                           ; A = bytes from $7F (channel 6), M/X 16-bit
     sta.l $004365
@@ -205,18 +278,23 @@ vram:                           ; A = bytes from $7F (channel 6), M/X 16-bit
 ; ---- a frame of the menus -------------------------------------------------
 loop:
     phb
-    lda.l !swap                 ; Unity's two pictures
+    lda.l !swap                 ; Unity's two pictures: other colors
+    beq +
     dec a
     sta.l !swap
-    bne +
-    lda #30
+    bra ++
++   jsr empty
+    bcc ++
+    lda #!SWAP
     sta.l !swap
     lda.l !pic
     eor #$01
     sta.l !pic
-    asl #2
-    ora #$40
-    sta.l $7E0369
+    jsr looks
+++  jsr empty
+    bcs +
+    jsr latch                   ; (something is still on its way to the screen)
+    jmp .again
 +   jsr pads
     lda.l !dirs
     ora.l !keys
@@ -315,18 +393,28 @@ sleep:
     rtl
 
 pads:                           ; new presses of every seat, taken
-    ldx #$04
+    jsr latch
+    lda.l !k0
+    sta.l !keys
+    lda.l !k1
+    sta.l !dirs
     lda #$00
+    sta.l !k0
+    sta.l !k1
+    rts
+latch:
+    ldx #$04
+    lda.l !k0
 -   ora.l $000036,x
     dex
     bpl -
-    sta.l !keys
+    sta.l !k0
     ldx #$04
-    lda #$00
+    lda.l !k1
 -   ora.l $00003B,x
     dex
     bpl -
-    sta.l !dirs
+    sta.l !k1
     ldx #$04
     lda #$00
 -   sta.l $000036,x
@@ -354,7 +442,7 @@ sfx:                            ; A = id of group 2
 
 ; the screen's record: !w0 its rows' address, !cnt how many. DB = the tables' bank after
 rows:
-    lda.b #!DATA>>16
+    lda #$7F
     pha
     plb
     lda.l !scr
@@ -456,7 +544,6 @@ accept:
     lda #$00
     sta.l !cur
     sta.l !var
-    jsr bg_dirty
     clc
     rts
 .match:
@@ -613,7 +700,6 @@ goto_scr:
 +   lda #$00
 ++    sta.l !cur
     sta.l !var
-    jsr bg_dirty
     clc
     rts
 
@@ -723,15 +809,247 @@ stage_keys:
     jmp sleep
 
 ; ---- drawing (into $7F, the NMI sends it) ---------------------------------
-bg_dirty:
-    lda.l !dirty
-    ora #$18
-    sta.l !dirty
+empty:                          ; carry set: everything has been sent
+    lda.l !qh
+    cmp.l !qt
+    beq +
+    clc
+    rts
++   sec
+    rts
+
+; a job: A = its kind | 16 * (the next free one) ... called with M/X 16-bit: X destination, Y source, A bytes, kind in !j2
+push:
+    php
+    rep #$30
+    sta.l !j0
+    txa
+    sta.l !j1
+    lda.l !qt
+    and.w #$000F
+    asl #3
+    tax
+    lda.l !j1
+    sta.l !Q,x
+    tya
+    sta.l !Q+2,x
+    lda.l !j0
+    sta.l !Q+4,x
+    sep #$20
+    lda.l !j2
+    sta.l !Q+6,x
+    lda.l !qt
+    inc a
+    and #$0F
+    sta.l !qt
+    plp
+    rts
+
+; A (16-bit) bytes of tiles from $7F:Y to VRAM X, in pieces
+pieces:
+-   cmp.w #1793
+    bcc +
+    pha
+    phx
+    phy
+    lda.w #1792
+    jsr push
+    pla
+    clc
+    adc.w #1792
+    tay
+    pla
+    clc
+    adc.w #896
+    tax
+    pla
+    sec
+    sbc.w #1792
+    bra -
++   jmp push
+
+kind:                           ; the next jobs' kind: A (8-bit)
+    sta.l !j2
+    rts
+
+; the screen's two pictures: the colors of picture !pic (the stage creator's are blue), to CGRAM 16-63 and SB5's shadow. M/X 8-bit
+looks:
+    phb
+    lda #$7F
+    pha
+    plb
+    lda #$01
+    jsr kind
+    lda.l !ACT
+    cmp #$C5
+    beq +
+    lda #$00
+    bra ++
++   lda #$02
+++  clc
+    adc.l !pic
+    rep #$30
+    and.w #$00FF
+    asl #5
+    sta.l !j1
+    asl a
+    clc
+    adc.l !j1                   ; * 96
+    adc.w #!BASE+2*1792
+    tay
+    phy
+    ldx.w #$0000
+-   lda $0000,y
+    sta.l $7E2910+32,x
+    iny
+    iny
+    inx
+    inx
+    cpx.w #96
+    bcc -
+    ply
+    ldx.w #16
+    lda.w #96
+    jsr push
+    sep #$30
+    plb
+    rts
+
+; the title of the screen, when it is another one: its tiles to the place not shown, the map with them. M/X 8-bit
+title:
+    lda.l !ACT
+    cmp #$C5
+    bne +
+    lda #!T_CREATOR
+    bra .have
++   lda.l !scr
+    cmp #!S_STAGE
+    bne +
+    lda.l !var
+    beq +
+    lda #!T_VARIANT
+    bra .have
++   lda.l !scr
+    asl a
+    tax
+    lda.l !T_TITLE,x
+.have:
+    cmp.l !tt
+    bne +
+    rts
++   sta.l !tt
+    lda.l !tp
+    eor #$01
+    sta.l !tp
+    lda #$00
+    jsr kind
+    phb
+    lda #$7F
+    pha
+    plb
+    lda.l !scr                  ; which screen it is on
+    asl a
+    tax
+    lda.l !T_TITLE+1,x
+    rep #$30
+    and.w #$00FF
+    beq +
+    lda.w #1792
++   clc
+    adc.w #!BASE
+    tax
+    ldy.w #!BGMAP
+    lda.w #1791
+    mvn $7F,$7F
+    lda.l !tt
+    and.w #$00FF
+    asl #3
+    clc
+    adc.w #!TTL
+    tay                         ; its record
+    lda.l !tp
+    and.w #$00FF
+    beq +
+    lda.w #!TTILES
++   clc
+    adc.w #!TFIRST
+    sta.l !w0                   ; its first tile
+    lda $0000,y
+    clc
+    adc.w #!TTL
+    sta.l !w1                   ; its rows
+    lda $0006,y
+    asl a
+    clc
+    adc.w #!BGMAP
+    sta.l !w2
+    phy
+    ldx.w #128
+-   lda.l !w1
+    tay
+    inc a
+    inc a
+    sta.l !w1
+    lda $0000,y
+    bit.w #$2000
+    beq +
+    and.w #$DFFF
+    clc
+    adc.l !w0
++   pha
+    lda.l !w2
+    tay
+    inc a
+    inc a
+    sta.l !w2
+    pla
+    sta $0000,y
+    dex
+    bne -
+    ply
+    lda.l !w0                   ; the tiles, the map, then it is shown
+    asl #4
+    tax
+    lda $0002,y
+    clc
+    adc.w #!TTL
+    pha
+    lda $0004,y
+    ply
+    jsr pieces
+    lda.l !tp
+    and.w #$00FF
+    xba
+    asl #2
+    clc
+    adc.w #$4000
+    tax
+    ldy.w #!BGMAP
+    lda.w #1792
+    jsr push
+    sep #$30
+    plb
+    rts
+shown:                          ; the title's map shown with the texts
+    lda #$02
+    jsr kind
+    lda.l !tp
+    asl #2
+    ora #$40
+    rep #$30
+    and.w #$00FF
+    tax
+    lda.w #$0000
+    tay
+    jsr push
+    sep #$30
     rts
 
 draw:
     phb
     php
+    sep #$30
+    jsr title
     rep #$30
     ldx.w #$0008
 -   lda $12,x
@@ -747,6 +1065,8 @@ draw:
     dex
     bpl -
     sep #$30
+    lda #$00
+    jsr kind
     jsr rows
     lda.l !scr
     cmp #!S_STAGE
@@ -785,7 +1105,9 @@ draw:
 ++  jsr text
     plx
     lda.l !w1
-    beq .novalue
+    bne +
+    jmp .novalue
++
     ldy $0004,x                 ; its values: words
     lda.l !w1+1
     rep #$20
@@ -814,10 +1136,19 @@ draw:
     and.w #$00FF
     cmp.w #$0002
     bne +
-    ldy.w #!T_OFF
-+   lda $01,s
+    lda.l !T_STRS+4
+    tay
++   lda.l !scr                  ; the values' column
+    and.w #$00FF
+    asl #3
+    tax
+    lda.l !T_SCREENS+7,x
+    and.w #$00FF
+    asl a
+    sta.l !w3
+    lda $01,s
     clc
-    adc.w #2*!VALUE_X
+    adc.l !w3
     tax
     sep #$20
     lda.l !row
@@ -847,10 +1178,26 @@ draw:
 .stage:
     jsr stage_view
 .send:
-    sep #$20
-    lda.l !dirty
-    ora #$03
-    sta.l !dirty
+    sep #$30
+    lda #$00
+    jsr kind
+    rep #$30
+    ldx.w #$4800
+    ldy.w #!MAP1
+    lda.w #$0700
+    jsr push
+    ldx.w #$4C00
+    ldy.w #!TXT
+    lda.w #$0700
+    jsr push
+    sep #$30
+    jsr shown
+    lda.l !scr                  ; the pictures of the stages again
+    cmp #!S_STAGE
+    bne +
+    lda #$07
+    jsr layers
++
     rep #$30
     ldx.w #$0008
 -   lda.l !save,x
@@ -911,342 +1258,484 @@ text:
     bra -
 +   rts
 
-; the stage select: the stage's miniature, its neighbours cut by the screen's sides (the carousel) or its 5 layouts
-stage_view:
-    lda.l !c+!C_STAGE
-    sta.l !w1
-    ldy #$00                    ; the middle
-    jsr mini
-    lda.l !var
-    bne .layouts
-    lda #$02
-    jsl !CR_NEAR
-    sta.l !w1
-    ldy #$01
-    jsr mini
-    lda #$01
-    jsl !CR_NEAR
-    sta.l !w1
-    ldy #$02
-    jsr mini
-    bra .name
-.layouts:
-    rep #$10
-    ldx.w #$0000
-    ldy.w #$0000
--   phx
-    phy
-    rep #$20
-    lda.l !T_LAYOUTS,x          ; string
-    tay
-    lda.l !T_LAYOUTS+2,x        ; cell
-    tax
-    sep #$20
-    lda $01,s
-    cmp.l !c+!C_LAYOUT
-    bne +
-    rep #$20
-    lda.w #!ARROW
-    sta.l $7F0000+!TXT-2,x
-    sep #$20
-    lda #!A_SEL
-    bra ++
-+   lda #!A_VALUE
-++  jsr text
-    ply
-    plx
-    inx
-    inx
-    inx
-    inx
-    iny
-    cpy.w #$0005
-    bcc -
-.name:
+; the layers: A = the main screen's ($212C)
+layers:
+    pha
+    lda #$03
+    jsr kind
+    pla
     rep #$30
-    lda.l !c+!C_STAGE
     and.w #$00FF
-    asl a
-    asl a
     tax
-    lda.l !T_NAMES,x            ; string, cell
+    lda.w #$0000
     tay
-    lda.l !T_NAMES+2,x
-    tax
-    sep #$20
-    lda #!A_SEL
-    jsr text
-    lda.l !dirty
-    ora #$04
-    sta.l !dirty
-    sep #$10
-    lda.l !c+!C_STAGE
-    jsr is_open
-    bcs ++
-    rep #$30
-    lda.l !c+!C_STAGE           ; a closed one: what opens it
-    and.w #$00FF
-    asl a
-    asl a
-    tax
-    lda.l !T_LOCK-40,x
-    tay
-    lda.l !T_LOCK-38,x
-    tax
-    sep #$20
-    lda #!A_VALUE
-    jsr text
-    sep #$10
+    jsr push
+    sep #$30
     rts
-++  lda.l !c+!C_STAGE           ; one of the creator's: what it is for
+
+; a text of a table of [string, cell]: the record at $7F:X (16-bit), attributes A (8-bit). M 8-bit, X 16-bit, DB = $7F
+entry:
+    pha
+    ldy $0000,x
+    rep #$20
+    lda $0002,x
+    tax
+    sep #$20
+    pla
+    jmp text
+
+; the carousel: the stage's picture, its neighbours' small ones; or a stage's variants: their map and names. M/X 8-bit, DB = $7F
+stage_view:
+    jsr pictures
+    lda.l !var
+    beq +
+    jmp variants
++   lda.l !c+!C_STAGE
     cmp #24
-    bcc +
+    bcc .ours
+    jmp made
+.ours:
+    rep #$30
+    ldx.w #$0000                ; the picture: 14 x 14 words
+    lda.w #!MID_AT
+    sta $12
+.line:
+    lda.w #14
+    sta $14
+    lda $12
+    tay
+-   lda.l $7F1002,x
+    sta !MAP1,y
+    iny
+    iny
+    inx
+    inx
+    dec $14
+    bne -
+    lda $12
+    clc
+    adc.w #64
+    sta $12
+    cpx.w #2*14*14
+    bcc .line
+    lda.l !c+!C_STAGE           ; BATTLE STAGE n
+    and.w #$00FF
+    asl #2
+    adc.w #!T_TITLES&$FFFF
+    tax
+    sep #$20
+    lda #!A_LABEL
+    jsr entry
+    jsr checked
+    bra sides
+made:                           ; a stage of the creator: its map, what it is for
+    rep #$30
+    lda.w #!CMAP_AT
+    sta $12
+    ldx.w #$0000
+    jsr icons
+    sep #$30
     jsl !CR_KIND
     rep #$30
     and.w #$00FF
-    asl a
-    asl a
-    tax
-    lda.l !T_KNAMES,x
-    tay
-    lda.l !T_KNAMES+2,x
+    asl #2
+    adc.w #!T_KNAMES&$FFFF
     tax
     sep #$20
     lda #!A_VALUE
-    jsr text
+    jsr entry
+sides:
+    rep #$30
+    lda.w #!SIDE0_AT
+    ldx.w #!SIDE|5<<10
+    jsr thumb
+    lda.w #!SIDE1_AT
+    ldx.w #!SIDE+25|6<<10
+    jsr thumb
+    lda.l !c+!C_STAGE           ; its name
+    and.w #$00FF
+    asl #2
+    adc.w #!T_NAMES&$FFFF
+    tax
+    sep #$20
+    lda #!A_SEL
+    jsr entry
+    sep #$10
+    lda.l !c+!C_STAGE
+    jsr is_open
+    bcs +
+    rep #$30                    ; a closed one: what opens it
+    lda.l !c+!C_STAGE
+    and.w #$00FF
+    asl #3
+    adc.w #!T_LOCK-80&$FFFF
+    tax
+    phx
+    sep #$20
+    lda #!A_VALUE
+    jsr entry
+    plx
+    inx
+    inx
+    inx
+    inx
+    lda #!A_VALUE
+    jsr entry
     sep #$10
 +   rts
 
-; the miniature of stage !w1 in place Y (0 middle, 1 left, 2 right): its tiles / colors for the NMI, its map. M/X 8-bit
-; ($12-$1B are on the stack here: SB5's NMI writes the pads to the direct page's $19-$1C)
-mini:
-    phd
+checked:                        ; the mark of a stage won, after the text at X. M 8-bit, X 16-bit
+    phx
+    sep #$10
+    jsr bs_check
+    lda.l !c+!C_STAGE
+    jsr s_bit
+    rep #$10
+    plx
+    cmp #$00
+    beq +
     rep #$20
-    tsc
-    sec
-    sbc.w #$0020
-    tcs
-    tcd
+    lda.w #!CHECK
+    sta !TXT+2,x
     sep #$20
-    jsr .draw
-    rep #$20
-    tsc
++   rts
+
+; a small picture: 5 x 5 tiles from word X at cell A. M/X 16-bit
+thumb:
+    sta $12
+    lda.w #5
+    sta $14
+--  lda.w #5
+    sta $16
+    lda $12
+    tay
+-   txa
+    sta !MAP1,y
+    inx
+    iny
+    iny
+    dec $16
+    bne -
+    lda $12
     clc
-    adc.w #$0020
-    tcs
-    sep #$20
-    pld
+    adc.w #64
+    sta $12
+    dec $14
+    bne --
     rts
-.draw:
-    phb
-    tya
-    sta.l !w2
-    lda.l !w1
-    sta.l !own                  ; (0, or the creator's stage it is)
-    jsl !CR_THEME
-    sta.l !w1
-    cpx #$00
-    bne +
-    lda #$00
-    sta.l !own
-+   rep #$30
-    lda.l !w1                   ; its layouts, opened at $7F:1000
+
+; the icons of the 15 x 13 ids at !MAPS + X, from cell $12. M/X 16-bit
+icons:
+    lda.w #13
+    sta $14
+.line:
+    lda.w #15
+    sta $16
+    lda $12
+    tay
+-   phx
+    lda !MAPS,x
     and.w #$00FF
+    tax
+    lda.l !T_ICON,x
+    bit.w #$0080
+    beq +
+    and.w #$007F
+    ora.w #7<<10
+    bra ++
++   and.w #$007F
+    ora.w #4<<10
+++  sta !MAP1,y
+    plx
+    inx
+    iny
+    iny
+    dec $16
+    bne -
+    lda $12
+    clc
+    adc.w #64
+    sta $12
+    dec $14
+    bne .line
+    rts
+
+variants:
+    rep #$30
+    lda.w #!THUMB_AT
+    ldx.w #!SIDE|5<<10
+    jsr thumb
+    lda.w #!MAP_AT              ; the map of the one chosen
+    sta $12
+    lda.l !c+!C_LAYOUT
+    and.w #$00FF
+    sta $14
+    asl #6
+    sta $16
+    asl a
+    clc
+    adc $16                     ; * 192
+    adc $14
+    adc $14
+    adc $14
+    tax
+    jsr icons
+    lda.l !c+!C_STAGE           ; which stage
+    and.w #$00FF
+    asl #2
+    pha
+    tax
+    ldy.w !T_TITLES&$FFFF,x
+    ldx.w #64*5+2*8
+    sep #$20
+    lda #!A_LABEL
+    jsr text
+    jsr checked
+    rep #$20
+    plx
+    ldy.w !T_NAMES&$FFFF,x
+    ldx.w #64*7+2*8
+    sep #$20
+    lda #!A_VALUE
+    jsr text
+    rep #$20                    ; the five names
+    lda.l !c+!C_STAGE
+    and.w #$00FF
+    sta $14
+    asl #2
+    adc $14
+    asl #2
+    adc.w #!T_VNAMES&$FFFF
+    tax
+    lda.w #$0000
+-   pha
+    phx
+    sep #$20
+    cmp.l !c+!C_LAYOUT
+    bne +
+    rep #$20
+    lda $0002,x
+    tay
+    lda.w #!ARROW
+    sta !TXT-2,y
+    sep #$20
+    lda #!A_SEL
+    bra ++
++   lda #!A_LABEL
+++  jsr entry
+    rep #$20
+    pla
+    clc
+    adc.w #$0004
+    tax
+    pla
+    inc a
+    cmp.w #$0005
+    bcc -
+    sep #$30
+    rts
+
+; what the view needs in VRAM, when it is not there: opened at $7F:1000, queued, the pictures hidden meanwhile. M/X 8-bit
+pictures:
+    lda.l !var
+    beq +
+    lda #$80
++   ora.l !c+!C_STAGE
+    cmp.l !ld
+    bne +
+    rts
++   pha
+    sta.l !ld
+    pla
+    lda #$06
+    jsr layers
+    lda #$00
+    jsr kind
+    lda.l !var
+    bne .variants
+    lda.l !c+!C_STAGE
+    cmp #24
+    bcs .made
+    inc a                       ; the big picture
+    rep #$30
+    and.w #$00FF
+    asl #2
+    tax
+    lda.w #!T_PICS&$FFFF
+    ldy.w #$1000
+    jsr opened
+    ldx.w #$2000+16*!MID
+    ldy.w #$1000+2+2*196+32
+    lda.l $7F1000
+    jsr pieces
+    ldy.w #$1000+2+2*196
+    ldx.w #64
+    jsr colors
+    sep #$30
+    bra .sides
+.made:
+    jsr iconset
+    jsr cells
+.sides:
+    lda #$02
+    jsl !CR_NEAR
+    ldy #$00
+    jsr small
+    lda #$01
+    jsl !CR_NEAR
+    ldy #$01
+    jmp small
+.variants:
+    jsr iconset
+    lda.l !c+!C_STAGE
+    rep #$30
+    and.w #$00FF
+    asl #2
+    tax
+    lda.w #!T_VMAP&$FFFF
+    ldy.w #!MAPS
+    jsr opened
+    sep #$30
+    lda.l !c+!C_STAGE
+    ldy #$00
+    jmp small
+
+iconset:
+    rep #$30
+    ldx.w #$0000
+    lda.w #!T_PICS&$FFFF
+    ldy.w #$1000
+    jsr opened
+    ldx.w #$2000+16*!MID
+    ldy.w #$1040
+    lda.w #!ICONS_LEN
+    jsr pieces
+    ldy.w #$1000
+    ldx.w #64
+    jsr colors
+    ldy.w #$1020
+    ldx.w #112
+    jsr colors
+    sep #$30
+    rts
+
+; 16 colors from $7F:Y to CGRAM X, and SB5's shadow (its fades send it again). M/X 16-bit, DB = $7F
+colors:
+    phx
+    phy
+    txa
     asl a
     tax
-    lda.l !AT_SRC,x
-    pha
-    txa
-    lsr a
-    tax
-    lda.l !AT_BANK,x
-    and.w #$00FF
-    plx
-    ldy.w #$1000
-    jsl !UNPACK
-    sep #$20
-    lda.l !own
-    beq +
-    jsl !CR_FILL
-+   rep #$30
-    lda.l !w1                   ; tiles and colors: !MINI bytes a stage
-    and.w #$00FF
-    sta $12
-    asl #3
-    sec
-    sbc $12                     ; * 7
-    asl #5                      ; * 224
-    clc
-    adc.w #!T_MINI&$FFFF
-    tax
-    lda.l !w2
-    and.w #$00FF
-    sta $12
-    asl #3
-    sec
-    sbc $12
-    asl #5
-    clc
-    adc.w #!MINIBUF
-    tay
-    lda.w #223
-    phb
-    mvn $7F,!T_MINI>>16
-    plb
-    lda.l !w2                   ; (SB5's CGRAM shadow too: its fades send it again)
-    and.w #$00FF
-    asl #5
-    tax
-    tya
-    sec
-    sbc.w #32
-    tay
     lda.w #16
     sta $12
-    sep #$20
-    lda #$7F
-    pha
-    plb
-    rep #$20
 -   lda $0000,y
-    sta.l $7E2910+128,x
+    sta.l $7E2910,x
     iny
     iny
     inx
     inx
     dec $12
     bne -
-    lda.w #$1D10                ; the layout: the chosen one in the middle, the first at the sides
-    sta $12
-    lda.l !w2
-    and.w #$00FF
-    bne .laid
-    lda.l !own
-    and.w #$00FF
-    bne .laid
-    lda.l !c+!C_LAYOUT
-    and.w #$00FF
-    tax
-    lda $12
--   dex
-    bmi +
-    clc
-    adc.w #149
-    bra -
-+   sta $12
-.laid:
-    lda.l !w2                   ; attributes: palette 4 + place, first tile 1 + 6 * place
-    and.w #$00FF
-    asl a
-    tax
-    lda.l !T_MATTR,x
-    sta.l !w3
-    lda.l !T_MAT,x              ; its corner (signed column in the low byte, line in the high one)
-    sta $14
-    ldy $12
-    lda.w #$0000                ; line
-    sta $16
-.line:
-    lda.w #$0000                ; column
-    sta $18
-.col:
-    lda $16                     ; the border
-    beq .border
-    cmp.w #12
-    beq .border
-    lda $18
-    beq .border
-    cmp.w #14
-    beq .border
-    lda $0000,y
-    iny
-    and.w #$00FF
-    tax
-    lda.l !T_KIND,x
-    and.w #$00FF
-    bra .put
-.border:
-    lda.w #$0004
-.put:
-    clc
-    adc.l !w3
-    pha
-    lda $14                     ; the column on the screen
-    and.w #$00FF
-    cmp.w #$0080
-    bcc +
-    ora.w #$FF00
-+   clc
-    adc $18
-    sec                         ; (inside the window: columns 2-29)
-    sbc.w #$0002
-    cmp.w #$001C
-    bcs .cut
-    adc.w #$0002
-    asl a
-    sta $1A
-    lda $15
-    and.w #$00FF
-    clc
-    adc $16
-    xba
-    lsr #2
-    clc
-    adc $1A
-    tax
-    pla
-    sta.l $7F0000+!MAP1,x
-    bra .on
-.cut:
-    pla
-.on:
-    inc $18
-    lda $18
-    cmp.w #15
-    bcc .col
-    inc $16
-    lda $16
-    cmp.w #13
-    bcc .line
-    lda.l !w2
-    and.w #$00FF
-    bne .done
-    ldx.w #$0000                ; the starts (middle only)
-.start:
-    lda $0000,y
-    and.w #$00FF
-    phx
-    pha
-    and.w #$000F
-    clc
-    adc $14
-    and.w #$00FF
-    asl a
-    sta $1A
-    pla
-    lsr #4
-    sta $16
-    lda $15
-    and.w #$00FF
-    clc
-    adc $16
-    xba
-    lsr #2
-    clc
-    adc $1A
-    tax
-    lda.l !w3
-    clc
-    adc.w #$0005
-    sta.l $7F0000+!MAP1,x
+    ply
     plx
-    iny
-    inx
-    cpx.w #$0005
-    bcc .start
-.done:
+    sep #$20
+    lda #$01
+    jsr kind
+    rep #$20
+    lda.w #32
+    jsr push
+    sep #$20
+    lda #$00
+    jsr kind
+    rep #$20
+    rts
+
+; the small picture of stage A in place Y (0 / 1). M/X 8-bit
+small:
+    cmp #24                     ; (the creator's stages share one)
+    bcc +
+    lda #$FF
++   inc a
+    sty $14
+    stz $15
+    rep #$30
+    and.w #$00FF
+    asl #2
+    tax
+    lda $14
+    beq +
+    lda.w #$0340
++   clc
+    adc.w #$2900
+    sta $16
+    tay
+    lda.w #!T_SMALL&$FFFF
+    jsr opened
+    lda $16
+    clc
+    adc.w #32
+    tay
+    ldx.w #$2000+16*!SIDE
+    lda $14
+    beq +
+    ldx.w #$2000+16*(!SIDE+25)
++   lda.w #800
+    jsr push
+    lda $16
+    tay
+    ldx.w #80
+    lda $14
+    beq +
+    ldx.w #96
++   jsr colors
     sep #$30
-    plb
+    rts
+
+cells:                          ; the ids of the creator's stage, its border and its starts
+    rep #$30
+    ldx.w #$00C2
+    lda.w #!ID_RIM|!ID_RIM<<8
+-   sta !MAPS+1,x
+    dex
+    dex
+    bpl -
+    sep #$30
+    lda.l !c+!C_STAGE
+    jsl !CR_FILL                ; (143 cells, 5 starts at !MAPS + $100)
+    rep #$30
+    ldx.w #$0000
+    ldy.w #16
+--  lda.w #13
+    sta $12
+-   sep #$20
+    lda !MAPS+$100,x
+    sta !MAPS,y
+    rep #$20
+    inx
+    iny
+    dec $12
+    bne -
+    iny
+    iny
+    cpx.w #143
+    bcc --
+    ldx.w #$0004
+-   lda !MAPS+$100+143,x        ; line * 16 + column
+    and.w #$00FF
+    sta $12
+    lsr #4
+    sta $14
+    lda $12                     ; -> line * 15 + column
+    sec
+    sbc $14
+    tay
+    sep #$20
+    lda #!ID_START
+    sta !MAPS,y
+    rep #$20
+    dex
+    bpl -
+    sep #$30
     rts
 
 ; ---- the NMI (M/X any, everything kept) -----------------------------------
@@ -1268,7 +1757,8 @@ bm_nmi:
     plb
     plb
     sep #$20
-    lda.l !dirty
+    lda.l !qh
+    cmp.l !qt
     bne +
     jmp .out
 +   lda $00213F
@@ -1280,47 +1770,76 @@ bm_nmi:
     xba
     rep #$20
     cmp.w #225
-    bcc .out
-    cmp.w #243
-    bcs .out
-    lda.l !dirty
-    ldx.w #$0000
--   lsr a
     bcs +
-    inx
-    bra -
-+   phx
-    lda.l !dirty                ; that bit off
-    sep #$20
-    lda.l T_BITS,x
-    eor #$FF
-    and.l !dirty
-    sta.l !dirty
-    rep #$20
-    pla
+-   jmp .out
++   cmp.w #243
+    bcs -
+    lda.w #!BUDGET
+    sta.l !n0
+.job:
+    lda.l !qh
+    and.w #$000F
     asl #3
     tax
-    cpx.w #2*8
-    beq .minis
-    lda.l T_SEND,x
-    sta $002116
-    lda.l T_SEND+2,x
-    cpx.w #3*8
-    bcc +
-    sta.l !n0                   ; BG2: the screen's picture
-    lda.l !scr
-    and.w #$00FF
-    asl a
-    tay
     lda.l !n0
--   dey
-    bmi +
-    clc
-    adc.w #$0700
-    bra -
-+   sta $004302
-    lda.w #$0700
+    sec
+    sbc.l !Q+4,x
+    bcs +
+    jmp .out
++
+    sbc.w #64                   ; (what a job costs besides)
+    bcs +
+    lda.w #$0000
++   sta.l !n0
+    lda.l !Q+2,x
+    sta $004302
+    lda.l !Q+6,x
+    and.w #$00FF
+    beq .vram
+    cmp.w #$0001
+    beq .cgram
+    cmp.w #$0002
+    beq .map
+    sep #$20
+    lda.l !Q,x                  ; the layers
+    sta.l $7E030F
+    sta $00212C
+    bra .next
+.map:
+    sep #$20
+    lda.l !Q,x
+    sta.l $7E0369
+    sta $002108
+    bra .next
+.cgram:
+    lda.l !Q+4,x
+    sta $004305
+    sep #$20
+    lda.l !Q,x
+    sta $002121
+    stz $4300
+    lda #$22
+    sta $4301
+    lda #$7F
+    sta $4304
+    lda #$01
+    sta $420B
+    bra .next
+.vram:
+    lda.l !Q,x
+    sta $002116
+    lda.l !Q+4,x
     jsr nvram
+.next:
+    sep #$20
+    lda.l !qh
+    inc a
+    and #$0F
+    sta.l !qh
+    cmp.l !qt
+    rep #$20
+    beq .out
+    jmp .job
 .out:
     rep #$30
     plb
@@ -1330,36 +1849,6 @@ bm_nmi:
     pla
     plp
     rtl
-.minis:
-    ldx.w #$0000
--   lda.l T_MSEND,x
-    sta $002116
-    lda.l T_MSEND+2,x
-    sta $004302
-    lda.w #192
-    jsr nvram
-    lda.l T_MSEND+2,x
-    clc
-    adc.w #192
-    sta $004302
-    lda.w #32
-    sta $004305
-    sep #$20
-    lda.l T_MSEND+4,x
-    sta $002121
-    stz $4300
-    lda #$22
-    sta $4301
-    lda #$01
-    sta $420B
-    rep #$20
-    txa
-    clc
-    adc.w #6
-    tax
-    cpx.w #18
-    bcc -
-    bra .out
 nvram:                          ; A bytes of $7F to VRAM (channel 0)
     sta $004305
     sep #$20
@@ -1375,19 +1864,6 @@ nvram:                          ; A bytes of $7F to VRAM (channel 0)
     sta $00420B
     rep #$20
     rts
-T_BITS:
-    db 1,2,4,8,16
-T_SEND:                         ; VRAM word, source; BG2: the picture's first map
-    dw $4C00,!TXT,0,0
-    dw $4800,!MAP1,0,0
-    dw 0,0,0,0
-    dw $4000,!MAP_DST,0,0
-    dw $4400,!MAP_DST+$700,0,0
-T_MSEND:                        ; tiles, source, CGRAM color, a miniature
-    dw $2010,!MINIBUF,64
-    dw $2010+16*6,!MINIBUF+224,80
-    dw $2010+16*12,!MINIBUF+448,96
-
 ; ---- $13: BATTLE START blinks for !BLINK frames ----------------------------
 blink:
     lda.l !cnt+1
@@ -1398,24 +1874,33 @@ blink:
     and #$0F
     bne +
     phb
-    lda.b #!DATA>>16
+    lda #$7F
     pha
     plb
     lda #$B6
     sta.l !on
     rep #$10
-    ldy.w #!T_START
+    ldx.w #$0000
     lda.l !cnt+1
     and #$10
     beq ++
-    ldy.w #!T_START_OFF
-++  ldx.w #64*!START_Y+2*!START_X
+    ldx.w #$0002
+++  rep #$20
+    lda.l !T_STRS,x
+    tay
+    sep #$20
+    ldx.w #64*!START_Y+2*!START_X
     lda #!A_VALUE
     jsr text
     sep #$10
-    lda.l !dirty
-    ora #$01
-    sta.l !dirty
+    lda #$00
+    jsr kind
+    rep #$30
+    ldx.w #$4C00
+    ldy.w #!TXT
+    lda.w #$0700
+    jsr push
+    sep #$30
     plb
 +   jmp sleep
 .end:
@@ -1716,15 +2201,33 @@ is_open:
 .how:                           ; stages 11-24: $0A the 10th won, $0C the 7th and the 9th, 0 the campaign, n stages won
     db $0A,$0C,$01,$00,$00,$02,$03,$00,$00,$00,$00,$00,$00,$05
 
+; !BM_OPENS (asm/achievements.asm; M/X 8-bit): A (16 bits) = bit n: stage 11 + n is open. X, Y lost; M, X 8-bit after
+opens:
+    lda #$00
+    pha
+    pha
+    lda #23
+-   pha
+    jsr is_open                 ; (carry: open)
+    lda $02,s
+    rol a
+    sta $02,s
+    lda $03,s
+    rol a
+    sta $03,s
+    pla
+    dec a
+    cmp #10
+    bcs -
+    pla
+    xba
+    pla
+    xba
+    rtl
+
 ; $15, the score board (mode 5) once somebody has won the match ($7E:35C2 = the seat, or the team): a stage of Unity's won by a
 ; player, not a COM. Then SB5's scene (its script goes on there)
-won:
-    rep #$20
-    lda.w #!SCENE
-    sta $0A
-    sep #$20
-    lda.b #!SCENE>>16
-    sta $0C
+won:                            ; (JSL, M/X 8-bit)
     phx
     phy
     lda.l !AR+8
@@ -1788,4 +2291,6 @@ passed:
     db $1C,13,$25,14,$23,17,$2C,18,$2D,19,$2E,20,$2F,21,$30,22
 
 end:
+print "SYM won ", hex(won)
+print "SYM bw_vec ", hex(bw_vec)
 print "SYM end ", hex(end)

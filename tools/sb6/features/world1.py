@@ -132,6 +132,28 @@ def _render_map(b):
     return out
 
 
+def mundo(rb):
+    """The world map's label in Portuguese and Spanish: 16 tiles (upper row, lower row). Before text() (SB5's font)."""
+    ea = _entry(rb, SET3, INTRO_ARC)
+    src = int.from_bytes(rb.d[off(ea) + 4:off(ea) + 7], "little")
+    font, _ = lz.decompress(bytes(rb.d[off(src):off(src) + 0x1000]), 0x770)
+    w, o, _, _, d = _glyphs(font)
+    side = [c for c in range(o.shape[1]) if o[5, c]]
+    u = o.copy()
+    u[:4] = False
+    u[:4, side] = True
+    n = np.zeros_like(o)
+    n[:, side] = True
+    wide = n.shape[1]
+    for y in range(12):                              # (its diagonal, 3 wide)
+        x = round(1 + (wide - 5) * y / 11)
+        n[y, x:x + 3] = True
+    b, _ = _word([w[::-1].copy(), u, n, d, o], 2, 16, scale=(15 / 12, 1.25))
+    data = bytearray(256)
+    _put2bpp(data, 0, range(8), range(8, 16), _render_map(b))
+    return bytes(data)
+
+
 def text(rb, base_rom, out_dir):
     # ---- intro font (archive $4D)
     ea = _entry(rb, SET3, INTRO_ARC)
@@ -154,8 +176,8 @@ def text(rb, base_rom, out_dir):
                 if any(font[(o - 0x80) * 16:(o - 0x7F) * 16]):
                     raise BuildError(f"tile ${o:02X} of the stage intro font is in use")
                 font[(o - 0x80) * 16:(o - 0x7F) * 16] = x
-    for t in (0xAB, 0xBB):                                       # ZONE's last column
-        font[(t - 0x80) * 16:(t - 0x7F) * 16] = bytes(16)
+    for t, x in zip((0xAB, 0xBB), pause.big_letter(pause.LETTERS["F"])):      # ZONE's last column: the F of FASE
+        font[(t - 0x80) * 16:(t - 0x7F) * 16] = x
     # old font data: nothing else names it (one archive entry; the stock OBJ sheet table copy is freed); the
     # new font goes there when it fits (bank $E4 is full)
     old = bytes(base_rom[off(src):off(src) + used])
@@ -399,7 +421,7 @@ def code(rb, arena, anim_start=0, clown=None, portal_defs=None):
     defs = {"ORG": f"${region.cursor:06X}", "KNIGHT_STAGE": f"${KNIGHT_STAGE:02X}",
             "W1ARC": f"${arena['ext']['arc']:06X}", "BLINK": f"${blink:06X}", "BLINKN": str(nrows),
             "GATE": f"${gate:06X}", "GATEN": str(grows), "RIVALCHAR": str(RIVAL_CHAR), "INTROY": f"${INTRO_ROW * 16:02X}",
-            "ANIMSTART": f"${anim_start:06X}", "CLOWNSTART": f"${clown['start']:06X}", "SUNSTART": f"${clown['sun']:06X}", "SUN_TYPE": f"${sb1_enemies.KINDS['sunbody']['type']:02X}", "SUN_STAGE": f"${world2.STAGE7:02X}", "VEN_STAGE": f"${world3.VENUS['stage']:02X}", "VEN_TYPE": f"${sb1_enemies.KINDS['venusbody']['type']:02X}", "MAGSTART": f"${world2.SYMS['start']:06X}", "INTRO6": f"${world2.SYMS['intro6']:06X}",
+            "ANIMSTART": f"${anim_start:06X}", "CLOWNSTART": f"${clown['start']:06X}", "SUNSTART": f"${clown['sun']:06X}", "VENPADS": f"${clown['venpads']:06X}", "SUN_TYPE": f"${sb1_enemies.KINDS['sunbody']['type']:02X}", "SUN_STAGE": f"${world2.STAGE7:02X}", "VEN_STAGE": f"${world3.VENUS['stage']:02X}", "VEN_TYPE": f"${sb1_enemies.KINDS['venusbody']['type']:02X}", "MAGSTART": f"${world2.SYMS['start']:06X}", "INTRO6": f"${world2.SYMS['intro6']:06X}",
             "GATESTART": f"${world2.SYMS['gate']:06X}", "GATESTAGE": f"${world2.MAGNET_STAGE:02X}",
             "RIDE": f"${poyo.RIDE:06X}", "GATESTAGE3": f"${world2.GATE3_STAGE:02X}", "GATESTAGE2": f"${world2.HATCH_STAGE:02X}", "GATESTART2": f"${world2.SYMS['hatch']:06X}",
             "BOILERKIND": f"${world2.boiler_kind(rb) & 0xFFFF:04X}",
@@ -578,6 +600,21 @@ def _drop_ops(rb, a, prefixes):
         a += ln
 
 
+def shock_timing(rb):
+    """3-6's lightning (SB5's FF F6, $C5:58FF) as Unity's Stage36RoomOneElectricityController: its Shock.mp3 (SFX $61 of the stage:
+    sb1_music.water_entries; SB5's group 2 $62 needs a sound bank this song is not with), 1 s of lit conductors, 2 s of lightning,
+    10-18 s apart (SB5: 0.4 s, 4 s, ~4 s)."""
+    p = lambda a: bytes([a & 0xFF, a >> 8 & 0xFF, a >> 16])
+    snd = rb.alloc(["music_fd", "sb1_f4", "free_cd_zone3"], bytes.fromhex("A9 61 8F 8C 01 00 6B"), "ZONE 3-12: the barrier's sound (lda #$61 : sta $00018C, game_sfx's !gs_pend)")
+    # (its wait: $0CD7,x, SB5's count of the conductors' blinks, in steps of 8 frames: 75 + 0-63 of them; A = 0: now)
+    rnd = rb.alloc(["music_fd", "sb1_f4", "free_cd_zone3"], bytes.fromhex("AD EB 0A 29 07 D0 20 BD D7 0C F0 0F C9 8C B0 0B 3A 9D D7 0C C9 00 D0 0F A9 00 6B"
+                                         "22 C4 1D C0 29 3F 18 69 4B 9D D7 0C A9 01 6B"), "ZONE 3-12: a barrier's wait")
+    rb.patch(0xC55977, bytes.fromhex("A9 02 EB A9 62 22 ED 0C C0"), b"\x22" + p(snd) + b"\xEA" * 5, "ZONE 3-12: barrier sound")
+    rb.patch(0xC5596C, bytes.fromhex("22 C4 1D C0"), b"\x22" + p(rnd), "ZONE 3-12: barriers less often")
+    rb.patch(0xC55983, bytes.fromhex("A9 03 9D D7 0C"), bytes.fromhex("A9 07 9D D7 0C"), "ZONE 3-12: conductors lit 1 s (7 x 8 frames)")
+    rb.patch(0xC55A2C, bytes.fromhex("A9 F0 9D 5F 0C"), bytes.fromhex("A9 78 9D 5F 0C"), "ZONE 3-12: lightning 2 s")
+
+
 def chain(rb):
     def p(a):
         return bytes([a & 0xFF, (a >> 8) & 0xFF, a >> 16])
@@ -619,8 +656,7 @@ def chain(rb):
             if len(barriers) != 3:
                 raise BuildError("ZONE 3-12: missing shock barriers")
             kept.extend(barriers)
-            # Group 2 $62 needs a stock SPC bank. Use the resident kick transient.
-            rb.patch(0xC5597B, b"\x62", b"\x07", "ZONE 3-12: barrier sound in the campaign bank")
+            shock_timing(rb)
         for n, what in STAGE_OPS.get(stage, []):     # 1-4's bumpers (n = 6): a type 04 root with FF 1A F6 n
             op = rb.alloc("bulk", bytes([0xFF, 0x1A, 0xF6, n, 0x00]), f"World 1: stage ${stage:02X} {what} (op)")
             kept.append(rb.alloc("bulk", bytes([0x04]) + p(op) + bytes(1), f"World 1: stage ${stage:02X} {what} (root)"))
@@ -672,8 +708,7 @@ def chain(rb):
             if len(barriers) != 3:
                 raise BuildError("ZONE 3-12: missing shock barriers")
             kept.extend(barriers)
-            # Group 2 $62 needs a stock SPC bank. Use the resident kick transient.
-            rb.patch(0xC5597B, b"\x62", b"\x07", "ZONE 3-12: barrier sound in the campaign bank")
+            shock_timing(rb)
         for n, what in STAGE_OPS.get(stage, []):     # 1-6's stands (4) / intro (7), 1-7's fence (5): FF 1A F6 n
             op = rb.alloc("bulk", bytes([0xFF, 0x1A, 0xF6, n, 0x00]), f"World 1: stage ${stage:02X} {what} (op)")
             kept.append(rb.alloc("bulk", bytes([0x04]) + p(op) + bytes(1), f"World 1: stage ${stage:02X} {what} (root)"))

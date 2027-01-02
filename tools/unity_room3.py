@@ -23,6 +23,7 @@ import unity_tilemap as ut  # noqa: E402
 OUT = u31.OUT
 # per stage: Unity scene, room 3's left column (X0), its cores (world cells), its chip (BubbleChip prefab), animations
 # [(asset file names, Unity pictures kept, SB5 frames a picture)], the soft block's tilemap sprite and burning pictures
+BALL = os.path.join(os.path.dirname(OUT), "battle", "snowball.png")      # Unity's two pictures, 32 x 32 each
 ROOMS = {
     "3-3": dict(scene="Stage_3-3", x0=35, cores=[(49, 1), (39, -6)], chip=(47.5, -2.1),
                 anims=[(("WaterMoveHorario.asset", "WaterMoveAntiHorario.asset"), (0, 3, 6, 9, 12), 2)],
@@ -35,7 +36,11 @@ ROOMS = {
                 burn=(1, 2, 3, 4, 6)),
     "3-5": dict(scene="Stage_3-5", x0=51, cores=[(63, -4), (57, -6)], chip=(54.5, 3.9), anims=[], burn=(2, 4, 5, 7, 9),
                 # (its IgluRoof prefabs: on the roof, BG1, over the bombers; asm/w3gim.asm makes one jump)
-                roofs=[("Sprites/StageAssets/World 3/3-5/IgluRoof.png", 55.5, -3), ("Sprites/StageAssets/World 3/3-5/IgluRoof.png", 59.5, -1)]),
+                # under them TopIglu (order 10): the walls' tops and wings, over the bombers too, still there while a roof jumps
+                tops=[("Sprites/StageAssets/World 3/3-5/TopIglu.png", 55.5, -3.5), ("Sprites/StageAssets/World 3/3-5/TopIglu.png", 59.5, -1.5)],
+                roofs=[("Sprites/StageAssets/World 3/3-5/IgluRoof.png", 55.5, -3), ("Sprites/StageAssets/World 3/3-5/IgluRoof.png", 59.5, -1),
+                       # its SnowBall (StageAssets/3-5/SnowBall.prefab, (63, 3.5)) at rest: asm/w3gim.asm makes it roll
+                       (BALL, 63, 3.5, (0, 0, 32, 32))]),
     # 3-6: Unity's Stage_3-6 room 3 (its factory, SB5's ZONE 3-12's; its 3 cores: 2 kept, world3's code has 2)
     "3-6": dict(scene="Stage_3-6", x0=51, cores=[(65, -3), (57, 1)], chip=(59.5, -2.1), anims=[], burn=(1, 2, 3, 4, 5)),
 }
@@ -84,15 +89,16 @@ def field(r, frames=None, core=0, opened=False):
     return img
 
 
-def roof(r, bubble):
+def roof(r, bubble, parts=("tops", "roofs")):
+    """`bubble`: None = no Bubble Chip at all."""
     b = box(r)
     img = Image.new("RGBA", (16 * 17, 16 * 13), (0, 0, 0, 0))
-    for name, dy in CHIP_DY if bubble else CHIP_DY[:1]:
+    for name, dy in () if bubble is None else CHIP_DY if bubble else CHIP_DY[:1]:
         spr = Image.open(os.path.join(ut.UNITY, u31.END, name + ".png")).convert("RGBA")
         cx, cy = 16 * (r["chip"][0] - b[0]), 16 * (b[3] + 1 - r["chip"][1] - dy)
         img.alpha_composite(spr, (int(round(cx - spr.width / 2)), int(round(cy - spr.height / 2))))
-    for png, x, y in r.get("roofs", ()):
-        spr = Image.open(os.path.join(ut.UNITY, png)).convert("RGBA")
+    for png, x, y, *cut in [v for k in parts for v in r.get(k, ())]:
+        spr = Image.open(os.path.join(ut.UNITY, png)).convert("RGBA").crop(*cut)
         cx, cy = 16 * (x - b[0]), 16 * (b[3] + 1 - y)
         img.alpha_composite(spr, (int(round(cx - spr.width / 2)), int(round(cy - spr.height / 2))))
     return img
@@ -127,13 +133,6 @@ def grid(r):
     return rows
 
 
-def kind(px):
-    """Where a tile starts: by hue (blue, green / yellow, the rest)."""
-    import numpy as np
-    r, g, b = px[:, 0], px[:, 1], px[:, 2]
-    return int(np.argmax([(b > g + 16).sum(), ((g > b + 16) | (r > b + 40)).sum(), len(px) / 3]))
-
-
 def soft_pics(r):
     m = maps_at(r)
     b = box(r)
@@ -156,30 +155,6 @@ def soft_pics(r):
         bb.alpha_composite(ut.sprite(png, f"{base}_{k}"))
         burns.append(bb)
     return soft, burns
-
-
-def reef_tiles(pics, limit=158):
-    """Share similar still reef tiles, preserving the animated cells and pedestal."""
-    import numpy as np
-    a = np.array([np.asarray(p.convert("RGB")) for p in pics])
-    tiles = a.reshape(len(a),26,8,34,8,3).transpose(0,1,3,2,4,5)
-    still = (tiles == tiles[:1]).all(axis=(0,3,4,5))
-    still[16:22,22:28] = False
-    u, inv, counts = np.unique(tiles[0,still].reshape(-1,192), axis=0,
-                               return_inverse=True, return_counts=True)
-    rgb = u.astype(np.float32)
-    # Perceptual cost of replacing every occurrence of one tile.
-    norm = (rgb*rgb).sum(1)
-    cost = np.maximum(0, norm[:,None]+norm-2*(rgb@rgb.T))
-    np.fill_diagonal(cost, np.inf)
-    ids = np.arange(len(u))
-    for _ in range(len(u)-limit):
-        i,j = np.unravel_index(np.argmin(cost*counts[:,None]),cost.shape)
-        counts[j] += counts[i]
-        ids[ids == i] = j
-        cost[i,:] = cost[:,i] = np.inf
-    tiles[:,still] = u[ids[inv]].reshape(-1,8,8,3)
-    return [Image.fromarray(pic) for pic in a]
 
 
 def build(name):
@@ -211,33 +186,18 @@ def build(name):
                         pics[i].paste(pics[0].crop((x, y, x + 8, y + 8)), (x, y))
                 taken.add((tx, ty))
     soft, burns = soft_pics(r)
-    roofs = [roof(r, True), roof(r, False)]
-    raw, gone = base[..., :3], np.array(pics[-1])[..., :3]
-    pics, soft, roofs = u31.palettes(pics, soft, roofs, kind=kind, quant=u32.quant)
-    pics = reef_tiles(pics) if name == "3-3" else u31.merge(pics, u32.MERGE)
-    if name == "3-3":
-        # The small, bright spray must not be merged into the common sand.
-        for png, x, y in r["props"]:
-            spray = Image.open(os.path.join(ut.UNITY, png)).convert("RGBA")
-            for pic in pics:
-                pic.paste(spray, (16*(x-r["x0"]), 16*(5-y)), spray)
-    done, out = np.array(pics[0].convert("RGB")), np.array(pics[-1].convert("RGB"))
-    for ty in range(26):                # the floor under a gone core: the same floor's colors elsewhere
-        for tx in range(34):
-            s = np.s_[8 * ty:8 * ty + 8, 8 * tx:8 * tx + 8]
-            if not (gone[s] != raw[s]).any():
-                continue
-            same = [q for q in (np.s_[8 * rr:8 * rr + 8, 8 * c:8 * c + 8] for rr in range(26) for c in range(34))
-                    if (raw[q] == gone[s]).all()]
-            if same:
-                out[s] = done[same[len(same) // 2]]
-    pics[-1] = Image.fromarray(out)
+    roofs = [roof(r, True), roof(r, False)] + ([roof(r, True, ("tops",)), roof(r, None, ("roofs",))] if "tops" in r else [])
+    # (Unity's own colors, 5 bits each: the palettes are fitted by the build, sb1_stages `fit`)
+    five = lambda im: Image.fromarray(np.array(im) & np.array([0xF8] * (len(im.getbands()) - (im.mode == "RGBA")) + [0xFF] * (im.mode == "RGBA"), np.uint8))
+    pics, soft, roofs, burns = [five(p.convert("RGB")) for p in pics], five(soft), [five(p) for p in roofs], [five(b) for b in burns]
     pre = f"sb6_{name}_"
     for nm, img in zip(names, pics):
         img.convert("RGB").save(os.path.join(OUT, pre + nm + ("_field" if nm != "field" else "") + ".png"))
     soft.convert("RGB").save(os.path.join(OUT, pre + "soft.png"))
     roofs[0].save(os.path.join(OUT, pre + "roof.png"))
     roofs[1].save(os.path.join(OUT, pre + "roof_open.png"))
+    for nm, img in zip(("roof_base", "roof_iglu"), roofs[2:]):      # (3-5: the igloos' roofs away; they alone)
+        img.save(os.path.join(OUT, pre + nm + ".png"))
     burn = Image.new("RGB", (80, 16))
     for k, bb in enumerate(burns):
         burn.paste(bb.convert("RGB"), (16 * k, 0))

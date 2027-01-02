@@ -77,9 +77,7 @@ local function picker(name, unlocked)  -- GAME MODES -> NORMAL GAME -> 1 player 
     press("b")
     until_(function() return r(0x1031) == 4 and rm(0x7FFC00) == 2 end, name .. " picker again", 600) waitf(40)
   end
-  press("b") menu(1, name .. " back players")
-  press("b") menu(5, name .. " back modes")
-  press("b") menu(0, name .. " back title")
+  press("b") menu(0, name .. " back title")          -- (always the first menu)
 end
 local function scene(name)          -- ACHIEVEMENTS: the scene (mode $0B), B back to the title
   item(1) press("a")
@@ -121,7 +119,17 @@ waitf(20)
 op("shot", "qr")
 press("b") menu(3, "qr closed")
 op("menu", "qr_closed")
-item(1) press("a")
+-- LANGUAGE: PORTUGUES and back to ENGLISH (battery RAM $30:7F60 = the value, then its complement)
+item(1) press("a") menu(6, "languages")
+item(1) press("a") waitf(40)
+op("lang", "pt") op("shot", "lang_pt")
+menu(3, "languages closed")                      -- (choosing one goes back to OPTIONS, drawn in it)
+op("menu", "lang_closed") op("shot", "options_pt")
+item(1) press("a") menu(6, "languages again")
+item(0) press("a") waitf(40)
+op("lang", "en")
+menu(3, "languages closed again")
+item(2) press("a")
 until_(function() return r(0x1FD91) == 1 end, "reset box", 200)
 waitf(20)
 op("shot", "reset0") op("ppu", "reset0")
@@ -193,6 +201,7 @@ emu.addEventCallback(function()
       rm(0x7FFC44), r(0x1031)))
     pi = pi + 1
   elseif p[1] == "menu" then L(string.format("N %d %s %02X %02X %02X", F, p[2], r(0x1036), r(0x1032), r(0x1037))) pi = pi + 1
+  elseif p[1] == "lang" then L(string.format("L %d %s %02X%02X", F, p[2], rm(0x307F60), rm(0x307F61))) pi = pi + 1
   elseif p[1] == "sram" then L(string.format("S %d %s %s", F, p[2], hex(function(a) return emu.read(a, SRAM) end, 0, 0x200)))
     pi = pi + 1
   elseif p[1] == "snd" then        -- sound: $0100 (stream on), SPC PC, the envelopes of voices 1-7

@@ -22,7 +22,8 @@ Suites (tools/qa/suites.py has the scenarios and the ids they look for):
   music    each World 1 stage's music plays (Hudson driver), the title / save menu music, fps without input
   boss16   1-6: intro (players held, rival walks in), white -> black -> Golden, crowd / death sounds, items,
            the kick drop, victory, 1-7 next
-  boss38   3-8: the Freezer Venus (kind 2 of 2-7's engine: it flies, its tornado and ice, 10 hits), its end -> the credits roll, hold for 600 frames, return to the title
+  boss38   3-8: the Freezer Venus (asm/venus.asm: entrance, no jumps, what hurts is drawn, tornado and walls / bombs, 1 and 4 players, the queen, 11 hits), its end -> the credits roll, hold for 600 frames, return to the title
+  hallfight 3-7 / 3-8 from the World 3 Hall (asm/w3fight.asm): no dark frame, every block falls in, the seats' places
   boss27   2-7: the Sun Mask (intro hold, STAGE 2-7 until it comes down, descent once the start jingle is over behind its HDMA 7 window, no
            "start" voice, no start shield, no springs, its box, the intro's blink, eyes (higher on hurt / angry faces,
            blinking with its face, death eyes from the fatal hit), winks / kisses, angry (a flame on its heart: still, a
@@ -63,7 +64,7 @@ Suites (tools/qa/suites.py has the scenarios and the ids they look for):
            there once every enemy is dead: appears (off / blank 3 frames x5, off 30), blinks on 3 / off 3, SB5's
            portal sound once, the cell becomes a portal, a player on it leads to the next stage; 1-1's clock still
            running at the portal: 1-2's enemies animate; 2-1's gate (world2.py) instead of a portal
-  items    1-1 to 1-5 hide their items (features/stage_items.py); the magnet bomb (item $0F): pulled toward a frozen
+  items    every stage hides its items (features/stage_items.py); the magnet bomb (item $0F): pulled toward a frozen
            enemy 4 cells away in each direction (not through a soft block), the item gives ability $20 and its picture
   w2       (2-4: its 5 enemies hidden in soft blocks, never drawn there, out 30 frames after the block, blinking and
            harmless 120 frames, then walking; a Blocker's soft block, a RedMech's explosion)
@@ -84,12 +85,15 @@ Suites (tools/qa/suites.py has the scenarios and the ids they look for):
            plays and none written over an unplayed one, played to its END, no main-loop pass lost, the cornered
            sound's part B back in the ring afterwards; the cornered sound plays through part B to its end
   (every scenario: SB5's static graphics queue never writes an OBJ page a bomber / Louie / egg owns)
+  screens  tools/screens_check.py (the menus and the pause in the 3 languages, a whole Battle match)
   menus    tools/menu_check.py (one player, the Normal Game menus: every accept / back sound plays to its end, each
            screen's music (stream tracks switched in place), the character selection's last confirmation shows
            before its fade, NORMAL MODE items -> their file lists and back in ~0.5 s, a file -> the stage; ~15 s)
   ach      tools/ach_check.py (achievements: TinyBomber locked in the picker, the ACHIEVEMENTS scene locked /
            unlocked as built, the cheat "kode" saves TinyBomber, LifeUp and the toast sliding down on time and on the
            screen, OPTIONS: DISCORD's QR, RESET SAVE's box (cancel, erase); ~40 s)
+  demo     tools/demo_check.py (the title's attract demo: a stage of SB6 or a battle played by four COMs, then the title, the
+           menus' choices as they were; a button ends it; `tools/demo_check.py all`: every stage of it)
   perf     tools/coop4_check.py (fps >= 50, Louie colors, P3/P4 colors, safe starts; ~1 min)
   rooms    tools/arena_check.py (24 made rooms, every theme and enemy cast: 4 players bombing, fps, colors, safe starts; ~1 min)
   creator  tools/creator_check.py (the stage creator: painting, checks, saving, testing, playing)
@@ -109,13 +113,14 @@ from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from qa import engine, suites as S  # noqa: E402
+from sb6.features import stage_items as SI  # noqa: E402
 
 ROOT = engine.ROOT
 JOBS = int(os.environ.get("JOBS", "6"))
 SLOW = {"perf", "flames", "battle"}
 EXTERNAL = {"perf": ["tools/coop4_check.py"], "flames": ["tools/flame_check.py"], "menus": ["tools/menu_check.py"],
-            "ach": ["tools/ach_check.py"], "modes": ["tools/modes_check.py"], "rooms": ["tools/arena_check.py"],
-            "creator": ["tools/creator_check.py"], "battle": ["tools/battle_check.py"]}
+            "ach": ["tools/ach_check.py"], "demo": ["tools/demo_check.py"], "modes": ["tools/modes_check.py"], "rooms": ["tools/arena_check.py"],
+            "creator": ["tools/creator_check.py"], "battle": ["tools/battle_check.py"], "screens": ["tools/screens_check.py"]}
 
 
 def _jobs():
@@ -144,7 +149,7 @@ def _jobs():
                      (S.B17_1P, S.b17_dark_scenarios(), S.b17_dark_eval(None))]
     out["boss27"] = [(S.stage_fx(S.SUN_STAGE), S.b27_scenarios(), S.b27_eval(None))]
     # Separate runs keep the two credit rolls and the uninterrupted casts below Mesen's time limit.
-    out["boss38"] = [(S.stage_fx(S.VENUS_STAGE), [sc], S.b38_eval(),
+    out["boss38"] = [(S.venus_fx(sc.name), [sc], S.b38_eval(),
                       "s6C_boss38" if sc.name == "b38" else f"s6C_{sc.name}") for sc in S.b38_scenarios()]
     out["boss27"] += [(S.stage_fx(S.SUN_STAGE), scs, S.b27_shot_eval(i), f"s6A_4p_shots{i + 1}")
                       for i, scs in enumerate(S.b27_shot_scenarios())]
@@ -157,6 +162,9 @@ def _jobs():
     out["fx"] += [(S.stage_fx(st), S.chip_crossing(st), S.chip_crossing_eval(st),
                    f"s{st:02X}_chipwalk") for st in range(0x2B,0x31)]
     out["fx"].append((S.stage_fx(0x2D), S.water_probe(), S.water_eval, "s2D_waterprobe"))
+    out["fx"].append((S.stage_fx(0x2F), S.igloo_scenarios(), S.igloo_eval, "s2F_igloo"))
+    out["fx"].append((S.stage_fx(0x30), S.belt_scenarios(), S.belt_eval, "s30_belts"))
+    out["fx"] += [(S.stage_fx(st), S.w3look_scenarios(), S.w3look_eval(st), f"s{st:02X}_w3look") for st in range(0x2D, 0x31)]
     out["fx"] += [(S.stage_fx(st), S.w3_visibility(st), S.w3_visibility_eval(st),
                    f"s{st:02X}_w3visible") for st in (*range(0x2B,0x32), 0x6C)]
     out["fx"] += [(S.stage_fx(st), S.pierce_scenarios(st), S.pierce_eval(st), f"s{st:02X}_4p_pierce") for st in S.STAGES]
@@ -175,6 +183,7 @@ def _jobs():
     out["chameleons"] = [(fx, S.cham_scenarios(), S.cham_eval(fx)) for fx in S.CHAM_FX]
     out["wmap"] = [(S.stage_fx(st), S.wmap_scenarios(st), S.wmap_eval(st), f"s{st:02X}_4p_wmap")
                    for st in S.PAUSE_STAGES]
+    out["note"] = [(S.stage_fx(0x0D), S.note_scenarios(), S.note_eval, "s0D_note")]
     out["wmap"].append((S.stage_fx(0x0D), S.wmap_music_scenarios(), S.wmap_music_eval, "s0D_wmap_music"))
     # (a Mesen run per scenario: ~3000 frames each with every read, two of them pass its ~100 s wall-clock cap)
     out["w3"] = [(S.stage_fx(0x0D), [sc], S.w3_eval, f"s0D_w3_{sc.name}") for sc in S.w3_scenarios()]
@@ -188,12 +197,17 @@ def _jobs():
     for st in (0x2D, 0x2E, 0x2F, 0x30):     # 3-3 on (features/world3.py ROOM3)
         out["portal"].append((S.stage_fx(st), S.room3_scenarios(st), S.room3_eval(st), f"s{st:02X}_w3room"))
         out["portal"].append((S.stage_fx(st), S.room3_fps_scenarios(st), S.room3_fps_eval(st), f"s{st:02X}_w3play"))
+        if st <= 0x30:
+            out["portal"].append((S.w3_enemy_fx(st), S.w3_enemy_scenarios(st), S.w3_enemy_eval(st), f"s{st:02X}_w3foes"))
+    out["portal"].append((S.stage_fx(0x2F), S.ball_scenarios(), S.ball_eval(), "s2F_ball"))
     for st in (0x31,):                     # 3-7 on (features/world3.py BOSS3): the boss's end
         out["portal"].append((S.stage_fx(st), S.boss3_scenarios(st), S.boss3_eval(st), f"s{st:02X}_boss3"))
+    for st in (0x31, S.VENUS_STAGE):
+        out["hallfight"] = out.get("hallfight", []) + [(S.stage_fx(0x2B), S.hallfight_scenarios(st), S.hallfight_eval(st), f"s2B_hallfight{st:02X}")]
     out["spawn"].append((S.SHIELD_FX, S.shield_scenarios(), S.shield_eval, "s0D_shield"))
     out["spawn"].append((S.out_fx(0x0D), S.shield_rejoin_scenarios(), S.shield_rejoin_eval, "s0D_shield_rejoin"))
     out["items"] = [(S.stage_fx(st), S.items_scenarios(), S.items_eval(st), f"s{st:02X}_4p_items")
-                    for st in S.PORTAL_NEXT if st not in S.WORLD2 + S.WORLD3]     # (Worlds 2 and 3 keep SB5's lists for now)
+                    for st in SI.ITEMS]
     out["w2"] = [(S.portal_fx(0x1C), S.w2_scenarios(), S.w2_eval, "s1C_w2"),
                  (S.voice_fx(0x26), S.start26_scenarios(), S.start26_eval, "s26_start"),
                  (S.voice_fx(0x26), S.end26_scenarios(), S.end26_eval, "s26_end"),
@@ -211,10 +225,12 @@ def _jobs():
                  (S.PO_FX, S.po_spring_scenarios()[1:], S.po_jump_eval, "s24_poyo_jump"),
                  (S.PO_MIX_FX[1], S.po_spring_scenarios()[1:], S.po_jump_eval, "s24_louie_jump")] + [
                  (f, S.po_mix_scenarios(), S.po_mix_eval(f.mounts, f in S.PO_MIX_FX), f.name) for f in S.PO_MIX_FX + S.PO_NEXT_FX] + [
-                 (f, S.po_sfx_scenarios(400 if f.stage in (0x68, S.SUN_STAGE, S.VENUS_STAGE) else 0, f.stage in (S.SUN_STAGE, S.VENUS_STAGE),
+                 (f, S.po_sfx_scenarios(400 if f.stage in (0x68, S.SUN_STAGE, S.VENUS_STAGE, 0x31) else 0, f.stage in (S.SUN_STAGE, S.VENUS_STAGE),
                                                 3 if f.stage in (0x26, S.SUN_STAGE, S.VENUS_STAGE) else 1, f.stage in (0x26, 0x31),
                                                 f.stage in (0x10, 0x11, 0x25, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F, 0x30)), S.po_sfx_eval(f.stage), f"{f.name}_sfx") for f in S.PO_SFX_FX]
     out["items"].append((S.FX_A, S.magnet_scenarios(), S.magnet_eval(S.FX_A), f"{S.FX_A.name}_magnet"))
+    for st in S.MAG_RIVALS:
+        out["items"].append((S.stage_fx(st), S.magnet_rival_scenarios(st), S.magnet_rival_eval(st), f"s{st:02X}_magnet"))
     out["items"].append((S.LA_FX, S.magnet_louie_scenarios(), S.magnet_louie_eval, "s0D_la_magnet"))
     out["louies"] = [(S.LA_FX, S.louie_scenarios_a(), S.louie_eval("a")), (S.LB_FX, S.louie_scenarios_b(), S.louie_eval("b")),
                      (S.FX_A, S.louie_egg_scenarios(), S.louie_egg_eval(), f"{S.FX_A.name}_louie_egg")]

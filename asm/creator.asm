@@ -317,7 +317,7 @@ cr_theme:
     ldx #$01
     rtl
 
-; A = a stage number: its cells and starts over the first layout at $7F:1D10 (M/X any)
+; A = a stage number: its cells and starts to $7F:3100 (asm/battle_menu.asm `cells`; M/X any)
 cr_fill:
     %in()
     jsr page
@@ -327,13 +327,13 @@ cr_fill:
     beq .copy
     ldx.w #$0000                ; an empty slot: bare ground
     lda #$01
--   sta.l $7F0000+!BLOB+$D10,x
+-   sta.l $7F3100,x
     inx
     dey
     bne -
     lda #$11
     ldx.w #$0004
--   sta.l $7F0000+!BLOB+$D10+143,x
+-   sta.l $7F3100+143,x
     dex
     bpl -
     bra .out
@@ -349,7 +349,7 @@ cr_fill:
     lda !DC,x
     plx
     phx
-    sta.l $7F0000+!BLOB+$D10,x
+    sta.l $7F3100,x
     ply
     iny
     iny
@@ -1131,11 +1131,50 @@ strokes:                        ; the cell and its mirrored ones
     dec !m
     bpl .one
 done:
+    jsr pairs
     jsr join
     lda #$01
     sta !chg
     jsr field
     jmp texts
+
+pairs:                          ; a passage without its other end is the ground
+    ldx.w #130
+-   lda !DC,x
+    cmp !DC+12,x
+    beq +
+    cmp #!P_PASS
+    bne ++
+    lda #$01
+    sta !DC,x
+++  lda !DC+12,x
+    cmp #!P_PASS
+    bne +
+    lda #$01
+    sta !DC+12,x
++   rep #$20
+    txa
+    sec
+    sbc.w #13
+    tax
+    sep #$20
+    bpl -
+    ldx.w #11
+-   lda !DC,x
+    cmp !DC+130,x
+    beq +
+    cmp #!P_PASS
+    bne ++
+    lda #$01
+    sta !DC,x
+++  lda !DC+130,x
+    cmp #!P_PASS
+    bne +
+    lda #$01
+    sta !DC+130,x
++   dex
+    bne -
+    rts
 
 lr: ; (a 3 x 3 piece keeps its first part: it is placed from there)
     pha
@@ -1170,6 +1209,8 @@ place:                          ; the piece !pid on !px, !py
     lda !kind3
     cmp #!K_BIG
     beq .big
+    cmp #!K_PASS
+    beq .passage
     jsr cell
     lda !pid
     jsr may
@@ -1178,6 +1219,45 @@ place:                          ; the piece !pid on !px, !py
     lda !pid
     jmp put
 .out:
+    rts
+.passage:                       ; (features/gimmicks.py "pass") 1 across, 2 up and down: both ends, 8 at most
+    ldx.w #142
+    ldy.w #$0000
+-   lda !DC,x
+    cmp #!P_PASS
+    bne +
+    iny
++   dex
+    bpl -
+    cpy.w #16
+    bcs .room
+    lda !var
+    bne .updown
+    stz !px
+    jsr .end
+    bcs .out
+    lda #12
+    sta !px
+    jmp .end
+.updown:
+    lda !px                     ; (a corner's goes across)
+    beq .room
+    cmp #12
+    beq .room
+    stz !py
+    jsr .end
+    bcs .out
+    lda #10
+    sta !py
+.end:
+    jsr cell
+    lda !pid
+    jsr may
+    bcs .out
+    jsr cell
+    lda !pid
+    jsr put
+    clc
     rts
 .big:
     lda !px                     ; 3 x 3: inside the field, on nobody's place
@@ -2338,13 +2418,24 @@ brush:                          ; the brush's picture in the first two lines
     rts
 
 string:                         ; the string A at !dp, attributes !at
+    pha
+    jsl !MD_LANG
     rep #$20
     and.w #$00FF
+    tax                         ; (Y kept, X = the language)
+    lda $01,s
+    and.w #$00FF
     asl a
-    tax
+-   dex
+    bmi +
+    clc
+    adc.w #2*!NSTR
+    bra -
++   tax
     lda.l !T_STR,x
     tax
     sep #$20
+    pla
 -   lda.l !DATA0,x
     cmp #$FF
     beq +

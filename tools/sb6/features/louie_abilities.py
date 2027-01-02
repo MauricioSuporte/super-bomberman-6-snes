@@ -38,11 +38,12 @@ def _jsl_target(rb, at):
 
 
 def apply(rb):
+    from .battle_menu import C
     from . import stage_items
     c4, c5 = rb.regions["c4"], rb.regions["c5"]
     pads, oam = _jsl_target(rb, 0xC00B54), _jsl_target(rb, 0xC00B5D)
     egg = stage_items.LOUIE_TEST if stage_items.LOUIE_TEST is not None else 0xFF
-    runs, syms = asar.assemble_into(rb.d, ASM, {"C4": f"${c4.cursor:06X}", "C5": f"${c5.cursor:06X}",
+    runs, syms = asar.assemble_into(rb.d, ASM, {"C_DOMINO": str(C["DOMINO"]), "C4": f"${c4.cursor:06X}", "C5": f"${c5.cursor:06X}",
                                                 "PADS": f"${pads:06X}", "OAM": f"${oam:06X}",
                                                 "EGG_STAGE": f"${egg:02X}"})
     secs = [(c4.cursor, syms["end_c4"]), (c5.cursor, syms["end_c5"])]

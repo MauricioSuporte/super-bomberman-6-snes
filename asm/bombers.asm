@@ -920,18 +920,20 @@ if !LOCN != 0                       ; set 8 ids !LPAL / + 1 on a stage with kind
     BNE .notloc
     CPY.b #!LPAL-1
     BCC .notloc
-    CPY.b #!LPAL+1
+    CPY.b #!LPAL+2
     BCS .notloc
     LDA.l $7E1031
-    CMP #$74                        ; (a Battle arena's tractors: asm/arena.asm ar_oam)
-    BNE +
+    CMP #$74                        ; (a Battle arena's tractors, snow, rocks: asm/arena2.asm ar_oam)
+    BNE ++
     LDA.b #!TRACPAL>>16
     STA $AA
     REP #$20
     LDA.w #(!TRACPAL-2*(!LPAL-1))&$FFFF
     STA $A8
     BRA .done30
-+   SEC
+++  CPY.b #!LPAL+1
+    BCS .notloc
+    SEC
     SBC #!LOCST
     CMP #!LOCN
     BCS .loc8

@@ -47,6 +47,7 @@ emu.addEventCallback(function()
     return
   end
   held = nil
+  if r(0x1F002) == 1 then s0 = s0 + 1 end                -- (a round's countdown holds everything: asm/battle_round.asm)
   local k = f - s0
   if k == dsplog then startlog() end
   if lines and k >= last then local h = io.open(OUT .. ".log", "w") h:write(table.concat(lines, "\n"), "\n") h:close() end

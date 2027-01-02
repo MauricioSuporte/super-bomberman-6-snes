@@ -15,7 +15,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from sb6.rombuild import RomBuild, BuildError  # noqa: E402
-from sb6.features import achievements, arena, battle_heads, battle_menu, bomberman_sprites, credits, modes, bombers, bombs, boot_logo, coop, creator, eggs, explosions, game_sfx, hud, items, louie_abilities, louies, menu_bg, oam, options, start_shield, pause, picker, portal, magnet, poyo, sb1_enemies, sb1_music, sb1_stages, stage_items, title, title_music, unpack, voice_sfx, world1, world2, world3, world_map  # noqa: E402
+from sb6.features import achievements, arena, demo, battle_heads, battle_hud, battle_cart, battle_menu, battle_round, battle_win, bomberman_sprites, credits, modes, bombers, bombs, boot_logo, coop, creator, eggs, explosions, search_shadow, w3fight, game_sfx, hud, items, language, louie_abilities, louies, menu_bg, oam, options, start_shield, pause, picker, portal, magnet, poyo, sb1_enemies, sb1_music, sb1_stages, stage_items, title, title_music, unpack, voice_sfx, world1, world2, world3, world_map  # noqa: E402
 from sb6 import bomber as sprite_bomber  # noqa: E402
 from sb6.objsheets import ObjSheets  # noqa: E402
 
@@ -90,8 +90,7 @@ def main():
         ("unpack", 0xD21500, 0xD21800),
         ("pad_d2b", 0xD21800, 0xD22200),
         ("arena", 0xD22200, 0xD24000),
-        ("bmenu", 0xD24000, 0xD25000),
-        ("creator", 0xD25000, 0xD26A00),
+        ("creator", 0xD24000, 0xD26A00),
         ("pad_d2", 0xD26A00, 0xD28000),
         ("pad_d2b", 0xD2D981, 0xD30000),
         ("pad_d7", 0xD7AD4B, 0xD80000),
@@ -99,8 +98,9 @@ def main():
         ("pad_dfb", 0xDF9FE5, 0xE00000),
     ):
         rb.add_region(name, start, end, "SB5's padding")
+    rb.add_region("bmenu", 0xEBD400, 0xEC0000, "the Battle menus' code (asm/battle_menu.asm)")
     for bank in range(0xE9, 0xEC):
-        rb.add_region(f"free_{bank:02x}", bank << 16, (bank + 1) << 16, "free banks (the menus' streamed music until 2026-12-30)")
+        rb.add_region(f"free_{bank:02x}", bank << 16, (bank + 1 << 16) - (0x2C00 if bank == 0xEB else 0), "free banks (the menus' streamed music until 2026-12-30)")
     rb.add_region("c0", 0xC04D70, 0xC05F00, "bank C0 code (co-op)")
     rb.add_region("c0_hi", 0xC0FED0, 0xC0FFB0, "bank C0 code above $8000 (IRQ handlers: they run in bank $80)")
     # ($FF padding between SB5's bank C0 modules: its code ends with an RTS at $C0:DAC5, the next module starts at $C0:F000)
@@ -124,6 +124,7 @@ def main():
     # in-game SFX (cornered, deaths): code called from the sound hooks of title_music
     gsfx = game_sfx.apply(rb, os.path.join(ROOT, "assets", "sound"), CACHE)
     game_sfx.free_old(rb)            # SB5's death voice (set $48 now uploads R)
+    title_music.free_songs(rb)       # the songs of SB5's stages that are not in SB6
     print(f"game SFX: R = {gsfx['r_bytes']} bytes of ARAM $5900 (SB1 death {gsfx['death']}, enemy {gsfx['enemy']}); "
           f"cornered {gsfx['corner_seconds']:.2f} s at {gsfx['corner_rate']:.0f} Hz = {gsfx['a']} + {gsfx['b']} bytes "
           f"(B at ${gsfx['b1']:04X} / ${gsfx['b2']:04X}), cut short in songs {gsfx['short']}")
@@ -293,9 +294,9 @@ def main():
     coop.apply(rb, louie["louie_tick"], pick)
     print("co-op: Normal Game for 1-4 players (multitap on port 2)")
     options.apply(rb, title.SET, ach["record"])
+    language.apply(rb, title.SET)
     rb.patch(options.MODE_TABLE + 3 * (credits.MODE - 1), rb.le24(options.TITLE_RECORD), rb.le24(cred["record"]),
              "mode 7 (SB5's Password, freed) -> the credits after 3-8")
-    credits.preview(os.path.join(args.out, "credits_preview.png"))
     print("options: title menu GAME MODES / ACHIEVEMENTS / OPTIONS (DISCORD -> QR code, RESET SAVE); SB5's Options, Sound Test and Password screens freed")
     la = louie_abilities.apply(rb)   # after world1 / sb1_enemies: chains their main-loop JSLs
     print("louie abilities: Red stuns enemies, Yellow kicks bomb trains, Black Louie hatches and dashes, "
@@ -333,6 +334,18 @@ def main():
     ar = arena.apply(rb)
     bm = battle_menu.apply(rb, ar, pick["s_pick"], b"")
     cr = creator.apply(rb, ar)
+    search_shadow.apply(rb)                     # after the other OAM hooks
+    fi = w3fight.apply(rb, stages["sb6_hall3"], w1)    # 3-7 / 3-8 in the Hall: its picture held while they load, the blocks' fall
+    bz = battle_hud.apply(rb, {0: info["palettes"], **{c["char"]: c["palettes"] for c in info["chars"]}}, bombers.PICK_CHARS,
+                          os.path.join(args.out, "battle_hud_preview.png"))
+    print(f"Battle HUD: {bz['tiles']} tiles, heads {bz['heads']} B, code {bz['code']} B, preview build/battle_hud_preview.png")
+    battle_cart.apply(rb, ar["syms"])                                # REVENGE: Unity's cart
+    battle_round.apply(rb, w1, bz["syms"]["bh_tick"])                # a Battle round's countdown
+    bw = battle_win.apply(rb, bz, bm["syms"]["bw_vec"], bm["syms"]["won"])   # its end: score board, victory, draw
+    colors = {0: info["palcount"], **{c["char"]: c["colors"] for c in info["chars"]}}
+    demo.apply(rb, [colors[c] for c in bombers.PICK_CHARS])          # the title's attract demo (after the gates it goes before)
+    print(f"Battle's end: {bw['tiles']} background tiles, code {bw['code']} B, crowd colors sharing a palette {bw['trios']}")
+    print(f"World 3 Hall fights: {fi['tables']} B of tables, {fi['code']} B of code")
     print(f"stage creator: {cr['families']} brushes, tables {cr['tables']} B, code {cr['code']} B")
     print(f"Battle menus: {bm['tiles']} tiles, tables {bm['tables']} B, code {bm['code']} B")
     print(f"arenas: 24 battle stages of 5 layouts, themes {ar['themes']} B, maps {ar['blobs']} B, code {ar['code']} B")
@@ -340,6 +353,7 @@ def main():
     print(f"enemy records: types 1-${0x3F + len(sb1_enemies.EXTRA_TYPES):02X} at ${recs:06X}")
     sb1_enemies.clown_packets(rb, clown)
     print(unpack.finish(rb))
+    print(f"Battle menus: {battle_menu.late(rb)} bytes of pictures, titles and texts, packed")
     rb.set_title("SUPER BOMBERMAN 6")
     world_map.check_shared(rb)                  # the map drivers' parts read from other data
     rb.fix_checksum()

@@ -901,8 +901,10 @@ def apply(rb, asset_dir, out_dir, regions, map_music):
     zt = bytearray()
     for zone in range(8):
         zt += bytes(ZONE_TABLE.get(zone, (0, 0, 0xC2)))
+    from . import world1
+    labels_at = rb.alloc([r for r in ("free_cd_st10", "bulk") if r in rb.regions], world1.mundo(rb), "world map: MUNDO (the label in Portuguese and Spanish)")
     region = rb.regions["bulk"]
-    defines = {"ORG": f"${region.cursor:06X}", "FRAMES": f"${frames_at:06X}", "NFRAMES": str(len(z1["frames"])),
+    defines = {"LABELS": f"${labels_at:06X}", "ORG": f"${region.cursor:06X}", "FRAMES": f"${frames_at:06X}", "NFRAMES": str(len(z1["frames"])),
                "FTIME": str(FRAME_TIME), "WVRAM": f"${(TILE_BASE + WATER_TILE) * 16:04X}",
                "LIGHTS": f"${lights_at:06X}", "NLW": str(z2["nwrites"]), "LPERIOD": str(z2["period"]),
                "MAP_MUSIC": f"${map_music:06X}", "ZT": ",".join(f"${b:02X}" for b in zt), **z3defs,

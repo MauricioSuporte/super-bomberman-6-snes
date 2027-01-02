@@ -3,6 +3,7 @@
 -- for tools/spc_render.py. Env: REC_OUT (prefix: .log / .aram / .dsp), REC_FRAMES (frames to record), REC_SKIP (log only from that
 -- frame: a second part to join after the first, the testrunner stops at ~100 s).
 local OUT, BATTLE = os.getenv("REC_OUT"), os.getenv("REC_SCREEN") == "battle"
+local RUSH = os.getenv("REC_SCREEN") == "rush"      -- (the Boss Rush's: the Normal Game's screens with $7F:FCA3 = 1)
 local FRAMES = tonumber(os.getenv("REC_FRAMES") or "3600")
 local SKIP = tonumber(os.getenv("REC_SKIP") or "0")
 local W = emu.memType.snesWorkRam
@@ -27,6 +28,7 @@ emu.addEventCallback(function()
     end
     return
   end
+  if RUSH and F > 400 then emu.write(0x1FCA3, 1, W) end
   if r(0x019C) == 1 then
     local q = {} for i = 0, 65535 do q[#q + 1] = string.char(emu.read(i, emu.memType.spcRam)) end
     local h = io.open(OUT .. ".aram", "wb") h:write(table.concat(q)) h:close()

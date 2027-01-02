@@ -119,46 +119,60 @@ SHEETS = {
                 + [named(BII, f"Biiron_{n}") for n in ("Walk_1", "Walk_2", "Walk_3", "Walk_4", "JumpUp_2", "JumpDown_2",
                                                        "JumpLeft_2", "JumpRight_2")]
                 + [named(JEL, n) for n in ("Walk_1", "Walk_2", "Walk_3", "Shock_1", "Shock_4")],
-    # sheet b (the other palette): Isoginchakku walk 0-3, its strike down 4-6, up 7-9, right 10-12, left 13-15 (mirrored);
-    # FishMan down 16-18, up 19-21, left 22-24, right 25-27 (mirrored)
+    # sheet b (the other palette): Isoginchakku walk 0-3, its strike down 4-6, up 7-9, right 10-12, left 13-15 (mirrored); FishMan's
+    # spear up 16, down 17, left 18, right 19
     "sb6_w33b": [named(ISO, f"Walk_{i}") for i in (1, 2, 3, 4)]
                 + [named(ISO, f"Attack{w}_{i}") for w in ("Down", "Up", "Right") for i in (1, 3, 4)]
                 + [named(ISO, f"AttackRight_{i}", True) for i in (1, 3, 4)]
-                + [named(FIS, f"FishMan_{w}_{i}") for w in ("Down", "Up", "Left") for i in (1, 2, 3)]
-                + [named(FIS, f"FishMan_Left_{i}", True) for i in (1, 2, 3)],
-    # 3-4 (Unity's Stage_3-4 room 3). Sheet a: Sandi walk 0-3, going under 4-5, under the sand 6-7; Despider left 8-9, right
-    # 10-11 (mirrored), up 12-13, down 14-15, its web 16-17
-    "sb6_w34a": [meta(SAN, i) for i in (0, 1, 2, 3, 6, 4, 9, 11)]
-                + [meta(DES, i) for i in (0, 1)] + [meta(DES, i, True) for i in (0, 1)] + [meta(DES, i) for i in (6, 7, 12, 13, 14, 16)],
-    # sheet b: Faroh up 0-1, left 2-3, right 4-5 (mirrored), down 6-7; Crawler left 8-9, right 10-11 (mirrored), down 12-13, up 14-15,
-    # rolling across 16, right 17 (mirrored), up / down 18
-    "sb6_w34b": [meta(FAR, i) for i in (0, 2, 3, 5)] + [meta(FAR, i, True) for i in (3, 5)] + [meta(FAR, i) for i in (6, 8)]
-                + [meta(CRA, i) for i in (8, 9)] + [meta(CRA, i, True) for i in (8, 9)] + [meta(CRA, i) for i in (12, 13, 16, 17, 1)]
-                + [meta(CRA, 1, True), meta(CRA, 5)],
-    # 3-5 (Unity's Stage_3-5 room 3). Sheet a: IceTower walk 0-3, going under 4-5, under the snow 6-7; Pengo down 8-9, left 10-11,
-    # right 12-13 (mirrored), up 14-15
-    "sb6_w35a": [meta(ICE, i) for i in (0, 1, 2, 9, 17, 19, 5, 7)]
-                + [meta(PEN, i) for i in (1, 2, 8, 9)] + [meta(PEN, i, True) for i in (8, 9)] + [meta(PEN, i) for i in (14, 15)],
-    # sheet b: Korobokkuru down 0-3, up 4-7, its jump 8-9; Pygmin left 10-11, right 12-13 (mirrored), down 14-15, up 16-17, its
-    # strike left 18-19, right 20-21 (mirrored), down 22-23, up 24-25
-    "sb6_w35b": [meta(KOR, i) for i in (0, 2, 4, 6, 8, 10, 12, 14, 19, 21)]
-                + [meta(PYG, i) for i in (0, 2)] + [meta(PYG, i, True) for i in (0, 2)] + [meta(PYG, i) for i in (5, 7, 11, 13, 3, 4)]
-                + [meta(PYG, i, True) for i in (3, 4)] + [meta(PYG, i) for i in (8, 9, 14, 15)],
-    # 3-6 (Unity's Stage_3-6 room 3; its Roboido = 48 x 48 pictures, left out). Sheet a: MechaBombSB3 down 0-2, up 3-5, left 6-8,
-    # right 9-11 (mirrored), its fuse lit 12-14; Gurun on the ground 15-17, its attack 18-20
-    "sb6_w36a": [meta(MEB, i) for i in (7, 8, 9, 0, 1, 2, 3, 4, 5)] + [meta(MEB, i, True) for i in (3, 4, 5)]
-                + [meta(MEB, i) for i in (10, 11, 12)] + [meta(GUR, i) for i in (5, 6, 7, 10, 23, 24)],
+                + [named(FIS, "FishMan_Spear_Up"), named(FIS, "FishMan_Spear_Down"), named(FIS, "FishMan_Spear_Lef"),
+                   named(FIS, "FishMan_Spear_Lef", True)],
+    # (sheets "..f / c / p / i / k / m / g": the poses of a streamed kind, sent one at a time: sb1_enemies `stream`)
+    # FishMan down 0-2, up 3-5, left 6-8, right 9-11, throwing down 12, up 13, left 14, right 15
+    "sb6_w33f": [named(FIS, f"FishMan_{w}_{i}") for w in ("Down", "Up", "Left") for i in (1, 2, 3)]
+                + [named(FIS, f"FishMan_Left_{i}", True) for i in (1, 2, 3)]
+                + [named(FIS, f"FishMan_Throw_{w}") for w in ("Down", "Up", "Left")] + [named(FIS, "FishMan_Throw_Left", True)],
+    # 3-4 (Unity's Stage_3-4 room 3). Sheet a: Sandi 0-11 (Unity's own numbers); Despider left 12-13, right 14-15 (mirrored), up
+    # 16-17, down 18-19, its web up 20-21, down 22-23, left 24-25, right 26-27, opening 28-31
+    "sb6_w34a": [meta(SAN, i) for i in range(12)]
+                + [meta(DES, i) for i in (0, 1)] + [meta(DES, i, True) for i in (0, 1)]
+                + [meta(DES, i) for i in (6, 7, 12, 13, 2, 3, 8, 9, 4, 5, 10, 11, 14, 15, 16, 17)],
+    # sheet b: Faroh up 0-2, left 3-5, right 6-8 (mirrored), down 9-11, its flame 12-17
+    "sb6_w34b": [meta(FAR, i) for i in range(6)] + [meta(FAR, i, True) for i in (3, 4, 5)] + [meta(FAR, i) for i in (6, 7, 8, 11, 12, 13, 14, 15, 16)],
+    # Crawler left 0-1, down 2-3, up 4-5, getting ready left 6-7, down 8-9, up 10-11, rolling across 12-15, up / down 16-19; mirrored:
+    # walk 20-21, ready 22-23, rolling 24-27
+    "sb6_w34c": [meta(CRA, i) for i in (8, 9, 12, 13, 16, 17, 10, 11, 14, 15, 18, 19, *range(8))] + [meta(CRA, i, True) for i in (8, 9, 10, 11, 0, 1, 2, 3)],
+    # 3-5 (Unity's Stage_3-5 room 3). Sheet a: the IceTower's star 0-3, its small ones 4-7, the Pengo's snow 8-13
+    "sb6_w35a": [meta(ICE, i) for i in (20, 21, 24, 25, 12, 13, 14, 15)] + [meta(PEN, i) for i in range(19, 25)],
+    # IceTower walk 0-3, going under 4-14, waiting 15-16
+    "sb6_w35i": [meta(ICE, i) for i in (0, 1, 2, 9, 17, 18, 19, 27, 26, 8, 7, 6, 5, 3, 4, 10, 11)],
+    # Pengo down 0-2, left 3-5, up 6-8, making snow down 9-11, left 12-14, up 15-17; mirrored: 18-20, 21-23
+    "sb6_w35p": [meta(PEN, i) for i in (0, 1, 2, 7, 8, 9, 13, 14, 15, 3, 4, 5, 10, 11, 12, 16, 17, 18)]
+                + [meta(PEN, i, True) for i in (7, 8, 9, 10, 11, 12)],
+    # sheet b: Pygmin left 0-2, right 3-5 (mirrored), down 6-8, up 9-11, its throw left 12-13, right 14-15, down 16-17, up 18-19; the
+    # ball 20, the chain up 21, down 22, across 23; the Korobokkuru's shadow, low 24, high 25
+    "sb6_w35b": [meta(PYG, i) for i in (0, 1, 2)] + [meta(PYG, i, True) for i in (0, 1, 2)] + [meta(PYG, i) for i in (5, 6, 7, 11, 12, 13, 3, 4)]
+                + [meta(PYG, i, True) for i in (3, 4)] + [meta(PYG, i) for i in (8, 9, 14, 15, 18, 16, 17, 19)] + [meta(KOR, i) for i in (27, 29)],
+    # Korobokkuru 0-23 (Unity's own numbers: down 0-7, up 8-15, changing 16-17, falling 18, landing 19-20, jumping 21-23)
+    "sb6_w35k": [meta(KOR, i) for i in range(24)],
+    # 3-6 (Unity's Stage_3-6 room 3; its Roboido = 48 x 48 pictures, left out). Sheet a: the Gurun's rocket up 0-2, down 3-5, left
+    # 6-8, right 9-11, its explosion 12-19
+    "sb6_w36a": [meta(GUR, i) for i in (42, 41, 40, 39, 38, 37, 45, 44, 43)] + [meta(GUR, i, True) for i in (45, 44, 43)]
+                + [meta(GUR, i) for i in range(29, 37)],
+    # MechaBombSB3 down 0-2, up 3-5, left 6-8, right 9-11 (mirrored), its fuse lit 12-14
+    "sb6_w36m": [meta(MEB, i) for i in (7, 8, 9, 0, 1, 2, 3, 4, 5)] + [meta(MEB, i, True) for i in (3, 4, 5)] + [meta(MEB, i) for i in (10, 11, 12)],
+    # Gurun on the ground 0-2, getting ready 3-10, taking off 11-13, flying 14-15, getting its rocket out 16-19, shooting 20-25
+    "sb6_w36g": [meta(GUR, i) for i in (5, 6, 7, *range(10, 18), 0, 1, 2, 3, 4, 19, 20, 21, 22, *range(23, 29))],
     # sheet b: Machinda down 0-3, left 4-7, up 8-11, right 12-15 (mirrored); Dash left 16-18, right 19-21 (mirrored), down 22-24,
-    # up 25-27 (3 of Unity's 5 pictures a way)
+    # up 25-27 (3 of Unity's 5 pictures a way), at full speed left 28, right 29, down 30, up 31
     "sb6_w36b": [meta(MAC, i) for i in range(12)] + [meta(MAC, i, True) for i in (4, 5, 6, 7)]
                 + [meta(DAS, i) for i in (0, 2, 4)] + [meta(DAS, i, True) for i in (0, 2, 4)]
-                + [meta(DAS, i) for i in (6, 8, 10, 12, 14, 16)],
+                + [meta(DAS, i) for i in (6, 8, 10, 12, 14, 16)] + [meta(DAS, 5), meta(DAS, 5, True), meta(DAS, 11), meta(DAS, 17)],
     # a Grein's copies (Unity's GreinMovementController fireSprites): coming up 0-3, their face 4 (and mirrored: _10 would not fit in its OBJ page)
     "sb6_w32c": [meta(GRE, i) for i in (5, 6, 7, 8, 9)],
 }
 
 
-MOST = {"sb6_w31": 99, "sb6_w32a": 99, "sb6_w32b": 99, "sb6_w32c": 99, "sb6_w33a": 99, "sb6_w33b": 99, "sb6_w34a": 99, "sb6_w34b": 99, "sb6_w35a": 99, "sb6_w35b": 99, "sb6_w36a": 99, "sb6_w36b": 99}       # (two palettes: sb1_enemies merges the colors)
+MOST = {n: 99 for n in SHEETS if n.startswith(("sb6_w31", "sb6_w32", "sb6_w33", "sb6_w34", "sb6_w35", "sb6_w36"))}       # (two palettes: sb1_enemies merges the colors)
 
 
 # 3-2's fire palette holds the Grein, its copies, the flame leaps and the mine cart: 15 colors (5-bit RGB), these merged by hand

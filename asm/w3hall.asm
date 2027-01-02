@@ -15,7 +15,7 @@ asar 1.90
 hirom
 org !ORG
 
-!ST    = $7FFDE4            ; 0 waiting for the map, 1 choosing, 2 walking, 3 leaving
+!ST    = $7FFDE4            ; 0 waiting for the map, 1 choosing, 2 walking, 3 leaving, 4 a boss chosen: the portals close, the picture is held
 !SEL   = $7FFDE5            ; the chosen portal (index in stages)
 !T     = $7FFDE6            ; frames
 !IN    = $7FFDE7            ; seats gone into the portal (bits)
@@ -43,6 +43,7 @@ org !ORG
 !RVBLINK = 96
 !BIAS  = $40
 !BWAIT = 22                 ; frames after the map before the beams are drawn (after the chip, and their tiles sent)
+!CLOSE = 5                  ; frames between two portals closing
 !WALKMAX = 250            ; (frames: the walk gives up, the stage starts)
 
 hall_start:
@@ -97,7 +98,13 @@ hall_task:
     lda #$01
     sta.l !ST
 .on:
-    jsr cursor
+    lda.l !ST
+    cmp #$04
+    bne +
+    jsr closing
+    plp
+    rtl
++   jsr cursor
     jsr chip
     lda.l !BT
     cmp #!BWAIT
@@ -168,6 +175,9 @@ portal_draw:
     beq .end
     phx
     pha
+    lda #!BLANK
+    cpy #$02                    ; (2: nothing there, a portal closed)
+    beq +
     cpy #$00
     bne .normal
     lda.l pcells+1,x
@@ -202,6 +212,62 @@ portal_draw:
     pla
     sta $9B
     rts
+
+; A boss's portal chosen (3-7, 3-8: fought here, in the Hall; Unity's World3HallStageSevenSequence): nobody walks, the portals
+; close one by one, then asm/w3fight.asm holds the picture (!HOLD) while the fight loads.
+closing:
+    jsr chip
+    lda.l !T
+    inc a
+    sta.l !T
+    cmp #!CLOSE*(!NP+1)+1
+    bcs .held
+    ldx #$00                    ; every !CLOSE frames one list: the cursor's overlay and label, then each portal, EXIT
+-   cmp.l closeat,x
+    beq .one
+    inx
+    cpx #!NP+1
+    bne -
+    rts
+.one:
+    txa
+    bne .portal
+    lda.l !OFF
+    bmi .no
+    ldy #$00
+    jsr overlay
+    ldy #$02
+    lda #!NP+!NP+1
+    jsr portal
+    lda #$FF
+    sta.l !OFF
+.no:
+    rts
+.portal:
+    dec a
+    ldy #$02
+    jmp portal
+.held:
+    lda.l $7FF01C               ; (asm/w3fight.asm !HOLD)
+    bne +
+    inc a
+    sta.l $7FF01C
+    rts
++   bpl .no                     ; (the players' tiles being put aside)
+    lda.l $7E1D1E
+    and #$04
+    bne .no
+    lda.l !FOCUS
+    sta.l $7E1031
+    lda #$04
+    sta.l $7E1D1E
+    rts
+closeat:
+    !n = 1
+    while !n < !CLOSE*(!NP+1)+1
+    db !n
+    !n #= !n+!CLOSE
+    endif
 
 ; Move the cursor only on selection changes, from the drawing task.
 cursor:
@@ -393,11 +459,19 @@ hall_pads:
     lda.l !SEL
     cmp #!NP
     beq .exit
-    lda #$02
-    sta.l !ST
     lda #$00
     sta.l !IN
     sta.l !T
+    lda #$02
+    sta.l !ST
+    lda.l !FOCUS                ; 3-7 and 3-8 are fought here
+    cmp #$31
+    beq +
+    cmp #$6C
+    bne ++
++   lda #$04
+    sta.l !ST
+++
     lda #$02                    ; the menus' accept sound (group 2 id 4)
     xba
     lda #$04
@@ -633,6 +707,9 @@ chip:                           ; (M/X 8-bit, the task) the parts wanted now, dr
     sta.l $00018C
 +   bra .draw
 .sel:
+    lda.l !ST
+    cmp #$04
+    beq .draw
     lda.l !SEL                  ; the part under the cursor, not cleared yet, blinks
     cmp #!NPARTS
     bcs .draw
@@ -769,6 +846,17 @@ cq:                             ; (M/X 16-bit) a VRAM queue entry: 32 bytes from
     plb
     rts
 
+; the chip's parts A (3-7 / 3-8 loaded from a black screen: Boss Rush, a retry; asm/w3fight.asm)
+chip_show:
+    php
+    sep #$30
+    sta.l !CNEW
+    lda #$00
+    sta.l !CM
+    jsr chipdraw
+    plp
+    rtl
+
 pbits:
     db $01, $02, $04, $08, $10, $20, $40, $80
 
@@ -803,6 +891,7 @@ pcells:
 
 print "SYM hall_start ", hex(hall_start)
 print "SYM hall_pads ", hex(hall_pads)
+print "SYM chip_show ", hex(chip_show)
 print "SYM hall_fix ", hex(hall_fix)
 print "SYM hall_beams ", hex(beams)
 print "SYM hall_walk ", hex(walk)

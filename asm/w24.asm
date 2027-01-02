@@ -13,6 +13,8 @@ asar 1.90
 hirom
 org !ORG
 
+incsrc "w3defs.asm"
+
 macro c3(addr)            ; JSR to a bank $C3 routine ending in RTS: it returns to the RTL at $C3:4B7A
     phk
     per ?back-1
@@ -237,22 +239,23 @@ w24_step:
 +   lda.l !WT,x
     inc
     sta.l !WT,x
+    lda $16C2,x
+    cmp #!TW3                   ; World 3's rooms from 3-3 on: 1/256ths of a pixel a frame (asm/w3en.asm)
+    bcc .old
+    lda.l !ESP,x
+    bne +
+    %ek(w3e_speed)
++   clc
+    adc.l !EFR,x
+    sta.l !EFR,x
+    bcs ++
+    jmp .done
+.old:
     lda $16C2,x                 ; (frames a pixel: 2; 3-2's Rockun and Gashin 2, 3, 2, 3 = 1.5 cells a second, Grein 4)
     cmp #!AROCK
     bcc .two
     cmp #!AGREIN
     beq .four
-    cmp #$5E                    ; 3-6 Dash, boosted: 1,1,1,2 ticks per pixel (3 cells/s)
-    bne .normal
-    lda.l !WSEEN,x
-    beq .normal
-    lda $164A,x
-    and #$03
-    cmp #$03
-    lda #$01
-    adc #$00
-    bra .many
-.normal:
     lda $164A,x
     and #$01
     ora #$02
@@ -264,11 +267,10 @@ w24_step:
     lda #$02
 .many:
     cmp.l !WT,x
-    beq +
-    bcc +
+    beq ++
+    bcc ++
     jmp .done
-+
-    lda #$00
+++  lda #$00
     sta.l !WT,x
     dec $164A,x
     lda $164A,x
@@ -1830,6 +1832,7 @@ w25_px:
     rts
 
 incsrc "w3en.asm"
+incsrc "w3fx.asm"
 
 end:
 
@@ -1848,4 +1851,6 @@ print "SYM sb6_flower ", hex(sb6_flower)
 print "SYM sb6_gashin ", hex(sb6_gashin)
 print "SYM hide_start ", hex(hide_start)
 print "SYM sb6_w3e ", hex(sb6_w3e)
+print "SYM st_fix ", hex(st_fix)
+print "SYM w3_fx ", hex(fx_oam)
 print "SYM end ", hex(end)

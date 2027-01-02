@@ -566,6 +566,9 @@ _MENU_GAIN = {     # (per track line, A-weighted loudness of each voice)
     "battle_c": [0.1173, 0.0641, 0.11, 0.1536, 0.0183, 0.1137, 0.1147, 0.0779],
     "save_a": [0.0292, 0.0429, 0.085, 0.1088, 0.0172, 0.1105, 0.1032, 0.0619],
     "save_b": [0.0323, 0.0549, 0.085, 0.1404, 0.0186, 0.1184, 0.1236, 0.0743],
+    "rush_a": [0.0603, 0.0575, 0.11, 0.127, 0.020, 0.0613, 0.0441, 0.0779],      # (battle_a's and battle_b's voices)
+    "rush_b": [0.029, 0.0622, 0.11, 0.1271, 0.0355, 0.1116, 0.11, 0.0779],
+    "rush_c": [0.1173, 0.0641, 0.11, 0.1290, 0.0183, 0.0613, 0.0441, 0.0779],
     "save_c": [0.032, 0.0469, 0.085, 0.1196, 0.018, 0.1163, 0.1171, 0.0619],
 }
 
@@ -583,9 +586,11 @@ def _menu(name, bpm, lead, second, comp, snare=1.0):
 
 for _n, _a in {"save_a": (138, 0x27, 0x29, 0x0A), "save_b": (118, 0x24, 0x29, 0x0A), "save_c": (122, 0x23, 0x24, 0x0A),
                "battle_a": (160, 0x28, 0x27, 0x0A), "battle_b": (148, 0x27, 0x28, 0x2A),
-               "battle_c": (132, 0x04, 0x27, 0x0A)}.items():
+               "battle_c": (132, 0x04, 0x27, 0x0A), "rush_a": (168, 0x28, 0x27, 0x2A), "rush_b": (152, 0x27, 0x28, 0x0A),
+               "rush_c": (174, 0x04, 0x27, 0x2A)}.items():
     TABLE[_n] = _menu(_n, *_a)
-SAVE_VERSION, BATTLE_VERSION = "a", "a"     # the ones in the ROM (the owner picks by ear)
+SAVE_VERSION, BATTLE_VERSION, RUSH_VERSION = "a", "a", "a"     # the ones in the ROM (the owner picks by ear)
+TABLE["rushm"] = TABLE["rush_" + RUSH_VERSION]
 TABLE["savem"], TABLE["battlem"] = TABLE["save_" + SAVE_VERSION], TABLE["battle_" + BATTLE_VERSION]
 
 

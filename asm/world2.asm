@@ -986,6 +986,8 @@ w26_bfs:
 ; from world2.py's AI gate ($C4:0152, seat 4's AI, $8D = 4; JSL): carry set = no AI this frame, its pad set here
 w26_ai:
     lda.l $7E1031
+    cmp #$31
+    beq .fight
     cmp #!STAGE6
     bne .ai
     lda.l !ESC
@@ -996,6 +998,10 @@ w26_ai:
     bne .stand
     lda.l !EDIR
     bra .pad
+.fight:                         ; 3-7: until its start is over (asm/w3fight.asm !FP)
+    lda.l $7FF020
+    beq .ai
+    bra .stand
 .start:
     lda.l !W26
     beq .ai
@@ -1046,7 +1052,12 @@ w26_hit:
 ; the object ends next frame), no death animation, no sound, its sprite hidden meanwhile.
 w26_guard:
     lda.l $7E1031
-    cmp #!STAGE6
+    cmp #$31                    ; 3-7: the Pretty Bomber is down (asm/w3fight.asm !DF): nobody is hit any more
+    bne +
+    lda.l $7FF0A0
+    bne .safe
+    bra .sb5
++   cmp #!STAGE6
     bne .sb5
     lda.l !ESC
     beq .sb5
@@ -1131,6 +1142,8 @@ w26_shield:
     cmp #!STAGE7                ; 2-7 (Unity's boss stages): no start shield either; a rejoin's stays ($C4:28CF)
     beq .none
     cmp #!STAGE8                ; 3-8 (the Freezer Venus) as 2-7
+    beq .none
+    cmp #$31                    ; 3-7 as well (Unity's fight in the Hall)
     beq .none
     cmp #!HALL3                 ; the World 3 Hall (nobody can be hit there, Unity's has none)
     beq .none

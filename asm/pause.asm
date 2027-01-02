@@ -466,8 +466,8 @@ pause_nmi:
     inx
     cpx #$02
     bne -
-    lda $4212
-    bpl .out
+    jsr room
+    bcs .out
     lda.l !scr                      ; every NMI, after SB5's queue: its PAUSE! / WORLD writes (fills
     jsr rows                        ; of whole rows) keep coming for a few frames
     jsl !RAINP                      ; 3-1's rain goes on round the panel (asm/w3stage.asm w3s_rainp)
@@ -481,8 +481,8 @@ pause_nmi:
     beq .out
     lda #$00                        ; blank rows, then the stage's tiles back (each part inside the VBlank,
     jsr frame                       ; else all of it again at the next NMI: its writes would be lost)
-    lda $4212
-    bpl .out
+    jsr room
+    bcs .out
     lda #$00
     jsr rows
     lda $4212
@@ -505,35 +505,69 @@ pause_nmi:
     sta.l !tiles
     jmp .out
 
-rows:                               ; A = screen: !SCRBYTES bytes to BG3 rows from !ROWVRAM
+room:                               ; carry set = too late in this VBlank for `rows` (its 7 DMAs take ~5 lines; 3-1's
+    lda $4212                       ; first paused NMI, the glyphs in it, got here at line 259: the last rows were lost)
+    bpl .no
+    lda $213F
+    lda $2137
+    lda $213D
+    xba
+    lda $213D
+    xba
+    cmp #225                        ; (in the VBlank: under 225 = line 256 on)
+    bcc .no
+    cmp #253
+    rts
+.no:
+    sec
+    rts
+
+rows:                               ; A = screen: its !NROWS rows, in the language chosen, to BG3 from !ROWVRAM
+    pha
+    jsl !MD_LANG
     tax
     lda #$80
     sta $2115
-    rep #$20
-    txa
+    lda.b #!SCREENS>>16
+    sta $4304
+    pla
+-   cpx #$00
+    beq +
+    clc
+    adc #!NSCR
+    dex
+    bra -
++   rep #$30
     and #$00FF
     sta.l !w
-    lda #$0000                      ; * !SCRBYTES
-    cpx #$00
-    beq +
--   clc
-    adc.w #!SCRBYTES
-    dex
-    bne -
-+   clc
-    adc.w #!SCREENS&$FFFF
-    sta $4302
+    asl a                           ; (!NROWS = 7)
+    asl a
+    asl a
+    sec
+    sbc.l !w
+    tax
     lda #!ROWVRAM
     sta $2116
     lda #$1801
     sta $4300
-    lda #!SCRBYTES
+    ldy.w #!NROWS
+-   lda.l !SCRROWS,x
+    and #$00FF
+    xba
+    lsr a
+    lsr a
+    adc.w #!SCREENS&$FFFF           ; (C = 0)
+    sta $4302
+    lda #$0040
     sta $4305
     sep #$20
-    lda.b #!SCREENS>>16
-    sta $4304
     lda #$01
     sta $420B
+    rep #$20
+    inx
+    dey
+    bne -
+    sep #$30
     rts
 
 frame:                              ; A = 1 frame, 0 blank: row !TOPROW, sides of the rows below
@@ -653,12 +687,19 @@ label:                              ; STAGE w-s -> !lbuf (rows LROW/+1, columns 
     lda.l $7E1CBA
     sta.l !du
 .cells:
+    jsl !MD_LANG
+    cmp #$00
     rep #$10
-    ldx #$0000
--   lda.w ltop,x                    ; "STAGE "
+    beq +
+    ldy.w #ltopf-ltop               ; "FASE "
+    bra ++
++   ldy.w #$0000
+++  ldx #$0000
+-   lda.w ltop,y                    ; "STAGE "
     sta.l !lt,x
-    lda.w lbot,x
+    lda.w lbot,y
     sta.l !lb,x
+    iny
     inx
     cpx #$000C
     bne -
@@ -749,12 +790,18 @@ ltop:
     dw !LS0, !LS0+1, !LS0+2, !LS0+3, !LS0+4, !BLANK
 lbot:
     dw !LS0+$10, !LS0+$11, !LS0+$12, !LS0+$13, !LS0+$14, !BLANK
+ltopf:
+    dw !BLANK, !LS0+5, !LS0+2, !LS0, !LS0+4, !BLANK
+lbotf:
+    dw !BLANK, !LS0+$15, !LS0+$12, !LS0+$10, !LS0+$14, !BLANK
 
 ; --- stage intro (JSL from $C5:0CEB, set 4 chosen; M/X 8-bit): set 4 arrangement $E0 = "STAGE  -"
 ; (features/world1.py) and SB5's digits $EA+, centred on column 16, stage number without its leading 0
 ; --- does the stage show STAGE w-s at its start? ($C5:0CC9, A = $102F, M 8-bit; carry set = no): SB5's stages
 ; $0D-$66, and 2-7 (a boss stage: SB5 shows no number there; Unity does)
 intro_which:
+    cmp #$31                    ; 3-7, 3-8: fought in the Hall, no STAGE w-s (asm/w3fight.asm; $6C is over $66)
+    beq .no
     cmp #!HALL                  ; (the World 3 Hall, world3.HALL: no STAGE w-s, asm/w3hall.asm)
     beq .no
     cmp #$0D

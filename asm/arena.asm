@@ -39,16 +39,20 @@ org !ARENA
     jml ar_stop
     jml ar_left
     jml ar_rope
+ar_oam_vec:
     jml ar_oam
-; the tractors' / the snow's tiles: set 8's entries of the ids $40 / $41 (asm/world1.asm arc_entry), the words of their colors
-; ($3F / $40: asm/bombers.asm)
+; the tractors' / the snow's tiles: set 8's entries of the ids $40-$42 (asm/world1.asm arc_entry), the words of their colors
+; ($3F-$41: asm/bombers.asm)
     db !TRACENTRY
     db !SNOWENTRY
-    dw trac_pal,snow_pal
+    db !FALLENTRY
+    dw trac_pal,snow_pal,fall_pal
 trac_pal:
     dw !TRACCOLORS
 snow_pal:
     dw !SNOWCOLORS
+fall_pal:
+    dw !FALLCOLORS
 
 ; asm/world1.asm arc_entry, id !ARID of set 4 (M/X 8-bit, Y = id - 1): [$C6] + 8 * (id - 1) = the theme's entry. M 16-bit out
 ar_arc:
@@ -597,6 +601,39 @@ ar_grid:
     inx
     cpx.w #$00C0
     bcc .cell
+    ldx.w #$0010                ; the passages (features/gimmicks.py "pass"): the border beside them is open
+-   lda.l $7E2500+1,x
+    cmp #!P_PASS
+    bne +
+    lda #!P_PASSB
+    sta.l $7E2500,x
++   lda.l $7E2500+13,x
+    cmp #!P_PASS
+    bne +
+    lda #!P_PASSB
+    sta.l $7E2500+14,x
++   rep #$20
+    txa
+    clc
+    adc.w #$0010
+    tax
+    sep #$20
+    cpx.w #$00C0
+    bcc -
+    ldx.w #$0002                ; (a corner's goes across)
+-   lda.l $7E2500+$10,x
+    cmp #!P_PASS
+    bne +
+    lda #!P_PASSB
+    sta.l $7E2500,x
++   lda.l $7E2500+$B0,x
+    cmp #!P_PASS
+    bne +
+    lda #!P_PASSB
+    sta.l $7E2500+$C0,x
++   inx
+    cpx.w #$000D
+    bcc -
     rep #$30
     ply
     plx
@@ -648,8 +685,11 @@ ar_op:
     bne .own
     pla
     cmp #$03
-    beq .theme
-    bcs .begin
+    bcc .room
+    bne +
+    jmp .theme
++   jmp .begin
+.room:
     lda #$00
     sta.l !SPN
     phx
@@ -682,10 +722,24 @@ ar_op:
     adc #$CF
 .set:
     sta.l !SONGK
+    lda.l !AR
+    cmp #$08
+    beq +
+    cmp #$0B
+    beq +
     lda #$00
     bra .go
++   lda #$30                    ; (the mine cart's sound comes with its set)
+    bra .go
 .play:
-    lda #$18
+    lda.l $7E1D1A               ; (a battle: asm/battle_round.asm asks for it once the countdown is over)
+    lsr a
+    bcc +
+    lda.l $7E1031
+    cmp #$74
+    bne +
+    rtl
++    lda #$18
 .go:                            ; A = 0 / 24 -> the script of S_SONG that does it
     phx
     pha
@@ -843,16 +897,13 @@ ar_left:                        ; (JSL; the number asked for is under the return
 !GWAIT  = !G+$06                ; belts: frames to the next one
 !GPOW   = !G+$07                ; powder: frames it burns on
 !GDARK  = !G+$08                ; lights: 1 dark
-!GSH    = !G+$09                ; shocks: 0 waiting, 1 warning, 2 on
-!GSHT   = !G+$0A                ; (word) frames of it left
 !GSKY   = !G+$0C                ; (word) frames to the next bomb from the sky
 !GSLOT  = !G+$0E                ; power ground: the bomb looked at
 !GLAST  = !G+$10                ; 5: the seats' cells last frame
 !GMN    = !G+$0F                ; machines (volcanoes, boilers, pyramids: up to 4)
 !GLEN   = !G+$15                ; the boiler's fuse: its cells (!GPATH)
 !GRI    = !G+$16                ; mushrooms: the next cell looked at
-!GRS    = !G+$F8                ; the rails: the station's cell, its ways, frames a ride still counts, 1 = the button waits for its end,
-                                ; the tunnel cell the cart came out of
+!GRS    = !G+$F8                ; the rails (gm_rails)
 !GT     = !G+$18                ; scratch, 8 bytes
 !GCOL   = !G+$20                ; 8 colors: BG palette 7, entries 1-8
 !GCELL  = !G+$40                ; the cells, up to 80
@@ -860,6 +911,20 @@ ar_left:                        ; (JSL; the number asked for is under the return
 !GM     = !G+$E0                ; 8 bytes a machine: +0 kind (0 volcano, 1 boiler, 2 pyramid), +1 its middle cell, +2 state, +3 worm: its
                                 ; cell, +4 (word) frames to its next step, +6 the metatile under the worm
 !GPATH  = $7F3200               ; the fuse, cell by cell (32)
+!ST     = $7F3400               ; asm/arena2.asm: what falls (64)
+!TOBJ   = $7F3440
+!SNKIND = $7F3442               ; the sprites' sheet: 0 the tractors', 1 the snow's, 2 the strikes', $FF none
+!SNEXT  = $7F3443               ; 1/30 s to the penguins' next shot
+!SINK   = $7F3444               ; (5) the cracked ice each seat is on
+!PL     = $7F3449               ; (8) the portals of a kind
+!SK     = $7F3460               ; the shocks (48)
+!LEAP   = $7F3490               ; (10) the seats' flights off a spring
+!PORTS  = $7F349A               ; 1 = there are portals
+!LQ     = $7F34A0               ; (32) the cells a spring can throw to
+!SPRS   = $7F34C0               ; (16) the springs' cells
+!VOLCSTAGE = 18
+!SPRSTAGE = 3
+!BUSHSTAGE = 7
 !GROW   = $7F3300               ; a byte a cell: 0 never a soft block, $FF one stands there, else looks until it grows back
 
 gm_start:                       ; (from ar_op 1, M/X 8-bit, the map drawn, the soft blocks in)
@@ -940,21 +1005,19 @@ gm_start:                       ; (from ar_op 1, M/X 8-bit, the map drawn, the s
 .next:
     inx
     cpx.w #$00C0
-    bcc .cell
-    sep #$10
+    bcs +
+    jmp .cell
++   sep #$10
     lda.l $7F0000+!GHEAD
     sta $0F64
+    lda.l $7F0000+!GHEAD+1      ; (SB5's belts' step for who walks: only with belts)
+    bit #!G_BELTS
+    beq +
     rep #$20
     lda.w #$2813
     sta $8F
-    lda.w #!SHOCK_FIRST
-    sta.l !GSHT
-    lda.l $7F0000+!GHEAD+2
-    and.w #$00FF
-    asl #5
-    sta.l !GSKY
     sep #$20
-    ldx #$0F
++   ldx #$0F
 -   lda.l gm_colors,x
     sta.l !GCOL,x
     dex
@@ -982,6 +1045,7 @@ gm_start:                       ; (from ar_op 1, M/X 8-bit, the map drawn, the s
     bpl -
     jsr gm_find
     jsr gm_rails
+    jsl st_init
     jsr gm_traced
     lda $1031
     sta.l !GMODE
@@ -1021,8 +1085,9 @@ gm_task:
     jsr gm_snow
     jsr gm_powder
     jsr gm_belts
-    jsr gm_shock
-    jsr gm_sky
+    jsl st_shock
+    jsl st_run
+    jsl st_pass
     jsr gm_ground
     jsr gm_machines
     jsr gm_grow
@@ -1090,6 +1155,22 @@ gm_sfx:                         ; A = a sound of group 2 (SB5's request reads it
     plb
     rts
 
+f_bomb:                         ; (JSL, from asm/arena2.asm)
+    jsr gm_bomb
+    rtl
+f_bomb2:
+    jsr gm_bomb2
+    rtl
+f_sfx:
+    jsr gm_sfx
+    rtl
+f_move:
+    jsr gm_move
+    rtl
+f_put:
+    jsr gm_put
+    rtl
+
 gm_eff:                         ; A = what the cell Y does (its id's !T_EFF); X lost
     lda $2500,y
     tax
@@ -1134,8 +1215,18 @@ gm_lit:                         ; a flame on the cell $AE, its effect in A
     cmp #!E_DYN
     beq .dynamite
     cmp #!E_PUSH
-    beq gm_slide
-    rts
+    bne +
+    jmp gm_slide
++
+    cmp #!E_ROCKET
+    bne .no
+    ldx $AE                     ; a rocket block: the floor, the rocket goes up
+    stz $1052,x
+    lda #!GROUND
+    jsr gm_put
+    jsl st_rocket
+    lda #!SFX_ROCK
+    jmp gm_sfx
 .light:
     lda.l !GDARK
     eor #$01
@@ -1160,13 +1251,53 @@ gm_lit:                         ; a flame on the cell $AE, its effect in A
     jsr gm_put
     plx
     bra -
-.dynamite:
+.dynamite:                       ; Unity's explosive: a cross of 5 through the blocks; its dynamite: 2, and the same 2 cells to each side
     ldx $AE
     stz $1052,x
+    lda $2500,x
+    pha
     lda #!GROUND
     jsr gm_put
-    lda #!DYNFIRE
-    jmp gm_bomb
+    pla
+    cmp #!P_DYN
+    beq +
+    lda #$05
+    jmp gm_blast
++   lda #$02
+    jsr gm_blast
+    ldx #$0C
+-   phx
+    lda $AE
+    pha
+    clc
+    adc.l gm_ways,x
+    clc
+    adc.l gm_ways,x
+    sta $AE
+    tay
+    lda $1052,y
+    bmi +
+    lda #$02
+    jsr gm_blast
++   pla
+    sta $AE
+    plx
+    dex
+    dex
+    dex
+    dex
+    bpl -
+    rts
+gm_blast:                       ; nobody's bomb on the cell $AE, 0.1 s, range A, a pierce bomb's fire
+    ldx #$06
+    stx $0EF6
+    jsr gm_bomb2
+    bcs +
+    ldx $0EF7
+    lda $0ECC,x
+    ora #$10
+    sta $0ECC,x
++   rts
 
 ; a push block (from gm_lit, its place in the list saved over the return address): a cell away from the fire
 gm_slide:
@@ -1312,16 +1443,19 @@ gm_seats:
     jsr gm_eff
     cmp #!E_ICE
     bne +
-    lda $AE
-    pha
-    lda.l !GT
-    sta $AE
-    jsr gm_crack
-    pla
-    sta $AE
+    plx
+    phx
+    jsl st_sink                 ; (the seat X leaves the ice !GT)
 +   ldy $AE
     jsr gm_eff
     plx
+    cmp #!E_ICE
+    bne +
+    phx
+    jsl st_crack
+    plx
+    bra .next
++
     cmp #!E_PORTAL
     bcc .next
     cmp #!E_PORTAL+3
@@ -1371,7 +1505,7 @@ gm_seats:
 .portal:
     phx
     sta.l !GT
-    jsr gm_exit
+    jsl st_exit
     plx
     bcs .next
     tya
@@ -1383,45 +1517,14 @@ gm_seats:
     plx
     bra .next
 
-; Y = the next portal of the kind !GT after the cell $AE, not taken (carry clear); carry set: none
-gm_exit:
-    lda.l !GN
-    tax
--   dex                         ; X = this portal's place in the list
-    bmi .none
-    lda.l !GCELL,x
-    cmp $AE
-    bne -
-    lda.l !GN
-    sta.l !GT+1
-.next:
-    inx
-    txa
-    cmp.l !GN
-    bcc +
-    ldx #$00
-+   lda.l !GT+1
-    dec a
-    sta.l !GT+1
-    beq .none
-    lda.l !GCELL,x
-    tay
-    phx
-    jsr gm_eff
-    plx
-    cmp.l !GT
-    bne .next
-    lda $1052,y
-    and #$F8
-    bne .next
-    clc
-    rts
-.none:
-    sec
-    rts
-
 ; the seat X at the middle of the cell Y
 gm_move:
+    phy
+    ldy $16AA,x                 ; (the cell left is nobody's any more: a bomb would stop in front of it for good)
+    lda $1152,y
+    and #$F7
+    sta $1152,y
+    ply
     tya
     sta $16AA,x
     and #$0F
@@ -1496,26 +1599,6 @@ gm_ways:                        ; way 1-4: the next cell, x, y (y: never past a 
     db $10,$00,$01,0
     db $FF,$FF,$00,0
     db $F0,$00,$FF,0
-
-; the floor that breaks: each time a seat leaves it, one picture further; the last is a hole (nobody walks there)
-gm_crack:
-    ldx $AE
-    lda $1052,x
-    and #$F8
-    bne .out
-    lda $2500,x
-    cmp #!P_ICE+2
-    bcs .out
-    inc a
-    pha
-    cmp #!P_ICE+2
-    bne +
-    lda #$20
-    sta $1052,x
-+   pla
-    jmp gm_put
-.out:
-    rts
 
 ; every belt the other way: right <-> left, down <-> up
 gm_turn:
@@ -1687,23 +1770,23 @@ gm_rope:
 ; Tractor Field (Unity's BattleMode17TractorController): two tractors come down the even columns, a cell a second, and push the
 ; bombs they meet before them (up to 11, given back to their owners); they hurt nobody. A route at !GM (8 bytes each): +0 its
 ; column, +1 its bombs, +2 / +3 its lower edge under the field's top (1/256, pixels), +4 frames to its start; !TOBJ the object
-; whose tiles / colors they use, + 1 = 1
+; whose tiles / colors they use, + 1 = 1 (asm/arena2.asm)
 !TRACSTAGE = 16
-!TOBJ   = !GM+$10
 !SNOWSTAGE = 21
-!SNEXT  = !GM+$14               ; 1/30 s to the next shot
-!SNKIND = !GM+$12               ; 0 tractors, 1 snow
 !TROW   = 24                    ; the screen's line of the field's top
 gm_traced:                      ; (what they draw shows in a battle only: none in the Normal Game's made rooms)
     lda $1031
     cmp #$74
+    bne .no
+    lda.l !SNKIND
     beq +
-    rts
-+   lda.l !AR
-    cmp #!TRACSTAGE
-    beq +
+    cmp #$FF
+    beq .no
+    lda.l !AR
     cmp #!SNOWSTAGE
     beq .snow
+    bra .obj
+.no:
     rts
 .snow:                          ; the snowballs' columns, the first rocket 5 s later
     lda.l !AR+1
@@ -1724,8 +1807,7 @@ gm_traced:                      ; (what they draw shows in a battle only: none i
     lda #$00
     sta.l !GM
     sta.l !GM+4
-++  lda #$01
-    bra .obj
+++  bra .obj
 +   lda.l !OVR
     cmp #$B6
     bne +
@@ -1741,9 +1823,7 @@ gm_traced:                      ; (what they draw shows in a battle only: none i
     sta.l !GM+4
     lda #40
     sta.l !GM+12
-    lda #$00
 .obj:
-    sta.l !SNKIND
     lda #$48                    ; the object that holds their tiles and colors (it draws nothing)
     jsl $C012C3
     sep #$30
@@ -1784,10 +1864,11 @@ gm_traced:                      ; (what they draw shows in a battle only: none i
     db !SNOWBALLS
 
 gm_tractors:
+    lda.l !AR
+    cmp #!TRACSTAGE
+    bne +
     lda.l !TOBJ+1
-    beq +
-    lda.l !SNKIND
-    beq ++
+    bne ++
 +   rts
 ++  ldx #$08
 .one:
@@ -1887,8 +1968,8 @@ gm_tractors:
 
 ; Snow stage (Unity's StageHazards): snowballs over the upper wall that roll down their column (4 cells a second, over everything)
 ; once the soft block under them is gone and hurt whoever they meet; penguins that shoot a rocket every 3-5 s: up, a cross on
-; the floor for 5 s, down, its fire on that cell. !GM / !GM+4 a ball: its column (0 none), 0 / 4 / 1 = a block under it / 2 rolls /
-; 3 gone, y (1/256, pixels: its middle under the field's top + 32); !GM+8 / +$C a shot: from, onto (cells), its age (1/30 s, 0 none)
+; the floor for 5 s, down, its fire on that cell (asm/arena2.asm). !GM / !GM+4 a ball: its column (0 none), 0 / 4 / 1 = a block under it / 2 rolls /
+; 3 gone, y (1/256, pixels: its middle under the field's top + 32)
 !SEND   = 210                   ; a shot's end
 gm_snow:
     lda.l !AR
@@ -1982,84 +2063,8 @@ gm_snow:
     clc
     adc #90
     sta.l !SNEXT
-    ldx #$08
-    lda.l !GM+$0B
-    beq .new
-    ldx #$0C
-    lda.l !GM+$0F
-    bne .shots
-.new:
-    jsr .shoot
+    jsl st_penguin
 .shots:
-    ldx #$0C
-.shot:
-    lda.l !GM+3,x
-    beq .nexts
-    inc a
-    cmp #!SEND
-    bcc +
-    phx
-    lda.l !GM+1,x
-    sta $AE
-    lda #$00
-    jsr gm_bomb
-    plx
-    lda #$00
-+   sta.l !GM+3,x
-.nexts:
-    dex
-    dex
-    dex
-    dex
-    cpx #$08
-    bcs .shot
-    rts
-.shoot:                         ; X = the shot: from a penguin, onto a cell without a wall
-    jsl $C01DC4
-    sep #$30
-    tay
-    lda #$C0
-    sta.l !GT
--   dey
-    cpy #$C0
-    bcc +
-    ldy #$BF
-+   lda $2500,y
-    cmp #!P_PENG
-    beq .from
-    lda.l !GT
-    dec a
-    sta.l !GT
-    bne -
-    rts
-.from:
-    tya
-    sta.l !GM,x
-    lda #$10
-    sta.l !GT
-.try:
-    phx
-    jsl $C01DC4
-    sep #$30
-    plx
-    tay
-    cpy #$11
-    bcc .again
-    cpy #$BF
-    bcs .again
-    lda $1052,y
-    and #$FC
-    bne .again
-    tya
-    sta.l !GM+1,x
-    lda #$01
-    sta.l !GM+3,x
-    rts
-.again:
-    lda.l !GT
-    dec a
-    sta.l !GT
-    bne .try
     rts
 .hurt:                          ; X = the ball
     ldy #$04
@@ -2091,363 +2096,33 @@ gm_snow:
     bpl -
     rts
 
-; after SB5's OAM builder, every frame (asm/sb1_enemies.asm clown_oam): the tractors and their bombs after its last entry
-ar_oam:
-    php
-    sep #$30
-    lda.l $7E1031
-    cmp #$74
-    bne .out
-    lda.l !GMODE
-    cmp #$74
-    bne .out
-    lda.l !TOBJ+1
+; $C4:281A (JSL, X = the seat, M/X 8-bit): Y = its cell, A = the way of the belt there. In an arena a rail's or an arrow's way is not
+; a belt's: they turn carts and bombs, never who walks
+ar_way:
+    ldy $16AA,x
+    lda $1BB2,y
     beq .out
-    lda.l !AR
-    cmp #!TRACSTAGE
-    beq +
-    cmp #!SNOWSTAGE
-    bne .out
-+   phb
-    phd
-    lda #$7E
-    pha
-    plb
-    pea $0000
-    pld
-    jsr .draw
-    pld
-    plb
-.out:
-    plp
+    lda.l !GMODE
+    beq .stock
+    phx
+    tyx
+    lda.l $7E2500,x
+    plx
+    cmp #!P_ARROW
+    bcc .stock
+    cmp #!P_ARROW+8
+    bcc .none
+    cmp #!P_RAIL
+    bcc .stock
+    cmp #!P_LAST
+    bcs .stock
+.none:
+    lda #$00
     rtl
-.draw:
-    lda.l !TOBJ                 ; their tiles' first, their colors
-    tax
-    lda.w $06DF,x
-    asl a
-    ora #$20
-    xba
-    lda #$00
-    rep #$20
-    sta $C3
-    lda.w $073F,x
-    and.w #$01FF
-    ora $C3
-    sta $C3
-    sep #$20
-    lda.l !SNKIND
-    beq +
-    jmp .snow
-+   ldx #$08
-.one:
-    lda.l !GM+4,x
-    bne .next
-    phx
-    lda.l !GM,x
-    asl #4
-    sta $B5                     ; x of the 32 x 48 picture
-    lda.l !GM+1,x
-    sta $B1                     ; its bombs
-    lda.l !GM+3,x
-    sta $B3                     ; its lower edge
-    lsr a
-    and #$01
-    sta $A7                     ; the picture (it shakes: 1 pixel up)
-    ldx #$05
-.piece:
-    lda.l tr_dy,x
-    clc
-    adc $B3
-    bcc .hidden                 ; (above the field)
-    sec
-    sbc $A7
-    cmp #216
-    bcs .hidden
-    adc #!TROW
-    sta $B6
-    lda.l tr_dx,x
-    clc
-    adc $B5
-    sta $B7
-    lda $A7
-    beq +
-    lda #$06
-+   stx $B8
-    clc
-    adc $B8
-    phx
-    tax
-    lda.l tr_tiles,x
-    jsr ar_oam_draw_put
-    plx
-.hidden:
-    dex
-    bpl .piece
-    lda $B5                     ; the bombs before it
-    clc
-    adc #$08
-    sta $B7
--   lda $B1
-    beq .done
-    dec $B1
-    lda $B3
-    cmp #184
-    bcs .done
-    adc #!TROW
-    sta $B6
-    lda $B3
-    clc
-    adc #$10
-    sta $B3
-    lda #$2C
-    jsr ar_oam_draw_put
-    bra -
-.done:
-    plx
-.next:
-    txa
-    sec
-    sbc #$08
-    tax
-    bcc +
-    jmp .one
-+   rts
-.snow:
-    jmp snow_oam
-ar_oam_draw_put:
-.put:                           ; a 16 x 16 sprite: tile A of the page at $B7, $B6
-    ldy $57
-    beq .full
-    pha
-    lda #$80
-    sec
-    sbc $57
-    dec $57
-    pha
-    asl a
-    rep #$10
-    pha
-    lda #$00
-    rol a
-    xba
-    pla
-    asl a
-    xba
-    rol a
-    xba
-    tay
-    lda $B7
-    sta.w $08BF,y
-    lda $B6
-    sta.w $08C0,y
-    lda $02,s
-    rep #$20
-    and.w #$00FF
-    clc
-    adc $C3
-    sta.w $08C1,y
-    sep #$30
-    pla
-    pha
-    lsr #2
-    tay
-    pla
-    and #$03
-    tax
-    lda.l tr_mask,x
-    and.w $0ABF,y
-    ora.l tr_big,x
-    sta.w $0ABF,y
-    pla
-.full:
-    rts
-tr_dx:
-    db 0,16,0,16,0,16
-tr_dy:                            ; (48 pixels, the last one the lower edge)
-    db -48,-48,-32,-32,-16,-16
-tr_tiles:
-    db $00,$02,$04,$06,$08,$0A
-    db $20,$22,$24,$26,$28,$2A
-tr_mask:
-    db $FC,$F3,$CF,$3F
-tr_big:
-    db $02,$08,$20,$80
-
-; the snow: two balls, two shots
-snow_oam:
-    ldx #$04
-.ball:
-    lda.l !GM,x
-    beq .nextb
-    asl #4
-    sta $B7
-    lda.l !GM+1,x
-    cmp #$02
-    beq .rolls
-    bcs .nextb
-    lda #!TROW                  ; (at rest only its foot shows, under the clock)
-    sta $B6
-    lda #$0E
-    ldy #$2E
-    jsr .pair
-    bra .nextb
-.rolls:
-    lda.l !GM+3,x               ; its upper half, its lower half
-    and #$08
-    lsr a
-    sta $B5                     ; (its picture)
-    lda.l !GM+3,x
-    clc
-    adc.b #(!TROW-48)&$FF
-    bcc +                       ; (above the field)
-    cmp #!TROW-2
-    bcc +
-    cmp #224
-    bcs +
-    sta $B6
-    lda $B5
-    tay
-    iny
-    iny
-    jsr .pair
-+   lda.l !GM+3,x
-    sec
-    sbc.b #32-!TROW
-    cmp #!TROW-2
-    bcc .nextb
-    cmp #224
-    bcs .nextb
-    sta $B6
-    lda $B5
-    ora #$20
-    tay
-    iny
-    iny
-    jsr .pair
-.nextb:
-    dex
-    dex
-    dex
-    dex
-    bpl .ball
-    ldx #$0C
-.shot:
-    lda.l !GM+3,x
-    beq .nexts
-    cmp #60
-    bcs .cross
-    ldy #$08                    ; it stands on the penguin's head 1 s, then goes up
-    cmp #30
-    bcc +
-    sbc #30
-    phx
-    tax
-    lda.l .rise,x
-    plx
-    tay
-+   lda.l !GM,x
-    jsr .place
-    lda #$08
-    jsr .rocket
-    bra .nexts
-.cross:
-    lda.l !GM+1,x
-    ldy #$00                    ; (the cell itself)
-    jsr .place
-    clc
-    adc #$10
-    sta $B6
-    lda.l !GM+3,x
-    ldy #$0C
-    cmp #172
-    bcc +
-    bit #$02
-    beq +
-    ldy #$2C
-+   tya
-    phx
-    jsr ar_oam_draw_put
-    plx
-    lda.l !GM+3,x
-    cmp #180
-    bcc .nexts
-    lda #!SEND
-    sec
-    sbc.l !GM+3,x
-    sta $B5
-    asl a
-    adc $B5
-    asl a                       ; 6 pixels a step
-    tay
-    lda.l !GM+1,x
-    jsr .place
-    lda #$0A
-    jsr .rocket
-.nexts:
-    dex
-    dex
-    dex
-    dex
-    cpx #$08
-    bcs .shot
-    rts
-.place:                         ; the cell A, Y pixels over its upper neighbour -> $B7, $B6 (0 = above the field)
-    pha
-    asl #4
-    clc
-    adc #$08
-    sta $B7
-    pla
-    and #$F0
-    sec
-    sbc.b #32-!TROW
-    sty $B6
-    sec
-    sbc $B6
-    bcs +
-    lda #$00
-+   sta $B6
-    rts
-.rocket:                        ; its tile A, 16 x 32, $B6 its upper half
-    ldy $B6
-    beq ++
-    cpy #!TROW-2
-    bcc +
-    pha
-    phx
-    jsr ar_oam_draw_put
-    plx
-    pla
-+   pha
-    lda $B6
-    clc
-    adc #$10
-    sta $B6
-    pla
-    ora #$20
-    phx
-    jsr ar_oam_draw_put
-    plx
-++  rts
-.pair:                          ; two sprites side by side: tiles A, Y
-    phx
-    phy
-    jsr ar_oam_draw_put
-    lda $B7
-    clc
-    adc #$10
-    sta $B7
-    pla
-    jsr ar_oam_draw_put
-    lda $B7
-    sec
-    sbc #$10
-    sta $B7
-    plx
-    rts
-.rise:
-    db !SNOWRISE
+.stock:
+    lda $1BB2,y
+.out:
+    rtl
 
 ; $C4:4A2D (JSL, X = the seat; DB as SB5's spring): how far it flies ($1D14 / 8 cells): SB5's rule, 8 cells off a rope
 ar_rope:
@@ -2536,136 +2211,6 @@ gm_powder:
 gm_fire:
     dw !FIRE0,!FIRE1,!FIRE1,!FIRE2,!POW0,!POW1
 
-; the shocks (Unity's electric arena): a wait, a warning (their color blinks), then the current for !SHOCK_ON frames
-gm_shock:
-    lda.l $7F0000+!GHEAD+1
-    bit #!G_SHOCK
-    bne +
-    rts
-+   rep #$20
-    lda.l !GSHT
-    dec a
-    sta.l !GSHT
-    sep #$20
-    bne .run
-    lda.l !GSH
-    inc a
-    cmp #$03
-    bcc +
-    lda #$00
-+   sta.l !GSH
-    asl a
-    tax
-    rep #$20
-    lda.l gm_times,x
-    sta.l !GSHT
-    sep #$20
-    cpx #$04
-    bne .run
-    lda #!SFX_SHOCK
-    jsr gm_sfx
-.run:
-    lda.l !GSH
-    beq .rest
-    cmp #$01
-    beq .warn
-    lda $69
-    lsr a
-    lsr a
-    bcs .dim
-    bra .bright
-.warn:
-    lda.l !GSHT
-    bit #$08
-    beq .rest
-.dim:
-    rep #$20
-    lda.w #!SHOCK1
-    bra .show
-.bright:
-    rep #$20
-    lda.w #!SHOCK2
-    bra .show
-.rest:
-    rep #$20
-    lda.l $7F0000+!T_SHOCKC
-.show:
-    cmp.l !GCOL+14
-    beq +
-    sta.l !GCOL+14
-    sep #$20
-    lda #$01
-    sta.l !GPAL
-+   sep #$20
-    lda.l !GSH
-    cmp #$02
-    bne .out
-    ldx #$04
--   ldy $16AA,x
-    phx
-    jsr gm_eff
-    plx
-    cmp #!E_SHOCK
-    bne +
-    lda $15A2,x
-    bmi +
-    ora #$40
-    sta $15A2,x
-+   dex
-    bpl -
-.out:
-    rts
-gm_times:
-    dw !SHOCK_REST,!SHOCK_WARN,!SHOCK_ON
-
-; bombs from the sky onto a random free cell (Unity's Bomb Zone and volcanoes)
-gm_sky:
-    lda.l $7F0000+!GHEAD+2
-    beq gm_fall_out
-    rep #$20
-    lda.l !GSKY
-    dec a
-    sta.l !GSKY
-    sep #$20
-    bne gm_fall_out
-    rep #$20
-    lda.w #!SKYWAIT
-    sta.l !GSKY
-    sep #$20
-    lda #$90                    ; (its fuse)
-    sta.l !GT+1
-    lda #!SKYFIRE
-    sta.l !GT+2
-gm_fall:                        ; a bomb onto a random free cell: !GT+1 = its fuse, !GT+2 = its range
-    lda #$10                    ; tries
-    sta.l !GT
-.try:
-    jsl $C01DC4
-    sep #$30
-    tax
-    cpx #$11
-    bcc .again
-    cpx #$BF
-    bcs .again
-    lda $1052,x
-    and #$FC
-    bne .again
-    lda $1152,x
-    bit #$18
-    bne .again
-    stx $AE
-    lda.l !GT+1
-    sta $0EF6
-    lda.l !GT+2
-    jmp gm_bomb2
-.again:
-    lda.l !GT
-    dec a
-    sta.l !GT
-    bne .try
-.out:
-    rts
-
 ; the power ground: a bomb on it gets the longest fire (one bomb slot looked at a frame)
 gm_ground:
     lda.l $7F0000+!GHEAD+1
@@ -2749,12 +2294,17 @@ gm_find:                        ; (gm_start: the map is drawn; M/X 8-bit)
     lda $01,s
     cmp #$01
     beq .boiler
-    rep #$20
-    txa                         ; one after the other
-    and.w #$00FF
-    asl #4
+    asl a                       ; one after the other: the volcanoes 5 s, the worms 3 s
+    asl a
     clc
-    adc.w #360
+    adc.l !GMN
+    dec a
+    asl a
+    phx
+    tax
+    rep #$20
+    lda.l .firsts,x
+    plx
     sta.l !GM+4,x
     sep #$20
 .full:
@@ -2763,16 +2313,22 @@ gm_find:                        ; (gm_start: the map is drawn; M/X 8-bit)
 .boiler:
     lda.l !GLEN                 ; the first boiler runs the fuse (its other end is the other one's)
     bne .full
-    lda #$FF
+    lda #$01                    ; (it looks at its socket every frame: Unity's waits for a bomb)
     sta.l !GM+4,x
     phy
     jsr gm_fuse
     ply
     bra .full
+.firsts:
+    dw 480,780,1080,1380,1,1,1,1,360,540,720,900
 
 ; the fuse from an end next to a boiler to the other end -> !GPATH, !GLEN
 gm_fuse:
     ldy #$11
+    lda.l !AR+1                 ; (Unity's first cell: the fourth layout's is the lower end)
+    cmp #$03
+    bne .look
+    ldy #$70
 .look:
     jsr .is
     bne .no
@@ -2904,7 +2460,7 @@ gm_machines:
 .kinds:
     dw gm_volcano,gm_boiler,gm_worm
 
-; every 8-10 s: the mountain wakes for 1.8 s, then 5 rocks fly out within a second; each lies 1.5 s on its cell and bursts
+; every 8-10 s: the mountain's eyes open for 1.8 s; from the first second on 5 rocks fly out of it within another (asm/arena2.asm)
 gm_volcano:
     lda.l !GT+6
     tax
@@ -2912,8 +2468,11 @@ gm_volcano:
     bne .rock
     lda #$05
     sta.l !GM+2,x
-    lda #108
+    lda #60
     jsr gm_wait
+    lda.l !GM+1,x
+    sta $AE
+    jsl st_eyes
     lda #!SFX_SHOCK
     jmp gm_sfx
 .rock:
@@ -2938,11 +2497,11 @@ gm_volcano:
     bra ++
 +   lda #15
     jsr gm_wait
-++  lda #90
-    sta.l !GT+1
-    lda #$01
-    sta.l !GT+2
-    jmp gm_fall
+++  lda.l !GM+1,x
+    sta $AE
+    jsl st_rock
+    lda #!SFX_ROCK
+    jmp gm_sfx
 
 gm_wait:                        ; A = frames to the machine's next step (its offset in !GT+6)
     pha
@@ -2954,35 +2513,70 @@ gm_wait:                        ; A = frames to the machine's next step (its off
     sta.l !GM+5,x
     rts
 
-; every 5 s: the alarm for 1 s, 1.3 s later the fuse burns from one boiler to the other, a cell every 4 frames, each one for half a second
+; a bomb laid on its socket goes in half a second later and bursts there; 1.3 s later the fuse burns from one boiler to the other, a
+; cell a frame, each one for half a second; then the alarm again every 5 s. +2: 0 waits for the bomb, $FE takes it, $FF it bursts, $FD the
+; alarm, else the fire's step; +3 the socket
 gm_boiler:
     lda.l !GT+6
     tax
     lda.l !GM+2,x
-    bne .run
-    inc a
-    sta.l !GM+2,x
+    beq .armed
+    cmp #$FD
+    bcs +
+    jmp .run
++   beq .alarm
+    cmp #$FF
+    beq .boom
+    lda.l !GM+3,x               ; still there? (it can be kicked away)
+    jsl st_laid
+    bcs .lost
+    lda $AE
+    jsl $C5189E
+    sep #$30
+    lda #$FF
+    ldy #65
+    bra .set
+.lost:
+    lda #$00
+    ldy #$01
+    bra .set
+.armed:
+    lda #$FF
+    jsl st_laid
+    bcs .lost
     lda.l !GLEN
-    beq .off
-    lda #138
-    jsr gm_wait
+    beq .lost
+    lda.l !GT+6
+    tax
+    lda $AE
+    sta.l !GM+3,x
+    lda #$FE
+    ldy #30
+.set:
+    pha
+    lda.l !GT+6
+    tax
+    pla
+    sta.l !GM+2,x
+    tya
+    jmp gm_wait
+.boom:
+    lda #!SFX_BOOM
+    jsr gm_sfx
+.alarm:
+    lda #$01
+    ldy #78
+    jsr .set
     lda #!SFX_SHOCK
     jmp gm_sfx
-.off:
-    lda #$00
-    sta.l !GM+5,x
-    dec a
-    sta.l !GM+4,x
-    rts
 .run:
     pha
     inc a
     sta.l !GM+2,x
-    lda #$04
+    lda #$01
     jsr gm_wait
     lda $01,s
-    and #$01                    ; its colors
-    asl #2
+    and #$04                    ; its colors
     jsr gm_powcol
     pla
     pha
@@ -2999,7 +2593,7 @@ gm_boiler:
     sta $1052,x
 +   pla
     sec
-    sbc #$09                    ; the one it leaves
+    sbc #31                     ; the one it leaves
     bcc .out
     tax
     pha
@@ -3014,7 +2608,7 @@ gm_boiler:
     bcc .out
     lda.l !GT+6                 ; all of it burned
     tax
-    lda #$00
+    lda #$FD
     sta.l !GM+2,x
     rep #$20
     lda.w #300
@@ -3039,7 +2633,8 @@ gm_powcol:                      ; the powder's two colors: A = 0 / 4 fire, 8 at 
     sta.l !GPAL
     rts
 
-; every 6 s a pyramid's worm goes for a seat beside the pyramid: its eyes for a second, then its head for half a second
+; every 6 s a pyramid's worm comes up 2 cells from the middle of its pyramid, whoever is there: its eyes for a second, then its head for
+; half a second
 gm_worm:
     lda.l !GT+6
     tax
@@ -3072,35 +2667,47 @@ gm_worm:
     lda #!SFX_SHOCK
     jmp gm_sfx
 .hunt:
-    ldy #$04
-.seat:
-    lda $15A2,y
-    bmi .no
-    lda $16AA,y
-    sec
-    sbc.l !GM+1,x
+    lda #$04
+    sta.l !GT
+    jsl $C01DC4
+    sep #$30
+    and #$03
+    asl a
+    asl a
+    tay
+.side:
+    lda.l !GT+6
+    tax
+    lda.l !GM+1,x
     phx
-    ldx #$0B
--   cmp.l .ring,x
-    beq .found
-    dex
-    bpl -
+    tyx
+    clc
+    adc.l gm_ways,x
+    clc
+    adc.l gm_ways,x
     plx
-.no:
-    dey
-    bpl .seat
-    lda #15                     ; nobody near: it looks again
-    jmp gm_wait
-.found:
-    plx
-    lda $16AA,y
     sta $AE
     sta.l !GM+3,x
+    phy
     tay
     lda $1052,y
-    and #$F8
-    bne .busy
+    bit #$F8
+    beq .comes
+    ply
+    tya
+    clc
+    adc #$04
+    and #$0F
+    tay
+    lda.l !GT
+    dec a
+    sta.l !GT
+    bne .side
+    lda #15                     ; (all four shut: it looks again)
+    jmp gm_wait
+.comes:
     lda $2500,y
+    ply
     sta.l !GM+6,x
     lda #$01
     sta.l !GM+2,x
@@ -3110,11 +2717,6 @@ gm_worm:
     jsr gm_put
     lda #!SFX_CLICK
     jmp gm_sfx
-.busy:
-    lda #15
-    jmp gm_wait
-.ring:                          ; the cells around the 3 x 3 stones, but the corners
-    db $DF,$E0,$E1,$1F,$20,$21,$EE,$FE,$0E,$F2,$02,$12
 
 gm_bite:                        ; whoever stands on the worm's cell (X = the machine, kept)
     ldy #$04
@@ -3129,8 +2731,69 @@ gm_bite:                        ; whoever stands on the worm's cell (X = the mac
     bpl -
     rts
 
-; ---- the mine cart (stages 9 and 12): SB5's Battle stage cart ($C5:5CE0 makes it, its task follows $1BB2) on Unity's rails ----
-gm_rails:                       ; (gm_start) the ends' ways, the cart on its station
+; ---- the mine cart (stages 9 and 12): SB5's Battle stage cart ($C5:5CE0 makes it: it waits for a bomber on its cell) on Unity's
+; ways (!T_CARTS, tools/sb6/features/arena.py carts(), from Unity's drawings): a ride is a list of cells at !GWAY, walked by ar_step in
+; Unity's time whatever its length (9: 1.5 s, 12: 0.5 s up to the tunnel and 0.5 s out of it), dropped one cell further
+!GWAY   = $7F3200               ; (the boiler's fuse: not on these stages)
+!GWN    = !GWAY+$30             ; its cells
+!GWI    = !GWAY+$31             ; the one it is on
+!GWF    = !GWAY+$32             ; (word) 1/256 pixels past its middle
+!GWK    = !GWAY+$34             ; the first cell after the tunnel ($FF none)
+!GWV    = !GWAY+$35             ; (word) 1/256 pixels a frame
+!GWV2   = !GWAY+$37             ; (word) after the tunnel
+!GWD    = !GWAY+$39             ; 1 = it is there
+!GWTO   = !GWAY+$3A             ; the station it goes to
+!GWT    = !GWAY+$3B             ; scratch (4)
+!GWS    = !GWAY+$3F             ; when its sound was last asked for
+; !GRS: +0 the station it waits at (12), 1 = at the far end (9), +1 frames a ride still counts, +2 the ride has begun, +3 the button
+; asks for the other way, +4 the button's picture, +5 the rails' way now
+
+gm_leg:                         ; X = where the leg A (0-3) of this layout is in !T_CARTS (M 8-bit, X 16-bit in and out)
+    pha
+    rep #$20
+    lda.l !AR                   ; stage 9 -> 0, 12 -> 10; 2 words a layout, by the rails' way
+    and.w #$00FF
+    cmp.w #$000B
+    beq +
+    lda.w #$0000
+    bra ++
++   lda.w #10
+++  sta.l !GWT
+    lda.l !AR+1
+    and.w #$00FF
+    asl a
+    clc
+    adc.l !GWT
+    sta.l !GWT
+    lda.l !GRS+5
+    and.w #$0001
+    clc
+    adc.l !GWT
+    asl a
+    tax
+    lda.l !T_CARTS,x
+    tax
+    sep #$20
+-   pla
+    beq .here
+    dec a
+    pha
+    rep #$20
+    lda.l !T_CARTS,x            ; (its cells, 2 bytes of speed, the cells)
+    and.w #$00FF
+    clc
+    adc.w #$0003
+    sta.l !GWT
+    txa
+    clc
+    adc.l !GWT
+    tax
+    sep #$20
+    bra -
+.here:
+    rts
+
+gm_rails:                       ; (gm_start) the cart on its station
     lda.l $7F0000+!GHEAD+1
     bit #!G_RAILS
     bne +
@@ -3140,76 +2803,32 @@ gm_rails:                       ; (gm_start) the ends' ways, the cart on its sta
 -   sta.l !GRS,x
     dex
     bpl -
-    ldy #$11
-.cell:
-    lda $2500,y
-    cmp #!P_RAIL
-    beq .end
-    cmp #!P_RAIL+7
-    bcc .next
-    cmp #!P_RAILK+1
-    bcs .next
-.end:
-    lda #$00
-    sta.l !GT
-    ldx #$0C
-.near:                          ; a rail beside it that joins it
-    phy
-    tya
-    clc
-    adc.l gm_ways,x
-    tay
-    lda $2500,y
+    ldy #$11                    ; (SB5's cart would follow these)
+-   lda $2500,y
     cmp #!P_RAIL
     bcc +
-    lda $1BB2,y
-    and.l .back,x
-    beq +
-    lda.l !GT
-    ora.l .back+1,x
-    sta.l !GT
-+   ply
-    dex
-    dex
-    dex
-    dex
-    bpl .near
-    lda.l !GT
+    lda #$00
     sta $1BB2,y
-    lda $2500,y
-    cmp #!P_RAIL
-    bne .next
-    lda.l !GRS
-    bne .next
-    tya
-    sta.l !GRS
-    lda $1BB2,y
-    sta.l !GRS+1
-.next:
-    iny
++   iny
     cpy #$C0
-    bcc .cell
-    lda.l !GRS
-    beq .out
-    tay                         ; its x, y, way for $C5:5CE0 ([$0D])
+    bcc -
+    rep #$10
+    lda #$00
+    jsr gm_leg
+    lda.l !T_CARTS+4,x
+    pha
+    lda.l !T_CARTS+3,x
+    sta.l !GWT
+    sep #$10
+    plx
+    jsr gm_wayto
+    sta.l !GT+2                 ; its x, y, way for $C5:5CE0 ([$0D])
+    lda.l !GWT
     and #$0F
     sta.l !GT
-    tya
+    lda.l !GWT
     lsr #4
     sta.l !GT+1
-    lda #$01                    ; (1 right, 2 down, 3 left, 4 up: the lowest of its ways)
-    pha
-    lda.l !GRS+1
--   lsr a
-    bcs +
-    pha
-    lda $02,s
-    inc a
-    sta $02,s
-    pla
-    bne -
-+   pla
-    sta.l !GT+2
     lda $0D
     pha
     lda $0E
@@ -3231,131 +2850,378 @@ gm_rails:                       ; (gm_start) the ends' ways, the cart on its sta
     sta $0E
     pla
     sta $0D
+    rts
+
+gm_wayto:                       ; A = the way (1 right, 2 down, 3 left, 4 up) from the cell !GWT to the cell X beside it
+    txa
+    sec
+    sbc.l !GWT
+    cmp #$01
+    beq .out
+    cmp #$10
+    beq .down
+    cmp #$FF
+    beq .left
+    lda #$04
 .out:
     rts
-.back:                          ; (gm_ways' order: the bit it must have, the bit this one gets)
-    db 4,1,0,0
-    db 8,2,0,0
-    db 1,4,0,0
-    db 2,8
+.down:
+    lda #$02
+    rts
+.left:
+    lda #$03
+    rts
 
-ar_ride:                        ; (JSL, asm/w3stage.asm cart_go: a ride starts; X = the cart's task, Y = the rider) round a loop always the same way
-    lda #$40
-    sta.l !GRS+2
-    lda #$00
-    sta.l !GRS+4
-    lda.l !GRS+1
-    cmp #$05
-    bne .out
-    phx
-    pha
-    lda.l !GRS
-    tax
-    pla
-    sta $1BB2,x
-    plx
-    lda #$01
-    sta $0CD7,x
-    sta $0D27,x
-    sta $17B2,y
-.out:
-    rtl
-
-ar_stop:                        ; (the ride is over)
-    lda #$00
-    sta.l !GRS+2
-    rtl
-
-ar_cart:                        ; (JSL, cart_tick: every frame of a ride; X = its task)
+ar_ride:                        ; (JSL, asm/w3stage.asm cart_go: somebody is on the cart; X = the cart's task, Y = the rider, kept)
     phx
     phy
-    lda #$08
+    lda #$20
+    sta.l !GRS+1
+    lda #$00
     sta.l !GRS+2
-    ldy $0CFF,x                 ; the rider
-    lda $16AA,y
-    cmp.l !GRS
-    beq .out
-    pha                         ; off the station: a loop's lets it in, not through
-    lda.l !GRS+1
-    cmp #$05
-    bne +
+    sta.l !GWI
+    sta.l !GWF
+    sta.l !GWF+1
+    sta.l !GWD
+    dec a
+    sta.l !GWK
+    rep #$10
+    lda.l !AR
+    cmp #$0B
+    beq .tunnels
+    lda #$00                    ; 9: the whole way, or back from its far end
+    jsr gm_leg
+    jsr .speed
     lda.l !GRS
-    tax
-    lda #$04
-    sta $1BB2,x
-+   plx                         ; its cell a tunnel?
-    lda.l $7E2500,x
-    cmp #!P_RAILK
-    bne .off
-    txa
-    cmp.l !GRS+4
-    beq .out
-    lda $182A,y
+    jsr .copy
+    bra .ways
+.tunnels:                       ; 12: into the station's tunnel, out of another one
+    lda.l !GRS
+    jsr gm_leg
+    jsr .speed
+    lda #$00
+    jsr .copy
+    sta.l !GWK
+    sep #$10
+    lda.l !AR+1
+    cmp #$02
+    bcs .next
+    lda #$02                    ; the first two layouts: any other one
+    jsl $C01DEB
     inc a
-    and #$0C
-    bne .out
-    lda $1872,y
+    bra ++
+.next:                          ; the others: the next one, the one before once the button was pushed
+    lda.l !GRS+5
+    asl a
     inc a
-    and #$0C
-    bne .out
--   inx                         ; out of the next one
-    cpx #$C0
-    bcc +
-    ldx #$11
-+   lda.l $7E2500,x
-    cmp #!P_RAILK
-    bne -
-    txa
-    sta.l !GRS+4
-    lda $1BB2,x                 ; its way out
+++  clc
+    adc.l !GRS
+    and #$03
+    sta.l !GWTO
+    rep #$10
+    jsr gm_leg
+    lda.l !T_CARTS+1,x
+    sta.l !GWV2
+    lda.l !T_CARTS+2,x
+    sta.l !GWV2+1
+    lda #$01
+    jsr .copy
+.ways:
+    sep #$10
     ldx #$00
--   inx
-    lsr a
-    bcc -
-    txa
-    sta.l !GT
-    lda $02,s
-    tax
-    lda.l !GT
-    sta $0CD7,x
-    sta $0D27,x
-    lda.l !GRS+4
-    sta $0D4F,x                 ; (its last cell: no turn to look up on it)
-    pha
-    tyx
+    jsr gm_wayof
     ply
-    jsr gm_move
+    plx
+    sta $17B2,y                 ; (the way the rider looks; the cart's picture: ar_cart)
+    stz $0CD7,x
+    sta $1632,y
+    rtl
+.speed:
+    lda.l !T_CARTS+1,x
+    sta.l !GWV
+    lda.l !T_CARTS+2,x
+    sta.l !GWV+1
+    lda #$00
+    sta.l !GWN
+    rts
+.copy:                          ; the leg at X after what !GWAY has, A = 1 from its end back; A = !GWN after it
+    pha
+    lda.l !T_CARTS,x
+    sta.l !GWT
+    inx
+    inx
+    inx
+    lda $01,s
+    beq .cell
+    rep #$20                    ; (its last cell)
+    lda.l !GWT
+    and.w #$00FF
+    dec a
+    sta.l !GWT+1
+    txa
+    clc
+    adc.l !GWT+1
+    tax
+    sep #$20
+.cell:
+    lda.l !T_CARTS,x
+    pha
+    phx
+    rep #$20
+    lda.l !GWN
+    and.w #$00FF
+    tax
+    sep #$20
+    inc a
+    sta.l !GWN
+    lda $03,s
+    sta.l !GWAY,x
+    plx
+    pla
+    lda $01,s
+    beq +
+    dex
+    dex
++   inx
+    lda.l !GWT
+    dec a
+    sta.l !GWT
+    bne .cell
+    pla
+    lda.l !GWN
+    rts
+
+gm_wayof:                       ; A = the way from cell X of !GWAY to the next (X kept)
+    lda.l !GWAY,x
+    sta.l !GWT
+    phx
+    lda.l !GWAY+1,x
+    tax
+    jsr gm_wayto
+    plx
+    rts
+
+ar_step:                        ; (JSL at $C4:41CC: a cart's rider moves, X = its seat, Y = its object) C = 1 moved here; else SB5's step
+    lda $102F
+    cmp #$74
+    beq +
+    lda $1632,x
+    asl a
+    tax
+    lda $BAFE,x
+    clc
+    rtl
++   phx
+    phy
+    lda.l !GWD                  ; 0 on its way
+    eor #$01
+    and.l !GRS+2
+    bne +
+    jmp .out
++   rep #$20
+    lda.l !GWF
+    clc
+    adc.l !GWV
+    sta.l !GWF
+    sep #$20
+    lda.l !GWF+1
+    cmp #$10
+    bcc .show
+    sbc #$10                    ; the next cell
+    sta.l !GWF+1
+    lda.l !GWI
+    inc a
+    sta.l !GWI
+    inc a
+    cmp.l !GWK
+    bne +
+    sta.l !GWI                  ; into the tunnel: out of the other one
+    rep #$20
+    lda.l !GWV2
+    sta.l !GWV
+    lda.w #$0000
+    sta.l !GWF
+    sep #$20
     lda #!SFX_PORTAL
     jsr gm_sfx
+    bra .show
++   cmp.l !GWN
+    bcc .show
+    lda #$00                    ; the end
+    sta.l !GWF
+    sta.l !GWF+1
+    inc a
+    sta.l !GWD
+.show:
+    lda.l !GWI
+    tax
+    lda.l !GWAY,x
+    pha
+    and #$0F
+    sta $1D28
+    pla
+    lsr #4
+    sta $1D2A
+    lda.l !GWD
+    bne .there
+    jsr gm_wayof
+    sta.l !GWT+1
+    lda $02,s
+    tax
+    lda.l !GWT+1
+    sta $1632,x
+    ply
+    phy
+    jsl $C56C26
+    sep #$30
+    lda.l !GWT+1                ; + the way past the cell's middle
+    dec a
+    beq .right
+    dec a
+    beq .down
+    dec a
+    beq .left
+    lda $05BF,y
+    sec
+    sbc.l !GWF+1
+    sta $05BF,y
     bra .out
-.off:
-    lda #$00
-    sta.l !GRS+4
+.right:
+    lda $055F,y
+    clc
+    adc.l !GWF+1
+    sta $055F,y
+    bra .out
+.left:
+    lda $055F,y
+    sec
+    sbc.l !GWF+1
+    sta $055F,y
+    bra .out
+.down:
+    lda $05BF,y
+    clc
+    adc.l !GWF+1
+    sta $05BF,y
+    bra .out
+.there:
+    ply
+    phy
+    jsl $C56C26
+    sep #$30
 .out:
     ply
     plx
+    sec
     rtl
 
-gm_switch:                      ; the button: every switch the other way, never during a ride
+ar_stop:                        ; (JSL, cart_end: the ride is over) where it waits now
+    lda #$00
+    sta.l !GRS+1
+    sta.l !GRS+2
+    lda.l !AR
+    cmp #$0B
+    beq .tunnels
+    phx
+    lda.l !GWN
+    dec a
+    tax
+    lda.l !GWAY,x
+    plx
+    cmp.l !GWAY
+    beq .out                    ; (a loop)
+    lda.l !GRS
+    eor #$01
+    sta.l !GRS
+.out:
+    rtl
+.tunnels:
+    lda.l !GWTO
+    sta.l !GRS
+    rtl
+
+ar_cart:                        ; (JSL, cart_tick: every frame of a ride; X = its task) SB5's own way finding is kept out until the end
+    phy
+    lda #$08
+    sta.l !GRS+1
+    lda #$01
+    sta.l !GRS+2
+    lda $0069                   ; its sound (SB5's: group 2 $8D, 4 strokes), again every 12 frames
+    sec
+    sbc.l !GWS
+    cmp #12
+    bcc +
+    lda $0069
+    sta.l !GWS
+    lda #$02
+    xba
+    lda #$8D
+    jsl $C00CED
+    sep #$30
++   lda.l !GWD
+    beq .on
+    lda #$FF                    ; no rail ahead: $C5:5EAE ends the ride
+    sta $0D77,x
+    ply
+    rtl
+.on:
+    stz $0D77,x
+    ldy $0CFF,x
+    lda $1632,y
+    cmp $0CD7,x
+    beq +
+    sta $0CD7,x
+    phx
+    dec a
+    clc
+    adc $1CB2
+    ldy $52
+    jsl $C011EC
+    sep #$30
+    plx
++   ply
+    rtl
+
+gm_switch:                      ; the button (!GRS+3): its picture at once, every switch the other way once the cart is home
     lda.l $7F0000+!GHEAD+1
     bit #!G_RAILS
-    beq .out
-    lda.l !GRS+2
+    bne +
+.no:
+    rts
++   lda.l !GRS+1
     beq +
     dec a
-    sta.l !GRS+2
-.out:
-    rts
+    sta.l !GRS+1
 +   lda.l !GRS+3
-    beq .out
-    lda #$00
-    sta.l !GRS+3
+    cmp.l !GRS+4
+    beq +
+    sta.l !GRS+4
+    lda #!P_RAILB
+    sta.l !GWT
+    lda #!P_RAILB+2
+    bra .turn
++   cmp.l !GRS+5
+    beq .no
+    lda.l !GRS+1
+    bne .no
+    lda.l !AR
+    cmp #$0B
+    beq +
+    lda.l !GRS                  ; (9: its way back is the one it came by)
+    bne .no
++   lda.l !GRS+3
+    sta.l !GRS+5
+    lda #!P_RAILB+2
+    sta.l !GWT
+    lda #!P_LAST
+.turn:                          ; the pairs of ids from !GWT up to A
+    sta.l !GWT+1
     ldy #$11
 .cell:
     lda $2500,y
-    cmp #!P_RAILB
+    cmp.l !GWT
     bcc .next
-    cmp #!P_LAST
+    cmp.l !GWT+1
     bcs .next
     sec
     sbc #!P_RAILB
@@ -3365,6 +3231,8 @@ gm_switch:                      ; the button: every switch the other way, never 
     sty $AE
     phy
     jsr gm_put
+    ldx $AE                     ; (SB5's way finding sees no rail)
+    stz $1BB2,x
     ply
 .next:
     iny
@@ -3478,7 +3346,17 @@ gm_nmi:
 
 end:
 print "SYM end ", hex(end)
+org !ARENA2
+incsrc "arena2.asm"
+end2:
+print "SYM end2 ", hex(end2)
 
+print "SYM ar_hop ", hex(ar_hop)
+print "SYM ar_arm ", hex(ar_arm)
+print "SYM ar_fly ", hex(ar_fly)
 print "SYM ar_left ", hex(ar_left)
 print "SYM ar_oam ", hex(ar_oam)
+print "SYM ar_oam_vec ", hex(ar_oam_vec)
 print "SYM ar_rope ", hex(ar_rope)
+print "SYM ar_step ", hex(ar_step)
+print "SYM ar_way ", hex(ar_way)

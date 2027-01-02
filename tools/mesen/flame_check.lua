@@ -25,6 +25,7 @@ emu.addEventCallback(function()
     if fr > 600 and rb(0x1031) == FSTG then fst = fr end
     return
   end
+  if (FSTG == 0x31 or FSTG == 0x6C) and emu.read(0x7FF020, emu.memType.snesMemory) ~= 0 and fr - fst > 238 then fst = fr - 238 end   -- (3-7 / 3-8's start: asm/w3fight.asm)
   local k = fr - fst
   if k < FROM or k > FEND or (k - FROM) % STEP ~= 0 or not fh then return end
   local t = {"FLM1", string.char(k & 0xFF, (k >> 8) & 0xFF, (k >> 16) & 0xFF, 0),

@@ -30,10 +30,11 @@ import struct
 import numpy as np
 from PIL import Image
 
-from .. import asar
+from .. import asar, menufont, smallfont, texts
 from . import achievements, bombers, modes, title_music, credits, unpack
 from ..rombuild import BuildError
 from ..romlib import off
+from ..snesgfx import encode_4bpp
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..")
 ASM = os.path.join(ROOT, "asm", "picker.asm")
@@ -49,7 +50,13 @@ MAP_COLS = range(2, 30)
 EMPTY = 0x211C                        # SB5's empty BG1 tile, priority set
 PORTRAIT_TILE = 0x160                 # BG tiles $160+ (VRAM $1600-$1F1F: the menu's archive $93, sent again on the way back;
 PORTRAIT_END = 0x300                  # $1F20-$2FFF: no map of the picker, the menu or the save files names them)
-STATIC_PALS = (3, 4, 7)               # BG palettes of the portraits at rest
+STATIC_PALS = (3, 4)                  # BG palettes of the portraits at rest
+LOCK_PAL = 7                          # the locked ones' (darker: Unity's lockedTint, the portrait at 35 % over the panel) and the hint's
+PANEL, LOCK_ALPHA = (0, 32, 48), 0.38
+HINT_RED, HINT_DARK = 15, 14          # its last colors: Unity's unlockHintFaceColor and outline
+HINT_ROW, HINT_TILE = 24, 0x210       # BG1 row inside the frame, its 28 tiles (free: see PORTRAIT_END)
+TITLE_TILE, TITLE_X, TITLE_W = 0x22C, 3, 26     # another language's title: its tiles (two rows), its columns of the BG1 rows 2-3
+JOBS = 64                             # room for the VRAM jobs
 HOVER_PALS = (5, 6)                   # BG palettes of the portrait under the cursor
 ENTRY_W, ENTRY_GAP, ENTRY_Y = 32, 12, 42   # player row: Unity per-player cursors (32x43)
 FEET_DY = 35                          # feet of the character below the cursor's top
@@ -169,15 +176,14 @@ def _pose_portrait(ch, pal_path):
     return [img, img.copy()], (keys, tab)
 
 
-def _fit_rest(rest):
+def _fit_rest(rest, slots=len(STATIC_PALS), cap=15):
     """The portraits at rest share STATIC_PALS: exactly when they fit, else the 3 palettes (and each 8x8 tile's one) with the
     least error (pixels x squared distance), by a local search from several starts: a tile's color that its palette misses
     takes the palette's closest one (the portrait under the cursor keeps its own). Returns (grids, [(char, text)],
     palette of each tile, palettes)."""
     sets = [s for grid in rest for s in _tile_sets(grid)]
-    slots = len(STATIC_PALS)
     try:
-        return (rest, []) + _partition(sets, slots, "the portraits at rest")
+        return (rest, []) + _partition(sets, slots, "the portraits at rest", cap)
     except BuildError:
         pass
     colors = sorted({v for s in sets for v in s})
@@ -197,14 +203,14 @@ def _fit_rest(rest):
         return hist @ dist[:, pal].min(1)
     rnd, best = np.random.default_rng(1), None
     for _ in range(12):
-        pals = [list(rnd.choice(n, 15, replace=False)) for _ in range(slots)]
+        pals = [list(rnd.choice(n, cap, replace=False)) for _ in range(slots)]
         costs = np.array([cost(p) for p in pals])
         total, moved = costs.min(0).sum(), True
         while moved:
             moved = False
             for k in range(slots):
-                others = np.delete(costs, k, 0).min(0)
-                for w in range(15):
+                others = np.delete(costs, k, 0).min(0, initial=np.inf)
+                for w in range(cap):
                     left = dist[:, pals[k][:w] + pals[k][w + 1:]].min(1)
                     trial = np.minimum(hist @ np.minimum(left[:, None], dist), others[:, None]).sum(0)
                     c = int(trial.argmin())
@@ -226,6 +232,28 @@ def _fit_rest(rest):
                     changed[(c, v, w)] = changed.get((c, v, w), 0) + 1
     text = [(c, "%02X%02X%02X -> %02X%02X%02X (%d px)" % (v + w + (n_,))) for (c, v, w), n_ in sorted(changed.items())]
     return rest, text, [int(k) for k in pick], [[colors[i] for i in p] for p in pals]
+
+
+def _title_tiles(text):
+    """The 2 x TITLE_W tiles of the screen's title in the letters of SB5's windows."""
+    px = menufont.title(text, 8 * TITLE_W)
+    return b"".join(encode_4bpp(px[8 * r:8 * r + 8, 8 * c:8 * c + 8]) for r in (0, 1) for c in range(TITLE_W))
+
+
+def _hint_tiles(text):
+    """The 28 tiles of a locked character's hint, centered (5 x 7 letters, 6 pixels each)."""
+    m = smallfont.mask(text)
+    if m.shape[1] > 224:
+        raise BuildError(f"picker: the hint {text!r} is too wide")
+    px = np.zeros((8, 226), np.uint8)
+    x0 = 1 + (224 - m.shape[1]) // 2
+    ys, xs = np.nonzero(m)
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            y = ys + dy
+            px[y[y >= 0], (xs + dx + x0)[y >= 0]] = HINT_DARK
+    px[ys, xs + x0] = HINT_RED
+    return b"".join(_tile4([[int(v) for v in px[y, 1 + 8 * t:9 + 8 * t]] for y in range(8)]) for t in range(28))
 
 
 def _exact(sets, slots, cap=15, budget=200000):
@@ -285,7 +313,7 @@ def _tile_sets(grid):
             for ty in range(4) for tx in range(4)]
 
 
-def _partition(sets, slots, what):
+def _partition(sets, slots, what, cap=15):
     """Assigns every set to one of `slots` palettes of 15 colors. Returns
     (palette of each set, [colors of each palette]). Greedy (fewest new
     colors), largest sets first, then shuffled orders until one fits."""
@@ -298,7 +326,7 @@ def _partition(sets, slots, what):
             best = None
             for k, p in enumerate(pals):
                 new = len(sets[i] - p)
-                if len(p) + new <= 15 and (best is None or new < best[0]):
+                if len(p) + new <= cap and (best is None or new < best[0]):
                     best = (new, k)
             if best is None:
                 break
@@ -308,7 +336,7 @@ def _partition(sets, slots, what):
             return pick, [sorted(p, key=repr) for p in pals]
         order = order[:]
         rnd.shuffle(order)
-    found = _exact(sets, slots)
+    found = _exact(sets, slots, cap)
     if found is not None:
         pick = [next(k for k, p in enumerate(found) if s <= p) for s in sets]
         return pick, [sorted(p, key=repr) for p in found]
@@ -612,7 +640,7 @@ def apply(rb, base_rom, bomber, title=None, wmap_nmi=0, wmap_op=0, w1_op=0, paus
     missing = [c for c in range(n) if c not in chars]
     if missing:
         raise BuildError(f"picker: characters {missing} have a portrait but no sheet")
-    if n > GRID_COLS * len(CELL_TY) or PORTRAIT_TILE + 16 * n > PORTRAIT_END:
+    if n > GRID_COLS * len(CELL_TY) or PORTRAIT_TILE + 16 * n > HINT_TILE or TITLE_TILE + 2 * TITLE_W > PORTRAIT_END:
         raise BuildError(f"picker: {n} portraits do not fit the grid / VRAM")
     keytabs = _key_tables()
 
@@ -642,13 +670,17 @@ def apply(rb, base_rom, bomber, title=None, wmap_nmi=0, wmap_op=0, w1_op=0, paus
         rest_tiles += _encode(rest[c], _tile_sets(rest[c]), p, pals)
         rest_map.append([PORTRAIT_TILE + 16 * c + t | STATIC_PALS[p[t]] << 10 | 0x2000 for t in range(16)])
     static_cg = [(16 * STATIC_PALS[k], [_bgr(rgb) for rgb in pal]) for k, pal in enumerate(pals) if pal]
-    # locked characters (features/achievements.py): their portrait at rest dimmed, in the same palettes
+    # locked characters (features/achievements.py): their portrait at rest darker, in a palette of its own
     locks = {c: b for c, b in achievements.char_locks().items() if c < n}
     lock_tiles = {}
+    dark = [[[None if v is None else tuple(int(LOCK_ALPHA * a + (1 - LOCK_ALPHA) * b) & 0xF8 for a, b in zip(v, PANEL)) for v in row]
+             for row in rest[c]] for c in locks]
+    dark, _, _, (dark_pal,) = _fit_rest(dark, 1, 13)
+    static_cg.append((16 * LOCK_PAL, [_bgr(v) for v in dark_pal + [(0, 0, 0)] * (13 - len(dark_pal)) + [(0, 0, 0), (231, 63, 48)]]))
     for c in locks:
-        idx = achievements.locked_portrait(rest[c], pick[16 * c:16 * c + 16], pals)
-        lock_tiles[c] = b"".join(_tile4([[int(v) for v in idx[ty * 8 + y, tx * 8:tx * 8 + 8]] for y in range(8)])
-                                 for ty in range(4) for tx in range(4))
+        g = dark[list(locks).index(c)]
+        lock_tiles[c] = b"".join(_tile4([[0 if v is None else 1 + dark_pal.index(v) for v in row[tx * 8:tx * 8 + 8]]
+                                         for row in g[ty * 8:ty * 8 + 8]]) for ty in range(4) for tx in range(4))
 
     # portraits under the cursor: two palettes per character, colors per skin
     hov_tiles, hov_map, hov_cols = bytearray(), [], []
@@ -731,14 +763,23 @@ def apply(rb, base_rom, bomber, title=None, wmap_nmi=0, wmap_op=0, w1_op=0, paus
         rec = bytes([nb]) + b"".join(struct.pack("<bb", dx, dy) for dx, dy in offs) + top + bottom
         pose_addr.append(rb.alloc(["obj_f8", "obj_f9", "stream_ef", "obj_f1", "obj_f2", "obj_f6", "obj_f7", "title_fc", "c2", "bulk"], rec, f"picker: pose {i} of the player row"))
 
-    # tables (one blob, one bank)
+    # tables (one blob, one bank); first what another language replaces: the VRAM jobs, the screen's title (SB5's own in English), the hints
+    blob.add("pk_jobs", bytes(8 * JOBS))
+    blob.add("pk_title", _title_tiles(""))
+    blob.add("pk_titlemap", struct.pack(f"<{2 * TITLE_W}H", *(TITLE_TILE + i | 0x2800 for i in range(2 * TITLE_W))))
+    hints = {a["char"]: a for a in achievements.CATALOG if a["char"]}
+    hint_tiles = lambda lang: b"".join(_hint_tiles(achievements.lock_hint(hints[c], lang) if c in locks else "") for c in range(min(locks), n)) + _hint_tiles("")
+    blob.add("pk_hints", hint_tiles(0))
+    lang_size = len(blob.data)
     blob.add("pk_bgmap", bgmap)
     blob.add("pk_rtiles", bytes(rest_tiles))
     blob.add("pk_htiles", bytes(hov_tiles))
     blob.add("pk_rmap", b"".join(struct.pack("<16H", *m) for m in rest_map))
+    blob.add("pk_lmap", b"".join(struct.pack("<16H", *(PORTRAIT_TILE + 16 * c + t | LOCK_PAL << 10 | 0x2000 for t in range(16))) for c in range(n)))
     blob.add("pk_hmap", b"".join(struct.pack("<16H", *m) for m in hov_map))
     for c, d in lock_tiles.items():
         blob.add(f"pk_ltiles{c}", d)
+    blob.add("pk_hintmap", struct.pack("<28H", *(HINT_TILE + i | LOCK_PAL << 10 | 0x2000 for i in range(28))))
     blob.add("pk_lockbit", b"".join(struct.pack("<H", 1 << locks[c] if c in locks else 0) for c in range(n)))
     blob.add("pk_lockp", bytes(2 * n))                                       # patched below
     blob.add("pk_glyphs", _glyph_tiles())
@@ -769,22 +810,33 @@ def apply(rb, base_rom, bomber, title=None, wmap_nmi=0, wmap_op=0, w1_op=0, paus
             for k, r in enumerate(MAP_ROWS)]
     for label, vram in (("pk_rtiles", 16 * PORTRAIT_TILE), ("pk_glyphs", 0x6000), ("pk_btiles", 0x6000 + 16 * BRACKET_TILE)):
         jobs.append((vram, label, 0, None, True))
-    blob.add("pk_jobs", bytes(8 * 64))
     data = blob.data
-    sizes = dict(pk_rtiles=len(rest_tiles), pk_glyphs=len(GLYPHS) * 32, pk_btiles=len(btiles))
+    first_hint = 896 * min(locks)                     # (no hint for the characters before the first locked one)
+    sizes = dict(pk_rtiles=len(rest_tiles), pk_glyphs=len(GLYPHS) * 32, pk_btiles=len(btiles), pk_title=64 * TITLE_W)
+    title_jobs = [(16 * TITLE_TILE, "pk_title", 0, None, True)] + [(0x3000 + 32 * (2 + r) + TITLE_X, "pk_titlemap", 2 * TITLE_W * r, 2 * TITLE_W, r == 1) for r in (0, 1)]
     addr = unpack.wram(len(data))                     # (the whole blob is read there: DBANK = $7F)
     lab = {k: addr + v for k, v in blob.labels.items()}
-    recs = bytearray()
-    for vram, label, start, size, last in jobs:
-        size = sizes[label] if size is None else size
-        while size > 0:
-            part = min(size, 0x800)
-            recs += struct.pack("<HHHBB", vram, (lab[label] + start) & 0xFFFF, part, 0, 1 if (last and part == size) or part == 0x800 else 0)
-            vram, start, size = vram + part // 2, start + part, size - part
-    recs += bytes([0xFF]) * 8
-    if len(recs) > 8 * 64:
-        raise BuildError("picker: too many VRAM jobs")
-    data[blob.labels["pk_jobs"]:blob.labels["pk_jobs"] + len(recs)] = recs
+
+    def put_jobs(data, jobs):
+        recs = bytearray()
+        for vram, label, start, size, last in jobs:
+            size = sizes[label] if size is None else size
+            while size > 0:
+                part = min(size, 0x800)
+                recs += struct.pack("<HHHBB", vram, (lab[label] + start) & 0xFFFF, part, 0, 1 if (last and part == size) or part == 0x800 else 0)
+                vram, start, size = vram + part // 2, start + part, size - part
+        recs += bytes([0xFF]) * 8
+        if len(recs) > 8 * JOBS:
+            raise BuildError("picker: too many VRAM jobs")
+        data[blob.labels["pk_jobs"]:blob.labels["pk_jobs"] + len(recs)] = recs
+    put_jobs(data, jobs)
+    others = []
+    for k, lang in enumerate(texts.LANGS[1:], 1):
+        d = bytearray(data[:lang_size])
+        put_jobs(d, title_jobs + jobs)
+        for label, x in (("pk_title", _title_tiles(texts.t("BattleModeMenu", "CharacterSelect", lang))), ("pk_hints", hint_tiles(k))):
+            d[blob.labels[label]:blob.labels[label] + len(x)] = x
+        others.append(d)
     if len({a >> 16 for a in lab.values()}) != 1:
         raise BuildError("picker: tables across a bank")
     for c in lock_tiles:
@@ -797,9 +849,12 @@ def apply(rb, base_rom, bomber, title=None, wmap_nmi=0, wmap_op=0, w1_op=0, paus
     packed = unpack.store(rb, ["free_eb", "free_ea", "free_e9", "obj_f9", "obj_f8", "stream_ef", "obj_f7", "obj_f6", "obj_f2", "obj_f1", "obj_f0",
                                "title_fc", "music_ff"], data, addr, "picker: portraits, palettes, cursor art, tables")
 
+    others = [unpack.store(rb, [], d, addr, f"picker: title and hints, {lang}") for d, lang in zip(others, texts.LANGS[1:])]
+    lab["pk_hints"] -= first_hint
     defines = {k.upper(): f"${v:06X}" for k, v in lab.items() if not re.match(r"pk_(hcol|tint|ltiles)\d+$|pk_seq", k)}
     reg = rb.regions["bulk"]
     defines.update(unpack.defs("PKD", packed))
+    defines["PKLS"] = ",".join(f"{src},{bank}" for bank, src, _ in others)
     defines.update({
         "E4": f"${reg.cursor:06X}", "OFFSEAT": f"${OFF_SEAT:02X}", "OWNID": f"${own_id:02X}",
         "SEATID": f"${bombers.SEAT_ID:02X}", "XSEAT": f"${bombers.EXTRA_SEAT:06X}", "XBASE": str(bombers.EXTRA_BASE),
@@ -818,6 +873,7 @@ def apply(rb, base_rom, bomber, title=None, wmap_nmi=0, wmap_op=0, w1_op=0, paus
         "ACH_NMI": f"${achievements.SYMS.get('ach_nmi', 0):06X}",
         "CRED_NMI": f"${credits.SYMS.get('cr_nmi', 0):06X}",
         "ACHFLAGS": f"${achievements.FLAGS:06X}",
+        "HINTV": f"${16 * HINT_TILE:04X}", "HINTM": f"${0x3000 + 32 * HINT_ROW + 2:04X}", "HINTN": str(n),
         "WMAP_OP": f"${wmap_op:06X}",
         "W1_OP": f"${w1_op:06X}",
         "CHPAL": ",".join(f"${v:02X}" for v in chpal), "CHCOL": ",".join(str(v) for v in chcol)})

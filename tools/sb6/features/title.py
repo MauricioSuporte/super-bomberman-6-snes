@@ -26,7 +26,7 @@ from ..romlib import off, Rom
 from .. import asar
 from ..rombuild import BuildError
 from . import title_anim
-from . import achievements, options, unpack
+from . import achievements, language, options, unpack
 from .title_text import text_tiles
 
 ASM = os.path.join(os.path.dirname(__file__), "..", "..", "..", "asm", "title_anim.asm")
@@ -239,8 +239,8 @@ def apply(rb, asset_dir, out_dir, starts, version_text, boot=None, cache_dir=Non
                                                 MENU_ATTR, art=True)
     ver_tiles += dig_tiles
     # OPTIONS submenu: DISCORD and the QR code's 16 tiles (features/options.py), after them.
-    opt_tiles, discord, qr = options.glyphs(os.path.join(asset_dir, "..", "options"),
-                                            VERSION_TILE + len(ver_tiles) // 16, Rom(rb.d))
+    opt_first = VERSION_TILE + len(ver_tiles) // 16
+    opt_tiles, discord, qr = options.glyphs(os.path.join(asset_dir, "..", "options"), opt_first, Rom(rb.d))
     if not options.red_ok(colors):
         raise BuildError(f"title: BG3 palette {options.RED_PAL} of the title's colors has no dark / red for RESET SAVE")
     ver_tiles += opt_tiles
@@ -248,6 +248,17 @@ def apply(rb, asset_dir, out_dir, starts, version_text, boot=None, cache_dir=Non
         raise BuildError("title: BG3 glyphs pass tile $17F (VRAM $5C00)")
     ver_addr = rb.alloc("bulk", ver_tiles, f"title: BG3 glyphs for '{version_text}' and 3/4 (2bpp)")
 
+    # Arrangement table for set 5 (any bank; entries are in the table's bank).
+    # 1 and 2 were the static logo and scene (kept as copies of 3: scripts use
+    # the numbers of 3-5).
+    arr3 = arrangement(len(text), 2, (32 - len(text)) // 2, VERSION_ROW, ver_top + ver_bottom)
+    arrs = [arr3, arr3, arr3, players_menu(rb, dig_top, dig_bottom),
+            arrangement(32, 28, 0, 0, boot["words"]) if boot else arr3]
+    arrs += options.arrangements(arrangement, discord, qr)       # 6 OPTIONS, 7 QR, 8 title menu, 9 GAME MODES
+    arrs += achievements.arrangements(arrangement)              # 10-12 RESET SAVE box
+    arrs += options.late_arrangements(arrangement, discord)     # 13 GAME MODES with BOSS RUSH
+    arrs, letters = language.title_arrangements(arrangement, Rom(rb.d), options, opt_tiles, opt_first, arrs,
+                                                lambda lang: achievements.arrangements(arrangement, lang) + [achievements.locked_arrangement(arrangement, lang)])
     # Archive table for set 5 (bank $E3): [vram, size, src24, flags]; flag $80 = raw,
     # type 2 = 4bpp BG tiles, type 3 = 2bpp BG tiles (as SB5's BG3 text, archive $96 of set 3).
     # Entry 1 was the static title's tiles: the scene's tiles are sent by title_anim's jobs now.
@@ -256,8 +267,12 @@ def apply(rb, asset_dir, out_dir, starts, version_text, boot=None, cache_dir=Non
     if boot:
         boot_addr = rb.alloc(["music_ff", "bulk"], lz.compress(boot["tiles"]), "boot logo: BG1 4bpp tiles (LZ)")
         arc_entry += rb.le16(0x0000) + rb.le16(len(boot["tiles"])) + rb.le24(boot_addr) + bytes([0x02])
+    if not boot:
+        arc_entry += glyphs
+    let_addr = rb.alloc(["bulk"] + unpack._regions(rb), letters, "title: BG3 letters of the other languages (2bpp)")
+    arc_entry += rb.le16(BG3_CHR + language.TILE0 * 8) + rb.le16(len(letters)) + rb.le24(let_addr) + bytes([0x83])
     arc_table = rb.alloc("e3_tables", arc_entry,
-                         "set 5 archive table (1, 2 = version glyphs, 3 = boot logo)")
+                         "set 5 archive table (1, 2 = version glyphs, 3 = boot logo, 4 = other languages' letters)")
 
     # Palette table for set 5 (bank $81): word pointer -> [dest, count, colors].
     pal_entries = [rb.le16(0) + rb.le16(128) + b"".join(rb.le16(c) for c in colors)]
@@ -271,23 +286,17 @@ def apply(rb, asset_dir, out_dir, starts, version_text, boot=None, cache_dir=Non
         pos += len(e)
     rb.d[pal_table & 0x3FFFFF:(pal_table & 0x3FFFFF) + len(pblob)] = pblob
 
-    # Arrangement table for set 5 (any bank; entries are in the table's bank).
-    # 1 and 2 were the static logo and scene (kept as copies of 3: scripts use
-    # the numbers of 3-5).
-    arr3 = arrangement(len(text), 2, (32 - len(text)) // 2, VERSION_ROW, ver_top + ver_bottom)
-    arrs = [arr3, arr3, arr3, players_menu(rb, dig_top, dig_bottom),
-            arrangement(32, 28, 0, 0, boot["words"]) if boot else arr3]
-    arrs += options.arrangements(arrangement, discord, qr)       # 6 OPTIONS, 7 QR, 8 title menu, 9 GAME MODES
-    arrs += achievements.arrangements(arrangement)              # 10-12 RESET SAVE box
-    arrs += options.late_arrangements(arrangement, discord)     # 13 GAME MODES with BOSS RUSH
-    blob = bytearray(2 * len(arrs)) + b"".join(arrs)
-    arr_table = rb.alloc("bulk", bytes(blob),
+    distinct = sorted(set(arrs), key=arrs.index)
+    blob = bytearray(2 * len(arrs)) + b"".join(distinct)
+    arr_table = rb.alloc(["bulk"] + unpack._regions(rb), bytes(blob),
                          "set 5 arrangement table: 3 (version, BG3), 4 (1-4 PLAYER GAME, BG3), 5 (boot logo), "
                          "6 (OPTIONS), 7 (QR code), 8 (title menu), 9 (GAME MODES), 10-12 (RESET SAVE box)")
-    pos = arr_table + 2 * len(arrs)
-    for i, a in enumerate(arrs):
-        blob[2 * i:2 * i + 2] = rb.le16(pos & 0xFFFF)
+    pos, at = arr_table + 2 * len(arrs), {}
+    for a in distinct:
+        at[a] = pos
         pos += len(a)
+    for i, a in enumerate(arrs):
+        blob[2 * i:2 * i + 2] = rb.le16(at[a] & 0xFFFF)
     o = arr_table & 0x3FFFFF
     rb.d[o:o + len(blob)] = blob
 
@@ -356,7 +365,7 @@ def apply(rb, asset_dir, out_dir, starts, version_text, boot=None, cache_dir=Non
     # hopping, then FD 0E 04) took 74 frames to the next menu / the fade; it takes the cursor's
     # confirmation (CURSOR_ANIM_FRAMES, 0.5 s) now. s_accept also starts that confirmation, so a
     # press the game does not take (while it waits, fades or shows the QR) does not.
-    rb.patch(0xC7189C, bytes.fromhex("42 04 02 24 EA 1A C7"), call(syms["s_accept"]) + skip(1) + b"\xFF",
+    rb.patch(0xC7189C, bytes.fromhex("42 04 02 24 EA 1A C7"), call(rb.alloc("bulk", options.accept_script(syms["s_accept"]), "script: a title item accepted")) + skip(1) + b"\xFF",
              "title menu: accept through s_accept (cursor confirmation)")
     rb.patch(0xC71AFD, bytes.fromhex("5B 40"), bytes([0x5B, ACCEPT_WAIT]), "title menu: shorter wait after accept")
     # initial cursor Y ($1034) when the title appears (intro path; mode 2: s_wait)

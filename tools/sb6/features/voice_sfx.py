@@ -40,12 +40,19 @@ STAGES = (0x0D, 0x11, 0x18, 0x10, 0x17, 0x67, 0x1C, 0x23, 0x24, 0x27, 0x25, 0x26
 # set $35 + song END_SONG), which takes the SB1 song's ARAM; a "good" plays with the boss clear jingle (0/$22) from
 # a ring in what that song leaves of the sequence area (END_LO: after its sequences, up to the SFX tables at
 # $4400). Their record: stage byte END_KEY, found by vs_reset when gs_song = END_SONG on these stages
-END_SONG, END_SET, END_KEY, END_STAGES = 0x0E, 0x35, 0xFE, (0x67, 0x68, 0x6A, 0x6C)   # tournament, 1-7, 2-7, 3-8
+END_SONG, END_SET, END_KEY, END_STAGES = 0x0E, 0x35, 0xFE, (0x67, 0x68, 0x6A, 0x6C, 0x31)   # tournament, 1-7, 2-7, 3-8, 3-7
 # stages whose start plays no "start" (2-6: Unity's boss intro, the music right after the jingle; its record's
 # clip 0 count = 0, as 1-2's: asm/game_sfx.asm vs_ask)
 # 3-3 through 3-6 share the bubble clip but keep their existing jingles.
 GATE_ONLY = (0x2D, 0x2E, 0x2F, 0x30)
-RING_STAGES = STAGES + GATE_ONLY
+# The Battle arenas (asm/battle_round.asm): records by the song ($D0-$D3 SB2's and SB3's, sb1_music.STAGES; $D4 / $D5 SB5's own,
+# their ring = what the song's sequences leave under $4400, as the boss's end). Their clip 0 = Unity's round fanfare "Battle
+# Start" (FAN_STEPS semitones lower = at a lower rate), clip 5 = "start"
+BATTLE = (0xD0, 0xD1, 0xD2, 0xD3)
+BATTLE_SB5 = {0xD4: 0x13, 0xD5: 0x14}       # key -> SB5's song
+FAN_STEPS = 6
+FANFARE = ("battle_start", 0.72)            # (Unity: 0.43 beside a 0.5 "start", its file already at full scale)
+RING_STAGES = STAGES + GATE_ONLY + BATTLE
 NO_START = (0x26,) + GATE_ONLY
 CLIPS = [("start", 0.5), ("good1", 0.5), ("good2", 0.5), ("good3", 1.0)]   # Unity's volumes
 # 2-1 to 2-5 gates (features/world2.py): the fan game's Sounds/Exit Open.mp3 as clip GATE_CLIP, played like a good one when
@@ -77,7 +84,7 @@ HEAD = 64                   # blocks of a clip loaded after it is asked for (a g
 # it plays costs frames. Per stage, START_STEPS semitones lower (its own sequence's note in that stage's song): 1-3
 # so that it fits its ring whole; 1-1 uses the same rate to reduce refills during playback.
 # 1-4 / 1-5 (150 blocks: part B's ARAM only) as low as it still sounds like a voice
-START_STEPS = {0x0D: 7, 0x18: 7, 0x10: 12, 0x17: 9, 0x67: 9}   # (World 2: SB2's own songs leave a big ring)
+START_STEPS = {0x0D: 7, 0x18: 7, 0x10: 12, 0x17: 9, 0x67: 9, **{k: FAN_STEPS for k in BATTLE}}   # (World 2: SB2's own songs leave a big ring)
 # asm/game_sfx.asm vs_tick (blocks, scanlines): a transfer of at most CH blocks; the ring holds at least AHEAD
 # blocks past the play position (3 frames + 5) and is written only BEHIND blocks behind it (key-on latency, the
 # DSP's read-ahead); a voice is over TAIL blocks after its last; on idle time a transfer starts under line VSTART,
@@ -87,7 +94,7 @@ CH, AHEAD, BEHIND, TAIL, WAIT = 28, 24, 30, 30, 180
 BEHIND_START = 12            # ("start" keys on ~1 frame after LAT, a good one ~2)
 LAT = 2                     # frames from the SFX command to the S-DSP key-on (measured: 3) not counted as played
 VSTART, VACK, VEND = 185, 195, 200
-REC = 44                    # VOICE_TAB record: stage, entries list, head list, ring, NR, 6 x (clip, blocks), K of
+REC = 48                    # VOICE_TAB record: stage, entries list, head list, ring, NR, 6 x (clip, blocks), K of
 #                             start (word; the good ones: K)
 FPS = 60.0988
 CACHE = os.path.join(tm.ROOT, "build", "cache")
@@ -156,7 +163,7 @@ def clips(sound_dir, steps=0):
     gain = PEAK * 32767 / max(np.abs(y).max() for y in raw)
     out = [(_brr(y, gain, f"voice_{name}"), len(y) / RATE) for (name, _), y in zip(CLIPS, raw)]
     if steps:
-        name, vol = CLIPS[0]
+        name, vol = FANFARE if steps == FAN_STEPS else CLIPS[0]
         y = _raw(sound_dir, name, vol, rate(steps), QUIET_LOW_END)
         out[0] = (_brr(y, gain, f"voice_{name}_low{steps}e"), len(y) / rate(steps))
     _memo[(sound_dir, steps)] = out
@@ -213,16 +220,17 @@ def entries(seqs, ring, inst=INST, src=SRC):
 
 
 def table_size():
-    if REC * len(RING_STAGES) > 4 * 0xFF or REC % 4:       # (asm/game_sfx.asm vs_rec: a record's offset / 4)
+    n = len(RING_STAGES) + 1 + len(BATTLE_SB5)
+    if REC * n > 8 * 0xFF or REC % 8:       # (asm/game_sfx.asm vs_rec: a record's offset / 8)
         raise BuildError("voice SFX: VOICE_TAB's records past vs_rec's reach")
-    return 1 + REC * (len(RING_STAGES) + 1)
+    return 1 + REC * n
 
 
-def end_layout(rom):
-    """(first free byte of the sequence area, $4400) with SB5's boss victory music in ARAM (set END_SET)."""
+def end_layout(rom, song_set=END_SET):
+    """(first free byte of the sequence area, $4400) with an SB5 song in ARAM (its sequences' set; the boss victory's)."""
     from . import sb1_music as M
     hi = 0x3000
-    for dest, data in tm._blocks(rom, M._long(rom, tm.SET_TABLE + 3 * END_SET)):
+    for dest, data in tm._blocks(rom, M._long(rom, tm.SET_TABLE + 3 * song_set)):
         if dest < 0x4400:
             hi = max(hi, dest + len(data))
     return hi, 0x4400
@@ -247,28 +255,29 @@ def fill(rb, table, stage_infos, sound_dir=None):
         struct.pack_into("<H", rb.d, r + K_OFF, k_of(steps))
         _pending.append((rec, ring, nr, shared, steps, head))
         PLAN.append((stage, ring, nr, shared, steps, src, head is not None))
-    # the end record: its sequences at the start of the free range, the ring after them; its head list = the
-    # sequences (sent at the upload), no "start" (count 0), part B stays where SB5's songs keep it
-    lo, hi = end_layout(rb.d)
-    seqs = []
-    a = lo
-    for good in (False, True):
-        sq = sequence(a, sound_dir, good)
-        seqs.append((a, sq))
-        a += len(sq)
-    nr = (hi - a) // 9 & ~1
-    ring = hi - 9 * nr
-    if nr < MIN_RING:
-        raise BuildError(f"voice SFX: SB5's boss victory music leaves {nr} blocks")
-    el = rb.alloc("bulk", tm._list(entries(tuple(x for x, _ in seqs), ring)), "voice SFX: boss end table entries")
-    rec = table + REC * len(stage_infos)
-    r = rec & 0x3FFFFF
-    rb.d[r] = END_KEY
-    rb.d[r + 1:r + 4] = el.to_bytes(3, "little")
-    struct.pack_into("<HH", rb.d, r + 7, ring, nr)
-    struct.pack_into("<H", rb.d, r + K_OFF, k_of(0))
-    _pending.append((rec, ring, nr, False, 0, seqs))
-    PLAN.append((END_KEY, ring, nr, False, 0, SRC, True))
+    # the end record (and SB5's two battle songs'): its sequences at the start of the free range, the ring after them; its head
+    # list = the sequences (sent at the upload), no "start" (count 0), part B stays where SB5's songs keep it
+    for k, (key, song_set, steps) in enumerate([(END_KEY, END_SET, 0)] + [(key, 0x27 + song, FAN_STEPS) for key, song in BATTLE_SB5.items()]):
+        lo, hi = end_layout(rb.d, song_set)
+        seqs = []
+        a = lo
+        for good in (False, True):
+            sq = sequence(a, sound_dir, good, 0 if good else steps)
+            seqs.append((a, sq))
+            a += len(sq)
+        nr = (hi - a) // 9 & ~1
+        ring = hi - 9 * nr
+        if nr < MIN_RING:
+            raise BuildError(f"voice SFX: SB5's song of set ${song_set:02X} leaves {nr} blocks")
+        el = rb.alloc("bulk", tm._list(entries(tuple(x for x, _ in seqs), ring)), f"voice SFX: record ${key:02X} table entries")
+        rec = table + REC * (len(stage_infos) + k)
+        r = rec & 0x3FFFFF
+        rb.d[r] = key
+        rb.d[r + 1:r + 4] = el.to_bytes(3, "little")
+        struct.pack_into("<HH", rb.d, r + 7, ring, nr)
+        struct.pack_into("<H", rb.d, r + K_OFF, k_of(steps))
+        _pending.append((rec, ring, nr, False, steps, seqs))
+        PLAN.append((key, ring, nr, False, steps, SRC, True))
 
 
 _heads = {}
@@ -297,7 +306,7 @@ def late(rb, sound_dir, part_b):
         # the clips as they are (asm/game_sfx.asm vs_edge sets END + LOOP on a ring's last block as it sends it)
         for c in range(len(CLIPS)):
             key = (c, steps if c == 0 else 0)
-            if key not in images and not (c == 0 and head_blocks is not None):
+            if key not in images and not (c == 0 and head_blocks is not None and steps != FAN_STEPS):
                 lo_s = f" ({key[1]} semitones lower)" if key[1] else ""
                 images[key] = rb.alloc(REGIONS, ring_image(cl[c][0], 1 << 20), f"voice SFX: {CLIPS[c][0]}{lo_s} (BRR)")
                 total += len(cl[c][0])
@@ -321,6 +330,8 @@ def late(rb, sound_dir, part_b):
                 images[gk] = rb.alloc(REGIONS, ring_image(g, 1 << 20), f"voice SFX: {gk[1]} (BRR)")
                 total += len(g)
             imgs.append((images[gk], len(g) // 9))
+        elif steps == FAN_STEPS:            # (the Battle: "start" itself)
+            imgs.append((images[(0, 0)], len(fixed[0][0]) // 9))
         else:
             imgs.append((0, 0))
         if rb.d[rec & 0x3FFFFF] in GATE_ONLY:
@@ -335,7 +346,7 @@ def late(rb, sound_dir, part_b):
             block = (struct.pack("<HH", len(part_b), ring + 9*nr - len(part_b))
                      + images["b"].to_bytes(3, "little")) if shared else b""
             hl = rb.alloc(REGIONS, tm._list([]) + head + block + RAW_END, "World 3: bubble-only ring")
-        elif head_blocks is not None:
+        elif head_blocks is not None and steps != FAN_STEPS:
             imgs[0] = (imgs[0][0], 0)
             hl = rb.alloc(REGIONS, tm._list(head_blocks) + RAW_END, f"voice SFX: ring {ring:04X}: the sequences (no 'start')")
             total += sum(len(b) + 4 for _, b in head_blocks)
@@ -357,7 +368,7 @@ def late(rb, sound_dir, part_b):
             last = head[k:]                            # (in ring order: the image's blocks, then this one)
             la = _heads.get(last) or rb.alloc(REGIONS, last, "voice SFX: the last block of a ring's head of 'start'")
             _heads[last] = la
-            data = (tm._list([]) + (struct.pack("<HH", k, ring) + at.to_bytes(3, "little") if k else b"")
+            data = (tm._list(head_blocks or []) + (struct.pack("<HH", k, ring) + at.to_bytes(3, "little") if k else b"")
                     + struct.pack("<HH", 9, ring + k) + la.to_bytes(3, "little") + RAW_END)
             hl = _heads.get(data) or rb.alloc(REGIONS, data, f"voice SFX: ring {ring:04X}: the head of 'start' (its image's)")
             _heads[data] = hl

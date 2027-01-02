@@ -11,7 +11,6 @@
 !PSC = $7FE148                  ; 4: the seat's cell last frame
 !PSX = $7FE14C                  ; 4: its x + y last frame (stuck: the same)
 !PST = $7FE150                  ; 4: frames stuck
-!PSO = $7FE154                  ; (scratch) the seat's object
 !PSK = $7FE155                  ; (scratch) its cell
 
 gim_start:                      ; (also the enemies' arrays, asm/w3en.asm: $7F:E160-$7F:E1AF, the sand / snow's and the igloos', to $E1CB)
@@ -19,7 +18,7 @@ gim_start:                      ; (also the enemies' arrays, asm/w3en.asm: $7F:E
     tax
 -   sta.l !PSD,x
     inx
-    cpx #$8C
+    cpx #$91
     bne -
     rts
 
@@ -386,6 +385,13 @@ el_hide:
     sta.l $7E08C0+4*!ELO
     sta.l $7E08C0+4*(!ELO+1)
     sta.l $7E08C0+4*(!ELO+2)
+if !GEYS                        ; (3-3's fish and bubbles: OAM 120-127)
+    sta.l $7E08C0+4*120
+    sta.l $7E08C0+4*121
+    sta.l $7E08C0+4*122
+    sta.l $7E08C0+4*123
+    sta.l $7E08C0+4*127
+endif
     rts
 
 if !GEYS == 0
@@ -397,16 +403,10 @@ endif
 
 if !IGLU
 ; ---- 3-5's igloo roofs (Unity's IgluRoofController): a bomb going off on !IGT's cell (its centre flame, $1052 & 7 = 7) makes
-; that igloo's roof jump 8 cells up and back (2 s), then bounce 1 (0.7 s): its BG1 roof cells blanked (and kept so by quads /
-; w3s_none: iglu_cell), an OBJ copy (16 tiles in a free OBJ page, OBJ palette 0) drawn in OAM 124-127; one roof at a time
-!IGS = $7FE1C2                  ; 0 at rest, 1 its tiles going, 2 jumping
-!IGW = $7FE1C3                  ; which igloo
-!IGP = $7FE1C4                  ; its OBJ page
-!IGU = $7FE1C5                  ; tile pairs sent (8)
-!IGF = $7FE1C6                  ; (word) its frame
-!IGQ = $7FE1C8                  ; (word) scratch
-!IGE = $7FE1CA                  ; (word) scratch
-!IGO = 124                      ; OAM entries !IGO-!IGO+3
+; that igloo's roof jump 8 cells up and back (2 s), then bounce 1 (0.7 s), its landing sound (SFX $61) between the two: its BG1
+; cells left with the walls' tops alone (Unity's TopIglu, order 10; kept so by quads / w3s_none: iglu_cell), an OBJ copy (16 tiles in a free OBJ page, OBJ palette 0) drawn in OAM 124-127, first
+; of all (iglu_nmi: Unity's order 11, over the bombers); one roof at a time
+; (state: !IG* at the top of asm/w3stage.asm)
 
 iglu_tick:                      ; (M/X 8-bit, DB any)
     lda.l $7E1D1D
@@ -416,11 +416,56 @@ iglu_tick:                      ; (M/X 8-bit, DB any)
     lda.l !IGS
     beq .idle
     cmp #$01
-    beq .send
+    bne +
+    jmp .send
++   lda.l !IGW
+    cmp #$02
+    beq +
     jmp iglu_fly
++   jmp sb_roll
 .out:
     rts
 .idle:
+    lda.l !SBS
+    cmp #$01
+    beq .rest
+    bcs .roofs
+    lda #$3A                    ; (the scatter is over: the two blocks that hold the ball)
+    jsr sb_block
+    lda #$3B
+    jsr sb_block
+    lda #$01
+    sta.l !SBS
+    bra .roofs
+.rest:                          ; none of them left: it rolls, as soon as an OBJ page is free
+    lda.l $7E1052+$3A
+    ora.l $7E1052+$3B
+    and #$30
+    bne .roofs
+    ldx #$00                    ; the IceTower's and the Pengo's colors, if an OBJ palette still has them (else palette 0)
+-   rep #$20
+    lda.l $7E2A10+2*!SBN1,x
+    cmp.w #!SBC1
+    bne +
+    lda.l $7E2A10+2*!SBN2,x
+    cmp.w #!SBC2
+    beq ++
++   sep #$20
+    txa
+    clc
+    adc #$20
+    tax
+    bne -
+++  sep #$20
+    txa                         ; (32 x the palette)
+    lsr a
+    lsr a
+    lsr a
+    lsr a
+    sta.l !SBA
+    ldy #$02
+    bra .go
+.roofs:
     ldy #$01
 -   tyx
     lda.l igt,x
@@ -458,7 +503,7 @@ iglu_tick:                      ; (M/X 8-bit, DB any)
     lda.l !IGU
     cmp #$08
     bcc +
-    lda #$00                    ; all sent: the BG1 roof away, the OBJ one shown
+    lda #$01                    ; all sent: the BG1 roof away, the OBJ one shown
     jsr ig_draw
     rep #$20
     lda.w #$0000
@@ -491,7 +536,15 @@ ig_pair:                        ; tile pair !IGU of its 8 into SB5's VRAM queue 
     sta.l !IGQ
     lda.l !IGW
     and.w #$00FF
-    xba
+    cmp.w #$0002
+    bcc +
+    lda.l !SBA
+    and.w #$00FF
+    cmp.w #$0001
+    lda.w #$0002                ; (the ball in palette 0's colors: the set after)
+    adc.w #$0000
+    eor.w #$0001
++   xba
     asl a
     sta.l !IGE
     lda.l !IGU
@@ -541,7 +594,218 @@ ig_pair:                        ; tile pair !IGU of its 8 into SB5's VRAM queue 
     sta.l !IGU
     rts
 
-ig_draw:                        ; A = 0: igloo !IGW's roof cells blank on BG1, else their roof metatiles back
+sb_block:                       ; A = cell: a soft block there
+    phb
+    pea $8080
+    plb
+    plb
+    tax
+    lda $1052,x
+    cmp #$30
+    beq +
+    txa
+    inc $0E1F
+    jsl $C04383
+    sep #$30
++   plb
+    rts
+
+; 3-5's snowball (Unity's SnowBallTrap): once the two soft blocks under it are gone it rolls down between columns 10 and 11, 4 cells a
+; second, over everything; the floor cells it is on burn meanwhile (a flame's $1052 bit 2, as SB5's own snowball, $C1:52EE): who
+; stands there is hit; the core in its way breaks. OBJ: 2 pictures of its left half, mirrored
+sb_roll:
+    phb
+    pea $8080
+    plb
+    plb
+    lda.l !SBS
+    cmp #$02
+    beq +
+    lda #$02
+    sta.l !SBS
+    rep #$20
+    lda.w #$2000
+    sta.l !SBY
+    sep #$20
++   jsr sb_cool
+    rep #$20
+    lda.l !SBY
+    clc
+    adc.w #$0111
+    sta.l !SBY
+    sep #$20
+    lda.l !SBY+1
+    cmp #220
+    bcc +
+    lda #$03                    ; out of the room
+    sta.l !SBS
+    lda #$00
+    sta.l !IGS
+    lda.l !IGP
+    tax
+    lda #$FF
+    sta $1D00,x
+    lda #$E0
+    sta.l $7E08C0+4*!IGO
+    sta.l $7E08C4+4*!IGO
+    sta.l $7E08C8+4*!IGO
+    sta.l $7E08CC+4*!IGO
+    plb
+    rts
++   clc
+    adc #$08
+    and #$F0
+    cmp #$D0
+    bcs .cold
+    ora #$0A
+    tax
+    lda #$00
+    sta.l !SBM
+    lda $1052,x
+    bne +
+    lda #$04
+    sta $1052,x
+    lda #$01
+    sta.l !SBM
++   lda $1053,x
+    bne +
+    lda #$04
+    sta $1053,x
+    lda.l !SBM
+    ora #$02
+    sta.l !SBM
++   phx
+    ldy #$03                    ; who it meets (Unity's box: 14 x 12 px)
+-   lda $182A,y
+    sec
+    sbc #!SBXM
+    bcs +
+    eor #$FF
+    inc a
++   cmp #14
+    bcs ++
+    lda $1872,y
+    sec
+    sbc.l !SBY+1
+    bcs +
+    eor #$FF
+    inc a
++   cmp #12
+    bcs ++
+    lda $15A2,y
+    bit #$84                    ; (dead; its shield)
+    bne ++
+    ora #$40                    ; hit (SB5's mine cart's way: $C4:2CDA)
+    sta $15A2,y
+++  dey
+    bpl -
+    plx
+    inx
+    cpx #!SBCORE
+    bne .cold
+    lda $1052,x
+    cmp #$30
+    bne .cold
+    txa
+    jsl $C5441D                 ; (SB5's burning soft block: w3s_task sees the core gone)
+    sep #$30
+.cold:
+    lda.l !IGF                  ; its rolling sound (3-2's mine cart's, portal_sfx.ROLL)
+    bne +
+    lda #$02
+    xba
+    lda #$59
+    jsl $C00CED
+    sep #$30
++   lda.l !IGF
+    inc a
+    cmp #!SBROLL
+    bcc +
+    lda #$00
++   sta.l !IGF
+    lda.l !IGF+1                ; its picture: 6 frames each
+    inc a
+    cmp #12
+    bcc +
+    lda #$00
++   sta.l !IGF+1
+    ldy #$00
+    cmp #$06
+    bcc +
+    ldy #$04
++   sty $9F
+    lda.l !IGP
+    asl a
+    asl a
+    asl a
+    asl a
+    asl a
+    ora $9F
+    sta.l $7E08C1+4*!IGO
+    sta.l $7E08C5+4*!IGO
+    inc a
+    inc a
+    sta.l $7E08C9+4*!IGO
+    sta.l $7E08CD+4*!IGO
+    lda.l !IGP
+    lsr a
+    lsr a
+    lsr a
+    ora #$20
+    ora.l !SBA
+    sta.l $7E08C2+4*!IGO
+    sta.l $7E08CA+4*!IGO
+    ora #$40
+    sta.l $7E08C6+4*!IGO
+    sta.l $7E08CE+4*!IGO
+    lda #!SBX
+    sta.l $7E08BF+4*!IGO
+    sta.l $7E08C7+4*!IGO
+    clc
+    adc #$10
+    sta.l $7E08C3+4*!IGO
+    sta.l $7E08CB+4*!IGO
+    lda.l !SBY+1
+    clc
+    adc #!SBDY
+    sta.l $7E08C0+4*!IGO
+    sta.l $7E08C4+4*!IGO
+    clc
+    adc #$10
+    sta.l $7E08C8+4*!IGO
+    sta.l $7E08CC+4*!IGO
+    lda #$AA
+    sta.l $7E0ABF+(!IGO/4)
+    plb
+    rts
+
+sb_cool:                        ; the cells it made burn: floor again (DB $80)
+    lda.l !SBY+1
+    clc
+    adc #$08
+    and #$F0
+    ora #$0A
+    tax
+    lda.l !SBM
+    lsr a
+    bcc +
+    pha
+    lda $1052,x
+    cmp #$04
+    bne ++
+    stz $1052,x
+++  pla
++   lsr a
+    bcc +
+    lda $1053,x
+    cmp #$04
+    bne +
+    stz $1053,x
++   lda #$00
+    sta.l !SBM
+    rts
+
+ig_draw:                        ; igloo !IGW's cells on BG1: A = 0 with their roof, 1 without it
     sta.l !IGE
     lda #$01
     jsl $C007B8
@@ -550,20 +814,26 @@ ig_draw:                        ; A = 0: igloo !IGW's roof cells blank on BG1, e
     lda.l !IGW
     beq .list
     ldx #igc1-igc0
+    cmp #$01
+    beq .list
+    ldx #igc2-igc0
 .list:
     lda.l igc0,x
     cmp #$FF
     beq +
     sta $AE
     phx
-    lda #$00
-    xba
     lda.l !IGE
     beq ++
+    inx
+++  lda #$00
+    xba
     lda.l igc0+1,x
-++  jsl $C0420A
+    jsl $C0420A
     sep #$30
     plx
+    inx
+    inx
     inx
     inx
     bra .list
@@ -580,7 +850,7 @@ iglu_fly:
     cmp.w #!IGN
     bcc .draw
     sep #$30
-    lda #$01                    ; landed: the BG1 roof back, its page free, the OBJ one gone
+    lda #$00                    ; at rest: the BG1 roof back, its page free, the OBJ one gone
     jsr ig_draw
     lda #$00
     sta.l !IGS
@@ -597,7 +867,11 @@ iglu_fly:
 .draw:
     tax
     sep #$20
-    lda.l (!IGBANK<<16)+!IGHGT,x
+    cpx.w #!IGLAND              ; down from the jump: Unity's landing sound, as the bounce starts
+    bne +
+    lda #$61
+    sta.l $00018C               ; (game_sfx's !gs_pend)
++   lda.l (!IGBANK<<16)+!IGHGT,x
     sta.l !IGQ                  ; its height
     sep #$30
     lda.l !IGW
@@ -650,19 +924,57 @@ igdy:
 igdt:
     db 0,0,0,0,2,0,0,0,4,0,0,0,6
 
-iglu_cell:                      ; X = cell (8-bit): C set when it is a roof cell of the igloo jumping. Keeps A, X, Y
-    pha
+iglu_nmi:                       ; (NMI after SB5's OAM DMA, M/X 8-bit) a roof in the air: its OBJ first ($2103 bit 7: the first OBJ = $2102 / 2)
     lda.l !IGS
     cmp #$02
-    bne .no
+    bne +
+    lda #2*!IGO
+    sta $2102
+    lda #$80
+    sta $2103
++   rts
+
+iglu_cell:                      ; X = cell (8-bit): C set when it is a cell of the igloo whose roof jumps, !IGE = its entry in igc0. Keeps A, X, Y
+    pha
+    lda.l !SBS                  ; (the snowball, once it has left its place)
+    cmp #$02
+    bcc ++
     phx
     txa
     sta.l !IGE+1
-    ldx #$00
+    ldx #igc2-igc0
+    jsr .find
+    bcs .found
+    plx
+++  lda.l !IGS
+    cmp #$02
+    bne .no
     lda.l !IGW
+    cmp #$02
+    beq .no
+    phx
+    pha
+    txa
+    sta.l !IGE+1
+    ldx #$00
+    pla
     beq +
     ldx #igc1-igc0
-+
++   jsr .find
+    bcs .found
+    plx
+.no:
+    pla
+    clc
+    rts
+.found:
+    txa
+    sta.l !IGE
+    plx
+    pla
+    sec
+    rts
+.find:                          ; the list at X: C set when it has cell !IGE+1, X = its entry
 -   lda.l igc0,x
     cmp #$FF
     beq +
@@ -670,16 +982,11 @@ iglu_cell:                      ; X = cell (8-bit): C set when it is a roof cell
     beq ++
     inx
     inx
+    inx
+    inx
     bra -
-+   plx
-.no:
-    pla
-    clc
-    rts
-++  plx
-    pla
-    sec
-    rts
++   clc
+++  rts                         ; (CMP left C set)
 
 igt:
     db !IGT
@@ -687,10 +994,12 @@ igx:
     db !IGX
 igy:
     db !IGY
-igc0:
+igc0:                           ; [cell, its roof metatile, the same without the igloo's roof, the quadrants of that over a flame] .. $FF
     db !IGC0
 igc1:
     db !IGC1
+igc2:                           ; the snowball's
+    db !IGC2
 endif
 
 if !PUSH
@@ -733,20 +1042,16 @@ push:                           ; X = seat (kept)
     lda.l $7E17FA,x
     cmp #$18
     bcs .off
-    sta.l !PSO
-    phx
-    tax
-    lda.l $7E15A2,x             ; (dead)
-    bmi .offx
+    lda.l $7E15A2,x             ; (dead; these arrays go by actor = the seat, not by its object)
+    bmi .off
     lda.l $7E1782,x             ; (in the air: a geyser's)
     and #$02
-    bne .offx
+    bne .off
     lda.l $7E16AA,x
     sta.l !PSK
     lda.l $7E182A,x
     clc
     adc.l $7E1872,x
-    plx
     cmp.l !PSX,x                ; stuck?
     sta.l !PSX,x
     bne +
@@ -779,8 +1084,6 @@ push:                           ; X = seat (kept)
     lda.l !PSK
     sta.l !PSC,x
     rts
-.offx:
-    plx
 .off:
     lda #$00
     sta.l !PSD,x
@@ -850,20 +1153,14 @@ pcell:                          ; A = cell: its pusher's way (Z set: none); keep
     cmp #$00
     rts
 
-centred:                        ; Z set when the seat's object stands in the middle of its cell, along its way; keeps X
-    phx
+centred:                        ; Z set when the seat stands in the middle of its cell, along its way; keeps X
     lda.l !PSD,x
-    pha
-    lda.l !PSO
-    tax
-    pla
     and #$03
     beq +
     lda.l $7E182A,x             ; (right / left: x)
     bra ++
 +   lda.l $7E1872,x
-++  plx
-    and #$0F
+++  and #$0F
     rts
 
 ahead:                          ; A = $1052 of the cell after the seat's in its way; keeps X

@@ -17,10 +17,13 @@ from .world_map import _dist
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 ASSETS = os.path.join(ROOT, "assets", "battle")
 W, H = 13, 11
-FIRST = 0x58                    # (arena.py's border ends at $50)
+FIRST = 0x54                    # (arena.py's border ends at $50)
 WALLED, FREE = 0x80, 0x40       # collisions: a wall; floor without soft blocks (SB5's scatter)
 GRATE = 0x20                    # stops who walks, not the fire ($C5:1D0D stops at $C0)
+E_ROCKET = 7                    # a rocket block: its rocket flies up when a flame reaches it
 E_POWDER, E_SPIN, E_LIGHT, E_DYN, E_PORTAL, E_REV, E_FAST, E_ICE, E_SHOCK, E_POWER, E_CELLS = 1, 2, 3, 4, 8, 12, 13, 32, 33, 34, 31
+E_SOCKET = 36
+E_PASS = 37
 E_PUSH = 6                      # a push block
 E_MAGNET = 5                    # turns a quarter when a flame reaches it
 E_RAILB = 35                    # a rail button
@@ -45,6 +48,10 @@ class Piece:
 def _pieces():
     out = []
     add = lambda *a, **k: out.append(Piece(*a, **k))
+    add("iceH", "ice0", eff=E_ICE)             # stage 22's: looks like the floor until somebody steps on it
+    add("poleLit", "poleLit", col=WALLED)      # (its ball blinks before the current)
+    add("socket", "socket0", eff=E_SOCKET)        # the boiler's: a bomb laid on it goes in
+    add("rocketK", "rocketBlock0", col=WALLED, eff=E_ROCKET)
     # belts: right, up, left, down; the corners clockwise (from below to the right, from the left down, from above to the left,
     # from the right up), the same the other way round
     for i, way in enumerate((RIGHT, UP, LEFT, DOWN)):
@@ -108,6 +115,8 @@ def _pieces():
     for n, pair in SWITCHES.items():        # the switches: straight on, turned by the button
         for i, t in enumerate(pair):
             add(f"switch{n}{i}", f"rails{t}", way=RAIL_WAYS[t], flag=G_RAILS)
+    add("pass", None, eff=E_PASS)           # the creator's passage: the ground at both ends of a row / column, the border open beside it
+    add("passB", None)                      # the opening itself (asm/arena.asm ar_grid, asm/arena2.asm st_pass)
     return out
 
 
@@ -145,6 +154,8 @@ ART = _art()
 
 def picture(p, ground, wall):
     """The piece's 16 x 16 colors (BGR555 over the theme's cells; SHOCK = the shocks' color), its belt shades / powder kept."""
+    if p.name == "iceH":
+        return ground
     a = ART[p.art]
     if p.turn:
         a = np.rot90(a)
@@ -192,7 +203,7 @@ STEP = {">": (1, 0), "<": (-1, 0), "^": (0, -1), "v": (0, 1)}
 # (in, out) -> the belt's piece
 _STRAIGHT = {">": 0, "^": 1, "<": 2, "v": 3}
 _CORNER = {("^", ">"): 4, (">", "v"): 5, ("v", "<"): 6, ("<", "^"): 7, ("<", "v"): 8, ("^", "<"): 9, (">", "^"): 10, ("v", ">"): 11}
-SKY = {2: 90}          # stages where bombs fall: the first one after s x 32 frames
+FALLS = (2, 10, 11, 19, 23, 24)          # stages where things fall from the sky (asm/arena2.asm st_init: in which layouts)
 POWDER_AT = {ch: i for ch, i in zip("ABCDEFGH", (0, 1, 2, 3, 4, 5, 6, 7))}
 
 
@@ -256,7 +267,7 @@ def place(stage, rows):
             elif stage == 18 and ch in fuse:
                 n = _fuse(fuse, ch)
             elif stage == 18 and ch == "!":
-                n = "power"
+                n = "socket"
             elif stage == 20:
                 n = "geyser" if ch == "G" else f"current{ARROWS[ch]}" if ch in ARROWS else None
                 if ch in ARROWS:
@@ -265,11 +276,11 @@ def place(stage, rows):
                         if 0 <= a < W and 0 <= b < H:
                             out[a, b] = f"wheel{k}"
             elif stage == 22:
-                n = {"z": "ice0", "q": "penguin"}.get(ch)
+                n = {"z": "iceH", "q": "penguin"}.get(ch)
             elif stage == 23:
-                n = n or {"y": "shockV", "e": "shockH", "X": "explosive", "K": "dynamite"}.get(ch)
+                n = n or {"y": "shockV", "e": "shockH", "X": "explosive", "K": "rocketK"}.get(ch)
             elif stage == 24:
-                n = {"L": "torch", "M": "push", "B": "portal0", "E": "portal1", "X": "explosive", "K": "dynamite", "s": "spring"}.get(ch)
+                n = {"L": "torch", "M": "push", "B": "portal0", "E": "portal1", "X": "explosive", "K": "rocketK", "s": "spring"}.get(ch)
             big = BIG.get(stage, {}).get(ch)
             if big:
                 for i in range(9):
@@ -311,8 +322,10 @@ def pieces(stage, layouts, extra=()):
         names |= {f"spin{i}" for i in range(4)}
     if any(n in ("light", "dark") for n in names):
         names |= {"light", "dark"}
-    if "ice0" in names:
+    if names & {"ice0", "iceH"}:
         names |= {"ice1", "ice2"}
+    if "pole" in names:
+        names.add("poleLit")
     if "pyramid4" in names:
         names |= {"worm0", "worm1"}
     if "railB0" in names:
@@ -330,5 +343,5 @@ def head(stage, names):
             continue
         mode = max(mode, 1 if p.way and p.flag & G_BELTS else 2 if p.way else 0) if mode != 1 else 1
     eff = any(PIECES[ID[n] - FIRST].eff for n in names)
-    eff = eff or any(n in names for n in ("volcano4", "boiler4", "pyramid4")) or stage in (11, 16, 17)      # (its machines: gm_machines, gm_grow, gm_rope, gm_tractors)
-    return mode, flags | (0x80 if eff or stage in SKY else 0), SKY.get(stage, 0)
+    eff = eff or any(n in names for n in ("volcano4", "boiler4", "pyramid4")) or stage in (8, 11, 16, 17)      # (its machines: gm_machines, gm_grow, gm_rope, gm_tractors)
+    return mode, flags | (0x80 if eff or stage in FALLS else 0), 0

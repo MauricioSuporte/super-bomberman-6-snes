@@ -335,6 +335,7 @@ CASTS = [(1, 1, 1, 1, 1, 1), (1, 8, 1, 8, 1, 1), (3, 6, 3, 2, 6, 3), (1, 0x0A, 1
          (0x40, 0x41, 0x40, 0x42, 0x40, 0x41), (0x35, 0x04, 0x35, 0x36, 0x04, 0x36), (0x0C, 0x08, 0x08, 0x0C, 0x08, 0x0C)]
 # the castle's (stage 24) enemies per layout, for its cells * @ % & (Unity's mini balloons; big ones; ghosts; knights and Dogmen; one of each)
 CASTLE = ((1, 1, 0, 0), (0x10, 0x10, 0x10, 0), (0x11,) * 4, (8, 0, 0, 8), (0x0A,) * 4)       # (one kind each: a second OBJ palette takes a player's; one less in 1 and 2: 46-49 fps)
+FAR = ("obj_f7", "pad_dfb", "obj_f0")       # where asm/arena2.asm goes
 MODE = 0x74                     # the stage record every arena is played on (SB5's Battle stage 1, first variant)
 LSIZE = W * H + SEATS + 1
 SET4 = 0xE30000
@@ -345,6 +346,8 @@ def blob(stage):
     _, _, _, table, coll, _, _, floor = theme(str(stage))
     out = bytearray(table.ljust(8 * N_IDS, b"\0") + coll.ljust(N_IDS, b"\x80"))
     names = gm.pieces(stage, layouts()[stage], EXTRA.get(stage, ()))
+    for n in ("pass", "passB"):             # (no picture of their own: the ground)
+        out[8 * gm.ID[n]:8 * gm.ID[n] + 8], out[8 * N_IDS + gm.ID[n]] = out[8 * GROUND:8 * GROUND + 8], NO_SOFT
     ways, bits, cols, effs = (bytearray(N_IDS) for _ in range(4))
     for n in names:
         p, m = gm.PIECES[gm.ID[n] - gm.FIRST], gm.ID[n]
@@ -358,19 +361,42 @@ def blob(stage):
 
 def gim_defs():
     h = lambda v: f"${v:02X}"
-    d = {f"E_{n}": h(getattr(gm, "E_" + n)) for n in "POWDER SPIN LIGHT DYN PORTAL REV FAST ICE SHOCK POWER CELLS RAILB MAGNET PUSH".split()}
+    d = {f"E_{n}": h(getattr(gm, "E_" + n)) for n in "POWDER SPIN LIGHT DYN ROCKET PORTAL REV FAST ICE SHOCK POWER CELLS RAILB MAGNET PUSH".split()}
     d.update({f"G_{n}": h(getattr(gm, "G_" + n)) for n in "SPRINGS BELTS LIGHTS SHOCK POWER RAILS".split()})
     d.update({f"BELT{i}": f"${gm.c15(c):04X}" for i, c in enumerate(gm.BELT)})
     d.update({f"POW{i}": f"${gm.c15(c):04X}" for i, c in enumerate(gm.POWDER)})
     d.update({f"FIRE{i}": f"${gm.c15(c):04X}" for i, c in enumerate(gm.FIRE)})
     d.update(P_SPIN=h(gm.ID["spin0"]), P_LIGHT=h(gm.ID["light"]), P_ICE=h(gm.ID["ice0"]), P_BELT=h(gm.ID["belt0"]),
-             BACK=",".join(map(str, gm.BACK)), T_SHOCKC=f"${UNPACK_BASE + 0xD04:04X}", SHOCK1=f"${gm.c15(0xF8E000):04X}",
-             SHOCK2=f"${gm.c15(0xF8F8F8):04X}", SHOCK_FIRST="300", SHOCK_REST="300", SHOCK_WARN="60", SHOCK_ON="120", POWDER="36",
-             DYNFIRE="4", SKYFIRE="3", SKYWAIT="180", BELTSLOW="10", BELTFAST="5", NOBODY="$17", SFX_CLICK="$01", SFX_PORTAL="$23",
-             SFX_SHOCK="$2F", P_VOLC=h(gm.ID["volcano4"]), P_BOIL=h(gm.ID["boiler4"]), P_BOIL0=h(gm.ID["boiler0"]), P_PYR=h(gm.ID["pyramid4"]),
+             P_ARROW=h(gm.ID["arrow0"]), BACK=",".join(map(str, gm.BACK)), T_SHOCKC=f"${UNPACK_BASE + 0xD04:04X}", SHOCK1=f"${gm.c15(0xF8E000):04X}",
+             SHOCK2=f"${gm.c15(0xF8F8F8):04X}", POWDER="36",
+             BELTSLOW="10", BELTFAST="5", NOBODY="$17", SFX_CLICK="$01", SFX_PORTAL="$23",
+             SFX_SHOCK="$2F", SFX_ROCK="$08", SFX_BOOM="$0A", P_DYN=h(gm.ID["dynamite"]), P_BUSH=h(gm.ID["bushOpen0"]), P_SOCKET=h(gm.ID["socket"]), P_PORTAL=h(gm.ID["portal0"]), P_SPRING=h(gm.ID["spring"]), P_GEYS=h(gm.ID["geyser"]),
+             P_SHOCK=h(gm.ID["shockH"]), P_POLE=h(gm.ID["pole"]), P_POLEL=h(gm.ID["poleLit"]), P_VOLC=h(gm.ID["volcano4"]), P_BOIL=h(gm.ID["boiler4"]), P_BOIL0=h(gm.ID["boiler0"]), P_PYR=h(gm.ID["pyramid4"]),
              P_FUSE=h(gm.ID["fuse0"]), P_WORM=h(gm.ID["worm0"]), WALLED=h(gm.WALLED), P_PUSH=h(gm.ID["push"]), P_PENG=h(gm.ID["penguin"]),
-             P_RAIL=h(gm.ID["rail0"]), P_RAILK=h(gm.ID["railK"]), P_RAILB=h(gm.ID["railB0"]), P_LAST=h(gm.LAST), P_MAGNET=h(gm.ID["magnet0"]), MCELLS=f"${mdtable.AR_MAGNETS:06X}", W25DARK=f"${world2.SYMS['darkl']:06X}", W25LIT=f"${world2.SYMS['litl']:06X}")
+             P_RAIL=h(gm.ID["rail0"]), P_RAILK=h(gm.ID["railK"]), P_RAILB=h(gm.ID["railB0"]), P_LAST=h(gm.ID["pass"]), P_PASS=h(gm.ID["pass"]), P_PASSB=h(gm.ID["passB"]), P_MAGNET=h(gm.ID["magnet0"]), MCELLS=f"${mdtable.AR_MAGNETS:06X}", W25DARK=f"${world2.SYMS['darkl']:06X}", W25LIT=f"${world2.SYMS['litl']:06X}")
     return d
+
+
+def carts():
+    """The mine carts' ways of stages 9 and 12 (asm/arena.asm gm_leg): a word (bank offset, added by `apply`) for each layout and way
+    of the switches, then its legs: cells, their speed (1/256 pixels a frame: 9 runs 1.5 s, 12 0.5 s each side of the tunnels), the cells."""
+    import battle_carts as bc
+    heads, out = [], bytearray()
+    for stage, frames in ((9, 90), (12, 30)):
+        for lay, rows in enumerate(layouts()[stage]):
+            for turned in (False, True):
+                heads.append(len(out))
+                if stage == 9:
+                    legs = [[bc.cell(p) for p in bc.path9(rows, turned)]]
+                else:
+                    c = bc.Cart12(rows, lay)
+                    c.div = turned
+                    legs = [[bc.cell(p) for p in r] for r in c.routes()]
+                for leg in legs:
+                    out += bytes([len(leg)]) + struct.pack("<H", (len(leg) - 1) * 4096 // frames) + bytes(leg)
+                if max(map(len, legs)) * (1 if stage == 9 else 2) > 48:
+                    raise BuildError("the carts' ways are longer than !GWAY")
+    return heads, bytes(out)
 
 
 def _script(rb, record, kind):
@@ -407,6 +433,18 @@ OLD_DATA = [
     ("free_d0_bt21", 0xD047DE, 2040, 0x996CEF66, "freed SB5 Battle themes $21-$24 metatiles"),
     ("free_d0_bt26", 0xD055EE, 1560, 0xF2D93FE9, "freed SB5 Battle theme $26 metatiles"),
     ("free_d0_btmaps", 0xD0CD81, 5590, 0x1C613F00, "freed SB5 Battle maps $9C-$DD but $B9"),
+    # what only SB5's stages out of SB6 name (modes $0E-$73 but SB6's chains', tools/battle_old_data.py with `BATTLE` = those)
+    ("free_cd_st10", 0xCDAD1C, 15329, 0xED848A4A, "freed SB5 stage tiles (set 4 archives $10-$12)"),
+    ("free_cd_st14", 0xCDEBD6, 4596, 0x74C5AE7D, "freed SB5 stage tiles (set 4 archive $14)"),
+    ("free_ce_st17", 0xCE1677, 4204, 0x791784C6, "freed SB5 stage tiles (set 4 archive $17)"),
+    ("free_d0_st10", 0xD010DE, 472, 0xAC402BAF, "freed SB5 theme $10 metatiles"),
+    ("free_d0_st12", 0xD0148E, 2624, 0xC273CE52, "freed SB5 themes $12-$16 metatiles"),
+    ("free_d0_st18", 0xD02176, 1536, 0x7A83594C, "freed SB5 themes $18, $19 metatiles"),
+    ("free_d0_st1b", 0xD02C1E, 1088, 0x244B9476, "freed SB5 theme $1B metatiles"),
+    ("free_d0_st1d", 0xD0349E, 2040, 0xD859C5BE, "freed SB5 theme $1D metatiles"),
+    ("free_d0_st1f", 0xD0448E, 800, 0xD2229C43, "freed SB5 theme $1F metatiles"),
+    ("free_d0_st25", 0xD04FD6, 1560, 0xF2D93FE9, "freed SB5 theme $25 metatiles"),
+    ("free_d0_st27", 0xD05C06, 1120, 0x3127B406, "freed SB5 theme $27 metatiles"),
 ]
 
 
@@ -464,6 +502,30 @@ def snow(rb):
     page[16:32, 96:112] = rocket[40:56, 104:120]
     page[0:6, 112:128] = ball[26:32, 0:16]
     page[16:22, 112:128] = ball[26:32, 16:32]
+    return _sheet(page)
+
+
+def falls(rb):
+    """What falls on stages 2, 10, 11 and 19 (assets/battle: Unity's target.png, eruption.png, eruption_target.png, volcano_eyes.png):
+    (4bpp tiles in 16 x 16 blocks: two rocks $00 / $02 (16 x 32), their mark $04 / $06, the bomb's $08, the bomb $0A, a volcano's eyes, 4
+    pictures of 32 x 12, $0C, $24, $28, $2C; 15 BGR555 words)."""
+    from . import bombs
+    load = lambda n: np.asarray(Image.open(os.path.join(ROOT, "assets", "battle", n)).convert("RGBA"))
+    rocks, marks, eyes = load("eruption.png"), load("eruption_target.png"), load("volcano_eyes.png")
+    page = np.zeros((32, 128, 4), np.uint8)
+    page[:, 0:16], page[:, 16:32] = rocks[:, 167:183], rocks[:, 200:216]
+    for k in range(2):
+        page[5:11, 33 + 16 * k:47 + 16 * k] = marks[:, 14 * k:14 * k + 14]
+    page[0:16, 64:80] = load("target.png")
+    page[0:16, 80:96] = bombs._cells()["BombLarge"]
+    for k, (x, y) in enumerate(((96, 0), (32, 16), (64, 16), (96, 16))):
+        page[y + 2:y + 14, x:x + 32] = eyes[36 - 12 * k:48 - 12 * k]
+    return _sheet(page)
+
+
+def _sheet(page):
+    """A 128 x 32 RGBA picture in at most 15 colors: its tiles (_obj_blocks), the colors."""
+    from . import bombs
     count = {}
     for p in page.reshape(-1, 4):
         if p[3] > 127:
@@ -526,11 +588,14 @@ def apply(rb):
         at = [(y + 1) << 4 | x + 1 for y, r in enumerate(rows) for x, ch in enumerate(r) if ch in "*@%&"]
         at = (at + at)[:4] if len(at) < 4 else at[:4]
         foes += b"".join(bytes(p) for p in zip(at, kinds))
+    heads, legs = carts()                       # (words from the table's own start: gm_leg adds it)
+    defs["T_CARTS"] = small(b"".join(struct.pack("<H", 2 * len(heads) + n) for n in heads) + legs, "arenas: the mine carts' ways")
     defs["T_FOES"] = small(bytes(foes), "arenas: the castle's enemies (cell, type; 4 a layout)")
     script2 = bytes.fromhex(f"2A {ARC:02X} 27 {ARC:02X} 0A 01 {ARENA_THEME:02X} 00")
     defs["SCRIPT2"] = rb.alloc([r for r in regs(8) if rb.regions[r].cursor >> 16 >= 0xC6], script2, "arenas: the theme's script")
     songs = b"".join(bytes.fromhex(x).ljust(8, b"\0") for x in (             # (own songs: music id 6 = asm/title_music.asm sb1m_song)
-        "42 05 04 FF A0 06 00", "42 20 04 FF A0 14 00", "42 22 04 FF A0 15 00", "42 06 00", "42 14 00", "42 15 00"))
+        "42 05 04 FF A0 06 00", "42 20 04 FF A0 14 00", "42 22 04 FF A0 15 00", "42 06 00", "42 14 00", "42 15 00",
+        "42 21 04 FF A0 06 00", "42 21 04 FF A0 14 00", "42 21 04 FF A0 15 00"))        # (stages 9, 12: SB5's Battle set with its mine cart's sound)
     defs["S_SONG"] = rb.alloc([r for r in regs(len(songs)) if rb.regions[r].cursor >> 16 >= 0xC6], songs, "arenas: the songs' scripts")
     defs = {k: f"${v:06X}" for k, v in defs.items()}
     from . import battle_menu
@@ -539,7 +604,8 @@ def apply(rb):
     e = bytes(rb.d[off(tab8 + 8 * 0x10):off(tab8 + 8 * 0x10) + 8])         # (set 8 archive $11: an enemy's)
     from . import sb1_enemies
     head = sb1_enemies.NEW_PAL_DATA[sb1_enemies.W32_PAL][:6]               # (an enemy's: destination, 16 colors, the first)
-    for n, k, (tiles, cols), what in ((0x40, "TRAC", tractors(rb), "17: the tractors"), (0x41, "SNOW", snow(rb), "22: the snowballs, rockets")):
+    for n, k, (tiles, cols), what in ((0x40, "TRAC", tractors(rb), "17: the tractors"), (0x41, "SNOW", snow(rb), "22: the snowballs, rockets"),
+                                     (0x42, "FALL", falls(rb), "2, 10, 11, 19: what falls")):
         a = small(lz.compress(tiles), f"arena {what} (OBJ tiles, LZ)")
         entry = bytes([n, 0]) + struct.pack("<H", len(tiles)) + a.to_bytes(3, "little") + e[7:]
         defs[k + "ENTRY"] = ",".join(f"${b:02X}" for b in entry)
@@ -551,17 +617,31 @@ def apply(rb):
     defs.update(ROOMS=str(len(rooms)), CARRIER=f"${CARRIER:02X}")
     defs.update(BLOB=f"${UNPACK_BASE:04X}", LSIZE=str(LSIZE), **gim_defs(), GROUND=str(GROUND), KEPT=str(KEPT), WALL=str(WALL), WALL2=str(WALL2),
                 FOOT=str(FOOT), FOOT2=str(FOOT2))
+    far = next(r for r in FAR if rb.regions[r].free() >= 0x1000)
+    at2 = rb.regions[far].cursor
+    defs["ARENA2"] = f"${at2:06X}"
     runs, syms = asar.assemble_into(rb.d, ASM, defs)
-    code = bytearray(rb.d[off(ARENA):off(syms["end"])])
+    code, code2 = (bytearray(rb.d[off(a):off(syms[e])]) for a, e in ((ARENA, "end"), (at2, "end2")))
     for o, x in runs:
-        if o < off(ARENA) or o + len(x) > off(syms["end"]):
+        for a, c in ((ARENA, code), (at2, code2)):
+            if off(a) <= o and o + len(x) <= off(a) + len(c):
+                c[o - off(a):o - off(a) + len(x)] = x
+                break
+        else:
             raise BuildError("arena.asm wrote outside its section")
-        code[o - off(ARENA):o - off(ARENA) + len(x)] = x
+    if rb.alloc(far, bytes(code2), "the arenas' second part (asm/arena2.asm)") != at2:
+        raise BuildError("arena2.asm moved")
     if rb.alloc("arena", bytes(code), "the arenas (asm/arena.asm)") != ARENA:
         raise BuildError("arena.asm moved")
     rb.patch(0xC501AD, bytes.fromhex("68 8D 1F 0E"), b"\x22" + rb.le24(syms["ar_left"]), "arenas: $0E1F = the soft blocks there are")
     rb.patch(0xC44A2D, bytes.fromhex("BD 14 1D C9 28 90 05 A9 27 9D 14 1D"), b"\x22" + rb.le24(syms["ar_rope"]) + bytes.fromhex("80 06") + b"\xEA" * 6,
              "springs: a rope's flight (stage 11) goes further")
+    rb.patch(0xC51E13, bytes.fromhex("AD 60 0F 29 7F A8"), b"\x22" + rb.le24(syms["ar_arm"]) + b"\xEA\xEA", "a blast of range 0 is its own cell only")
+    rb.patch(0xC43E5F, bytes.fromhex("A9 2F 4C B6 3E"), b"\x22" + rb.le24(syms["ar_fly"]) + b"\xEA", "springs: Unity's flights in the arenas")
+    rb.patch(0xC43F27, bytes.fromhex("FE 4A 16 BC 4A 16 B9 2E BA"), b"\x22" + rb.le24(syms["ar_hop"]) + b"\xEA" * 5, "springs: a flight's height")
+    rb.patch(0xC4281A, bytes.fromhex("BC AA 16 B9 B2 1B"), b"\x22" + rb.le24(syms["ar_way"]) + b"\xEA\xEA", "belts: rails and arrows carry nobody")
+    rb.patch(0xC441CC, bytes.fromhex("BD 32 16 0A AA BD FE BA"), b"\x22" + rb.le24(syms["ar_step"]) + bytes.fromhex("B0 23 EA EA"),
+             "the mine cart: Unity's ways and speed in the arenas")
     record = rb.rl(0xC60000 + 3 * (MODE - 1))
     for kind, script, what in (
             (0x01, "08 03 49 04 10 00 45 04 FF 1A EF 00 0D 03 FF 1A EF 05 00", "soft blocks, music"),
@@ -580,5 +660,5 @@ def apply(rb):
         a = rb.alloc([r for r in regs(length + 4) if rb.regions[r].cursor >> 16 >= 0xC6], bytes((0xFF, 0x1A, 0xEF, n)) + own,
                      f"arenas: 1-2's script {kind:02X}, the made rooms' way in")
         _root_patch(rb, carrier, kind, a, f"1-2: script {kind:02X} (made rooms)")
-    return dict(rooms=len(rooms), themes=total, blobs=sum(unpack.SAVED[f"arenas: stage {n}'s metatiles and 5 layouts"][1] for n in range(1, 25)),
-                code=len(code), src=defs["T_SRC"], bank=defs["T_BANK"])
+    return dict(syms=syms, rooms=len(rooms), themes=total, blobs=sum(unpack.SAVED[f"arenas: stage {n}'s metatiles and 5 layouts"][1] for n in range(1, 25)),
+                code=len(code) + len(code2), src=defs["T_SRC"], bank=defs["T_BANK"])

@@ -54,6 +54,16 @@ hirom
 !sp     = !WRAM+$2C     ; word, scratch
 !vw     = !WRAM+$2E     ; word, scratch (WRAM +$30-$34: asm/world3.asm)
 
+; past !WRAM's block (docs/FREE_SPACE.md): the achievements 16 on, the black screen after a stage
+!D2     = $E6           ; !flags+!D2, !pend+!D2 = entries 16-31
+!note   = $7FFE70       ; 0 none, 1 on its way or up, 2 over
+!nret   = $7FFE71       ; the mode it goes to
+!nsav   = $7FFE72       ; 5 bytes: $1D1A-$1D1E as the stage left them
+!lastm  = $7FFE77       ; the mode entered last
+!icon   = $7FFE78       ; the toast's job lists still to send (1 = its icon's)
+!recl   = $7FFE7A       ; word: the language's first record (from T_REC)
+!wordl  = $7FFE7C       ; word: its words
+
 !tcol   = !TBUF+$680    ; word, word: scratch of toast_text
 !tcnt   = !TBUF+$682
 !cntw   = !TBUF+$684    ; word: scratch
@@ -81,7 +91,14 @@ init:
 -   sta.l !WRAM,x
     dex
     bpl -
+    sta.l !flags+!D2
+    sta.l !flags+!D2+1
+    sta.l !pend+!D2
+    sta.l !pend+!D2+1
+    sta.l !note
+    sta.l !lastm
     jsr rd_sram
+    jsr arenas
     jsl !MD_INIT                    ; (difficulties, Boss Rush: asm/modes.asm)
     rep #$20
     lda #$5AA5
@@ -172,20 +189,66 @@ title_idle:
     clc
     rts
 
-; X = entry: obtained, saved, its toast queued.
-unlock:
-    rep #$20
-    txa
-    and #$00FF
+; A = entry (M/X 8-bit): !tmp = its bit, X = 0 / !D2, the word it is in. M 16-bit after
+bit_of:
+    pha
+    and #$0F
     asl
     tax
+    rep #$20
     lda.l !T_BITS,x
     sta.l !tmp
-    ora.l !flags
-    sta.l !flags
-    lda.l !pend
+    sep #$20
+    ldx #$00
+    pla
+    cmp #$10
+    bcc +
+    ldx #!D2
++   rep #$20
+    rts
+
+; The Battle Mode's stages open (asm/battle_menu.asm) as entries 13-26: !tmp+2.. = the new ones' bits (2 words), added to the flags
+arenas:
+    jsl !BM_OPENS                   ; A (16-bit) = bit n: stage 11 + n is open
+    rep #$20
+    pha
+    asl #5                          ; (13 bits up: the first three)
+    asl #8
+    jsr .add
+    pla
+    lsr #3
+    ldx #!D2
+    bra .add2
+.add:
+    ldx #$00
+.add2:
+    sta.l !tmp
+    lda.l !flags,x
+    eor #$FFFF
+    and.l !tmp
+    pha
+    ora.l !flags,x
+    sta.l !flags,x
+    txa
+    beq +
+    pla
+    sta.l !sp
+    sep #$20
+    rts
++   pla
+    sta.l !vw
+    rts
+
+; X = entry: obtained, saved, its toast queued.
+unlock:
+    txa
+    jsr bit_of
+    lda.l !flags,x
     ora.l !tmp
-    sta.l !pend
+    sta.l !flags,x
+    lda.l !pend,x
+    ora.l !tmp
+    sta.l !pend,x
     sep #$20
     jsr wr_sram
     rts
@@ -198,12 +261,9 @@ ach_unlock:
     jsr init
     pla
     pha
-    rep #$20
-    and #$00FF
-    asl
-    tax
-    lda.l !T_BITS,x
-    and.l !flags
+    jsr bit_of
+    lda.l !flags,x
+    and.l !tmp
     sep #$20
     bne .had
     pla
@@ -359,7 +419,9 @@ ach_tick:
     lda.l !sig
     cmp #$5AA5
     sep #$20
-    bne .out
+    beq +
+    brl .out
++
     lda.l $000068                   ; video frames since the last tick (1-4): Unity's timings
     sec
     sbc.l !last
@@ -398,7 +460,16 @@ ach_tick:
 .scene:
     lda.l !scn
     beq .out
+    cmp #$02
+    beq +
     jsr scene_tick
+    bra .out
++   jsr hide_all                    ; (the black screen after a stage)
+-   jsr toast
+    lda.l !dn
+    dec a
+    sta.l !dn
+    bne -
 .out:
     rep #$30
     plb
@@ -472,12 +543,19 @@ toast:
     lda.l !tst
     beq +
     brl .run
++   lda.l !note
+    bne +
+    lda.l !pend                     ; on the title only the cheat's
+    lsr
+    bcs +
+    rts
 +   rep #$20
     lda.l !pend
+    ora.l !pend+!D2
     sep #$20
     bne +
     rts
-+   jsr title_idle                  ; only on the idle title, nothing over it
++   jsr can_toast                   ; on the idle title, nothing over it, or the black screen after a stage
     bcs +
     rts
 +   lda.l !jbusy
@@ -486,25 +564,27 @@ toast:
 +   ldx #$00                        ; the first entry waiting
     rep #$20
     lda.l !pend
--   lsr
+    bne .which
+    ldx #$10
+    lda.l !pend+!D2
+.which:
+    lsr
     bcs +
     inx
-    bra -
+    bra .which
 +   txa
     sep #$20
     sta.l !tent
-    rep #$20
-    asl
-    tax
-    lda.l !T_BITS,x
+    jsr bit_of
+    lda.l !tmp
     eor #$FFFF
-    and.l !pend
-    sta.l !pend
-    phx
+    and.l !pend,x
+    sta.l !pend,x
     jsr toast_text
-    plx
-    lda.l !T_TOAST_JOBS,x
+    lda.w #!TOAST_JOBS
     jsr start_jobs
+    lda #$01
+    sta.l !icon
     rep #$30                        ; its palettes (6: the background and texts, 7: the icon) to SB5's CGRAM shadow
     lda.l !tent
     and #$00FF
@@ -532,7 +612,13 @@ toast:
     lda.l !cgp
     ora #$01
     sta.l !cgp
-    jsl !LIFEUP                     ; Unity's LifeUp.wav (asm/title_music.asm)
+    lda.l !note                     ; Unity's LifeUp.wav: a Hudson SFX on the black screen, the stream driver's aux
+    beq +                           ; sample on the title (asm/title_music.asm)
+    lda #!LIFE_SFX
+    jsr sfx
+    bra ++
++   jsl !LIFEUP
+++
     lda #$01
     sta.l !tst
     lda #$00
@@ -541,16 +627,13 @@ toast:
     rts
 
 .run:
-    jsr title_idle
+    jsr can_toast
     bcs +
-    rep #$20                        ; the title is gone: shown again next time
-    lda.l !tent
-    and #$00FF
-    asl
-    tax
-    lda.l !T_BITS,x
-    ora.l !pend
-    sta.l !pend
+    lda.l !tent                     ; the title is gone: shown again next time
+    jsr bit_of
+    lda.l !tmp
+    ora.l !pend,x
+    sta.l !pend,x
     sep #$20
     brl .off
 +   lda.l !tst
@@ -563,6 +646,28 @@ toast:
     bcs +
     lda.l !jbusy
     bne .wait
+    lda.l !icon                     ; then its icon's tiles (the title's in ROM, the scene's unpacked ones on the black screen)
+    beq ++
+    lda #$00
+    sta.l !icon
+    rep #$20
+    lda.w #!ICON0_JOBS
+    sta.l !tmp
+    sep #$20
+    lda.l !note
+    beq .send
+    lda.l !tent
+    asl
+    tax
+    rep #$20
+    lda.l !T_ICON_JOBS,x
+    sta.l !tmp
+.send:
+    rep #$20
+    lda.l !tmp
+    jsr start_jobs
+    rts
+++
     lda.l !AUXN
     bne .wait
 +   lda #$02
@@ -597,8 +702,16 @@ toast:
     lda.l !tim
     inc a
     sta.l !tim
+    pha
+    lda.l !note
+    and #$00FF
+    beq +
+    pla
+    cmp.w #!NOTE_HOLD
+    bra ++
++   pla
     cmp.w #!TOAST_HOLD
-    sep #$20
+++  sep #$20
     bcc .draw
     lda #$04
     sta.l !tst
@@ -625,7 +738,19 @@ toast:
 
 ; The toast's 36 sprites (OAM !TOAST_OAMI on, DBR $7E): Y = TOAST_Y + dy + !toy, hidden above -15.
 draw_toast:
-    rep #$30
+    lda #$00
+    sta.l !vw
+    sta.l !vw+1
+    lda.l !note
+    beq +
+    lda #!NOTE_DX
+    sta.l !vw
+    lda.l !toy                      ; (from over the screen: three times as far)
+    asl
+    clc
+    adc #!NOTE_DY
+    sta.l !vw+1
++   rep #$30
     ldx.w #$0000
     ldy.w #4*!TOAST_OAMI
     sep #$20
@@ -639,6 +764,8 @@ draw_toast:
     adc #!TOAST_Y
     clc
     adc.l !toy
+    clc
+    adc.l !vw+1
     cmp #$80
     bcc +
     cmp #$F1
@@ -647,6 +774,8 @@ draw_toast:
     lda.l !T_TOAST_OAM,x
     clc
     adc #!TOAST_X
+    clc
+    adc.l !vw
     sta.w !OAM,y
     lda.l !T_TOAST_OAM+2,x
     sta.w !OAM+2,y
@@ -705,7 +834,19 @@ toast_text:
     dex
     bne -
     sta.l !sp
-    lda.w #$0000                    ; !vw = 0 / 20 / 40: the line's row offsets
+    sep #$20                        ; the language's
+    jsl !MD_LANG
+    rep #$20
+    and #$00FF
+    beq +
+    tax
+    lda.l !sp
+-   clc
+    adc.w #!TTL
+    dex
+    bne -
+    sta.l !sp
++   lda.w #$0000                    ; !vw = 0 / 20 / 40: the line's row offsets
 .line:
     sta.l !vw
     ldy.w #!TBUF
@@ -906,13 +1047,10 @@ row24:
 
 ; X = !ent -> !got = 2 obtained, 0 not
 is_got:
-    rep #$30
     lda.l !ent
-    and #$00FF
-    asl
-    tax
-    lda.l !T_BITS,x
-    and.l !flags
+    jsr bit_of
+    lda.l !flags,x
+    and.l !tmp
     sep #$30
     beq +
     lda #$02
@@ -939,7 +1077,7 @@ icons:
     lda #!ICONX
     sta.w !OAM+4*!SC_OAM+16,y
     lda.l !ent                      ; tile = SMALLT + 32 * (n / 8) + 2 * (n & 7)
-    and #$08
+    and #$18
     asl
     asl
     sta.l !tmp
@@ -965,20 +1103,7 @@ icons:
     sta.l !row
     cmp #!ROWS
     bcc .one
-    lda.l !sel                      ; the detail's: BIGT + 32 * (n / 2) + 8 * (n & 1), 4 sprites
-    lsr
-    php
-    asl
-    asl
-    asl
-    asl
-    asl
-    plp
-    php
-    bcc +
-    ora #$08
-+   clc
-    adc.b #!BIGT
+    lda.b #!BIGT                    ; the detail's, 4 sprites
     sta.w !OAM+4*!SC_OAM+34
     inc a
     inc a
@@ -989,7 +1114,6 @@ icons:
     inc a
     inc a
     sta.w !OAM+4*!SC_OAM+46
-    plp
     lda #!DICONX
     sta.w !OAM+4*!SC_OAM+32
     sta.w !OAM+4*!SC_OAM+40
@@ -1018,6 +1142,12 @@ icons:
 ; The texts of the rows and of the detail, the icons' colors (CGRAM shadow; ach_nmi sends it), the see-through bands of
 ; the selected row. DB $7E, M/X 8-bit
 draw:
+    lda.l !sel                      ; the selected one's big icon
+    asl
+    tax
+    rep #$20
+    lda.l !T_ICON_JOBS,x
+    jsr start_jobs
     lda #$00
     sta.l !row
 .row:
@@ -1118,13 +1248,17 @@ draw:
     ldy.w #!DETN
     jsr text
     phx
+    lda.l !wordl
+    tax
     lda.w #!FONTW+$0C00             ; LOCKED / OBTAINED
-    ldx.w #!T_WORDS-!T_REC
     pha
     lda.l !got
     and #$00FF
     beq +
-    ldx.w #!T_WORDS-!T_REC+!DETN
+    txa
+    clc
+    adc.w #!DETN
+    tax
     pla
     sec
     sbc.w #$0400
@@ -1137,12 +1271,15 @@ draw:
     jsr text
     lda.w #!FONTW
     sta.l !tmp
-    ldx.w #!T_WORDS-!T_REC+2*!DETN  ; Unlocks: / Unlocked:
-    lda.l !got
+    lda.l !got                      ; Unlocks: / Unlocked:
     and #$00FF
     beq +
-    ldx.w #!T_WORDS-!T_REC+3*!DETN
-+   lda.w #!DETV+$60
+    lda.w #!DETN
++   clc
+    adc.w #2*!DETN
+    adc.l !wordl
+    tax
+    lda.w #!DETV+$60
     sta.l !vw
     ldy.w #!DETN
     jsr text
@@ -1168,17 +1305,18 @@ draw:
 
 ; "Unlocked: nn of 13 ppp%" and the bar. M/X 16-bit
 progress:
-    lda.l !flags
-    and.w #(1<<!NCAT)-1
-    ldx.w #$0000
--   lsr
-    bcc +
-    inx
-+   cmp.w #$0000
-    bne -
-    phx                             ; obtained
     lda.w #!FONTW+$0400
     sta.l !tmp
+    lda.l !wordl                    ; (its words)
+    clc
+    adc.w #5*!DETN
+    tax
+    lda.w #!PROGV
+    sta.l !vw
+    ldy.w #18
+    jsr text
+    jsr count
+    phx                             ; obtained
     txa
     asl
     clc
@@ -1227,6 +1365,27 @@ progress:
     lda.w #2*!BARN
     jmp close
 
+count:                              ; X = the achievements obtained (M/X 16-bit)
+    ldx.w #$0000
+    lda.l !flags
+    jsr .word
+    lda.l !flags+!D2
+    and.w #(1<<(!NCAT-16))-1
+.word:
+    lsr
+    bcc +
+    inx
++   cmp.w #$0000
+    bne .word
+    rts
+ach_count:                          ; JSL: A = how many are obtained (M/X as they were; X lost)
+    php
+    rep #$30
+    jsr count
+    txa
+    plp
+    rtl
+
 ; X = the record of !ent. M/X 16-bit
 rec_at:
     lda.l !ent
@@ -1239,7 +1398,9 @@ rec_at:
     adc.w #!REC
     dey
     bne -
-+   tax
++   clc
+    adc.l !recl
+    tax
     rts
 
 ; Y characters at T_REC + X to map word !vw, each + !tmp (FONTW with its palette). X = past them. M/X 16-bit, DB $7E
@@ -1490,7 +1651,21 @@ if !CRED_OP
     jml !CRED_OP
 +
 endif
-    cmp #$10
+    cmp #$12
+    bne +
+    jmp note_loop
++   cmp #$13
+    bne +
+    lda.l !note                     ; handler 1: a stage's way to ask for the music
+    beq ++
+    rep #$20
+    lda $0A
+    clc
+    adc.w #!NEXT_SKIP
+    sta $0A
+    sep #$20
+++  rtl
++   cmp #$10
     bne +
     jmp scene_setup
 +   cmp #$11
@@ -1511,6 +1686,13 @@ endif
 +   cmp #$24
     bne +
     jmp reset_close
++   cmp #$25                        ; the box's tiles alone (the locked BOSS RUSH's message: features/options.py)
+    bne +
+    rep #$30
+    lda.w #!RESET_JOBS
+    jsr start_jobs
+    sep #$30
+    rtl
 +   rtl
 
 ; ---- the scene ----------------------------------------------------------------
@@ -1565,7 +1747,40 @@ scene_setup:
     jsl !UNPACK
     sep #$30
     plb
-    rep #$30                        ; the DMA list (channel 6: the NMI uses 0)
+    lda.l !note                     ; the black screen after a stage: its sprites alone
+    beq .list
+    lda #$10
+    sta.l $7E030F
+    lda #$00
+    sta.l $7E0000+!CGSH
+    sta.l $7E0000+!CGSH+1
+    sta.l $002121
+    sta.l $002122
+    sta.l $002122
+    lda #$02
+    sta.l !scn
+    plp
+    rtl
+.list:
+    jsl !MD_LANG                    ; the language's texts
+    tax
+    rep #$20
+    lda.w #!T_WORDS-!T_REC
+    sta.l !wordl
+    lda.w #$0000
+    sta.l !recl
+-   dex
+    bmi +
+    lda.l !recl
+    clc
+    adc.w #!RECL
+    sta.l !recl
+    lda.l !wordl
+    clc
+    adc.w #!WORDL
+    sta.l !wordl
+    bra -
++   rep #$30                        ; the DMA list (channel 6: the NMI uses 0)
     ldx #$0000
 .dma:
     lda.l !T_SCENE_DMA+5,x
@@ -1586,6 +1801,40 @@ scene_setup:
     tax
     bra .dma
 .maps:
+    sep #$30                        ; the title in the language (2 pictures)
+    jsl !MD_LANG
+    rep #$20
+    and.w #$00FF
+    tax
+    lda.w #!T_TITLES
+-   dex
+    bmi +
+    clc
+    adc.w #2*!TITLEN
+    bra -
++   sta.l !sp
+    ldx.b #!BG2SCA
+.title:
+    lda.l !sp
+    sta.l $004362
+    clc
+    adc.w #!TITLEN
+    sta.l !sp
+    lda.w #!TITLEN
+    sta.l $004365
+    txa
+    xba
+    sta.l $002116
+    sep #$20
+    lda.b #!T_TITLES>>16
+    sta.l $004364
+    jsr dma6
+    rep #$20
+    cpx.b #!BG2SCB
+    beq +
+    ldx.b #!BG2SCB
+    bra .title
++   rep #$10
     sep #$20
     lda #$00                        ; colors: BG 0-127 and OBJ palette 0
     sta.l $002121
@@ -1683,6 +1932,118 @@ dma6:
     lda #$40
     sta.l $00420B
     rts
+
+; ---- the black screen after a stage, when it brought achievements (the owner's: the title may never be seen) --------
+; C set: a toast may be up
+can_toast:
+    lda.l !note
+    bne +
+    jmp title_idle
++   lda.l !scn
+    cmp #$02
+    beq +
+    clc
++   rts
+
+; $C0:313F (every change of mode, was JSL $C030F9): from a stage or the battle's end with new achievements, mode !SCENE first
+note_gate:
+    php
+    sep #$30
+    phb
+    phx
+    phy
+    lda #$80
+    pha
+    plb
+    jsr init
+    lda.l !note
+    beq .first
+    lda #$00                        ; seen: on to where the stage went
+    sta.l !note
+    sta.l !scn
+    sta.l !tst
+    lda.l !nret
+    sta $1031
+    ldx #$04
+-   lda.l !nsav,x
+    sta $1D1A,x
+    dex
+    bpl -
+    bra .go
+.first:
+    lda $7E1031
+    cmp #!SCENE
+    beq .go
+    lda.l !lastm
+    cmp #$0C
+    bcs +
+    cmp #$05
+    bne .go
++   jsr arenas                      ; the Battle Mode's stages it opened (none on the first frame: init has just read them)
+    rep #$20
+    lda.l !vw
+    ora.l !pend
+    sta.l !pend
+    lda.l !sp
+    ora.l !pend+!D2
+    sta.l !pend+!D2
+    ora.l !pend
+    sep #$20
+    beq .go
+    ldx #$04
+-   lda $1D1A,x
+    sta.l !nsav,x
+    dex
+    bpl -
+    lda $1031
+    sta.l !nret
+    lda #$01
+    sta.l !note
+    lda #!SCENE
+    sta $1031
+.go:
+    lda $1031
+    sta.l !lastm
+    ply
+    plx
+    plb
+    plp
+    jml $C030F9
+
+; Its task: until every one has been shown (A / B / START: the next at once)
+note_loop:
+    lda.l !note
+    bne +
+    rtl
++   lda #$00
+    ldx #$04
+-   ora.l $000036,x
+    ora.l $00003B,x
+    dex
+    bpl -
+    and #$98
+    beq +
+    lda.l !tst
+    cmp #$03
+    bne +
+    lda #!NOTE_HOLD-1
+    sta.l !tim
++   lda.l !tst
+    bne +
+    rep #$20
+    lda.l !pend
+    ora.l !pend+!D2
+    sep #$20
+    beq .over
++   jmp again
+.over:
+    rep #$20
+    lda $0A
+    clc
+    adc.w #!LOOP_SKIP
+    sta $0A
+    sep #$20
+    rtl
 
 ; Task 8: the scene until B (up / down move through the list, round its ends).
 scene_loop:
@@ -1856,6 +2217,8 @@ reset_erase:
     lda #$0000
     sta.l !flags
     sta.l !pend
+    sta.l !flags+!D2
+    sta.l !pend+!D2
     sep #$20
     lda #$00
     sta.l !step
@@ -1910,6 +2273,8 @@ again:
 
 end:
 print "SYM ach_unlock ", hex(ach_unlock)
+print "SYM note_gate ", hex(note_gate)
+print "SYM ach_count ", hex(ach_count)
 print "SYM ach_pads ", hex(ach_pads)
 print "SYM ach_tick ", hex(ach_tick)
 print "SYM ach_nmi ", hex(ach_nmi)

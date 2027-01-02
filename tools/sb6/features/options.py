@@ -6,7 +6,7 @@ ACHIEVEMENTS / OPTIONS (set 5 arrangement 8, drawn where SB5 drew its set 4 arra
   (players menu / Battle) test menu 5 now. B: the title menu. B in the players menu: GAME MODES.
 * ACHIEVEMENTS: the scene, mode `$0B` (features/achievements.py); back on the title with the cursor on it
   (`$0199` = 2, asm/title_anim.asm `s_wait`).
-* OPTIONS: menu 3 (arrangement 6: DISCORD / RESET SAVE). DISCORD shows a QR code (invite to the Super
+* OPTIONS: menu 3 (arrangement 6: DISCORD / LANGUAGE / RESET SAVE). LANGUAGE: menu 6 (features/language.py). DISCORD shows a QR code (invite to the Super
   Bomberman 6 Discord server, `assets/options/discord_qr.png`) over the title on BG3; any button closes it.
   RESET SAVE: Unity's ResetSaveConfirm box (features/achievements.py: `FF 1A FE $20-$24`): CANCEL / RESET
   SAVE; it erases SB5's save files and the achievements. B: the title menu, cursor on OPTIONS.
@@ -28,9 +28,12 @@ from PIL import Image
 
 from ..rombuild import BuildError
 from .achievements import ARR_FIRST as ARR_RESET, RESET_BOX, RESET_DONE_FRAMES, SCENE_MODE
+from . import achievements
+from .language import ARR_LANG
 from .title_text import text_tiles
 
-SUBMENU, QRMENU, MODES = 3, 4, 5   # $1036 values: 0 the title menu, 1 players, 3 OPTIONS, 4 modal, 5 GAME MODES
+SUBMENU, QRMENU, MODES, LANGS = 3, 4, 5, 6   # $1036 values: 0 the title menu, 1 players, 3 OPTIONS, 4 modal, 5 GAME MODES, 6 LANGUAGE
+ARR_LOCK, ARR_LOCKED = 14, 15     # GAME MODES with the BOSS RUSH locked (darker), its message
 ARR_RUSH = 13                     # after the reset box's (features/achievements.py)
 ARR_OPTIONS, ARR_QR, ARR_TOP, ARR_MODES = 6, 7, 8, 9   # set 5 arrangements (features/title.py builds the table)
 QR_SCALE = 4                      # pixels per module: one BG3 tile = 2 x 2 modules
@@ -49,14 +52,16 @@ SB5_LETTERS = {"I": (0x2128, 0x2127), "S": (0x2129, 0x212B), "O": (0x2116, 0x211
                "A": (0x2119, 0x2121), "E": (0x211C, 0x2124), "M": (0x2118, 0x2120), "N": (0x2115, 0x211D),
                "T": (0x2125, 0x2127), "G": (0x211B, 0x2123), "L": (0x211A, 0x2122), "B": (0x2117, 0x2126),
                "P": (0x2117, 0x212A)}
+LOCK_PAL = 4                      # BG3 palette of the locked BOSS RUSH: dark blue outline, grey (color 3)
+TITLE_SET = 5                     # title.SET
 SUB_W = 14                        # menu arrangements' width (STAGE CREATOR)
 # Unity's TitleScreenController menus (Main, GameModes, Options) as far as the hack has them
 MENUS = {"top": ("GAME MODES", "ACHIEVEMENTS", "OPTIONS"), "modes": ("NORMAL GAME", "BATTLE GAME", "STAGE CREATOR"),
          "rush": ("NORMAL GAME", "BATTLE GAME", "STAGE CREATOR", "BOSS RUSH"),   # once the Boss Rush is open (features/modes.py)
-         "options": ("DISCORD", "RESET SAVE")}
+         "options": ("DISCORD", "LANGUAGE", "RESET SAVE")}
 
 # SB5's menu block (title.py moves it up 7 rows, coop.py makes it 8 rows high): FF 91 x y w h layer.
-MENU_CLEAR = bytes.fromhex("FF 91 09 0B 10 0C 03")
+MENU_CLEAR = bytes.fromhex("FF 91 09 0B 14 0C 03")
 MENU_X, MENU_Y = 0x0B, 0x0B       # first menu row (set 4 arrangement 5 row $12 - 7)
 
 # Freed (owner's call, 2026-11-18): everything only the Options (mode $0B) and Password (mode 7)
@@ -165,6 +170,14 @@ def glyphs(asset_dir, first_tile, rom=None):
             if data not in reds:
                 reds[data] = first_tile + n_art + len(reds)
             rows[i] = ATTR | RED_PAL << 10 | reds[data]
+        rows = menus["rush"]
+        for i in range(2 * SUB_W * 3, len(rows)):         # BOSS RUSH locked: the stroke in color 3 (palette LOCK_PAL)
+            if rows[i] == blank:
+                continue
+            data = red(tile_data(rows[i]))
+            if data not in reds:
+                reds[data] = first_tile + n_art + len(reds)
+            menus.setdefault("lock", rows[:2 * SUB_W * 3] + [blank] * 2 * SUB_W)[i] = ATTR | LOCK_PAL << 10 | reds[data]
         art = art + b"".join(reds)
     qr_first = first_tile + len(art) // 16
     tiles = bytearray(art)
@@ -207,8 +220,20 @@ def arrangements(arrangement, menus, qr):
 
 
 def late_arrangements(arrangement, menus):
-    """Arrangement ARR_RUSH: GAME MODES with BOSS RUSH."""
-    return [arrangement(SUB_W, 2 * len(MENUS["rush"]), MENU_X, MENU_Y, menus["rush"])]
+    """Arrangements ARR_RUSH (GAME MODES), ARR_LOCK, ARR_LOCKED."""
+    bx, by, bw, bh = achievements.LOCKED_BOX
+    return [arrangement(SUB_W, 2 * len(MENUS["rush"]), MENU_X, MENU_Y, ws) for ws in (menus["rush"], menus["lock"])] \
+        + [arrangement(bw, bh, bx, by, achievements.PREP["reset_words"][3])]
+
+
+def accept_script(s_accept):
+    """An accepted title item: the cursor's confirmation (title_anim's s_accept); the locked BOSS RUSH: SB5's refusal sound and
+    Unity's message for 2 s or until a button."""
+    md = lambda n: bytes([0xFF, 0x1A, 0xF3, n])          # asm/modes.asm
+    ach = lambda n: bytes([0xFF, 0x1A, 0xFE, n])         # asm/achievements.asm
+    refuse = (bytes.fromhex("42 03 02") + ach(0x25) + ach(0x21) + bytes([0xFF, 0x8D, ARR_LOCKED, TITLE_SET, 3, 0, 0]) + md(0x37)
+              + bytes([0xFF, 0x91, *achievements.LOCKED_BOX, 3]) + b"\x00")
+    return md(0x36) + bytes([0x49, len(refuse)]) + refuse + bytes([0x24]) + s_accept.to_bytes(3, "little") + b"\x00"
 
 
 def _skip_if_not(addr, value, body):
@@ -253,12 +278,15 @@ def apply(rb, title_set, scene_record):
 
     md = lambda n, fill=b"": bytes([0xFF, 0x1A, 0xF3, n]) + fill          # asm/modes.asm
     four = menu(ARR_RUSH, MODES, 0, 3)
-    three = menu(ARR_MODES, MODES, 0, 2)
+    three = menu(ARR_LOCK, MODES, 0, 3)             # locked: shown all the same, darker (Unity's bossRushLockedAlpha)
     open_modes = md(0x33) + bytes([0x49, len(four) + 2]) + four + bytes([0x45, len(three)]) + three
     # GAME MODES' items: all but BATTLE GAME and STAGE CREATOR open the players menu; the op keeps which one
     rb.patch(0xC718AF, bytes.fromhex("5D 32 10 86 00"), md(0x34, b"\x00"),
              "title: BOSS RUSH is GAME MODES' item 3 (asm/modes.asm)")
-    open_opts = menu(ARR_OPTIONS, SUBMENU, 0, 1)
+    open_opts = menu(ARR_OPTIONS, SUBMENU, 0, 2)
+    # LANGUAGE: each one in its own words, the cursor and the gold on the one chosen ($39); A: kept ($38), OPTIONS again in it
+    open_langs = MENU_CLEAR + draw(ARR_LANG) + _set(0x1036, LANGS) + md(0x39) + _set(0x1037, 2) + cursor_y
+    set_lang = md(0x38) + push_start + menu(ARR_OPTIONS, SUBMENU, 1, 2)
     # ACHIEVEMENTS: the scene (as SB5's OPTIONS did: flag 6, the mode, then the task waits for the fade-out)
     # ($1036 = 4 on the way back: the call site ends the task at $C7:1AA3 as SB5's OPTIONS did)
     to_scene = _set(0x1036, QRMENU) + bytes([0x06, 0x06, 0x0F, SCENE_MODE, 0x00])
@@ -276,7 +304,9 @@ def apply(rb, title_set, scene_record):
                + _skip_if_not(0x1036, 0, _skip_if_not(0x1032, 1, to_scene))
                + _skip_if_not(0x1036, 0, _skip_if_not(0x1032, 2, open_opts + b"\x00"))
                + _skip_if_not(0x1036, SUBMENU, _skip_if_not(0x1032, 0, show + loop + close + b"\x00"))
-               + _skip_if_not(0x1036, SUBMENU, _skip_if_not(0x1032, 1, bytes([0x24]) + rb.le24(s_reset)))
+               + _skip_if_not(0x1036, SUBMENU, _skip_if_not(0x1032, 1, open_langs + b"\x00"))
+               + _skip_if_not(0x1036, LANGS, set_lang + b"\x00")
+               + _skip_if_not(0x1036, SUBMENU, _skip_if_not(0x1032, 2, bytes([0x24]) + rb.le24(s_reset)))
                + b"\x00")
     s_confirm = rb.alloc("free_c7_options", confirm, "script: title menus (features/options.py)")
 
@@ -297,6 +327,7 @@ def apply(rb, title_set, scene_record):
     back_s = (_skip_if_not(0x1036, 2, stock_back + b"\x00")
               + _skip_if_not(0x1036, 1, back_sfx + open_modes + b"\x00")
               + _skip_if_not(0x1036, MODES, back_sfx + menu(ARR_TOP, 0, 0, 2) + b"\x00")
+              + _skip_if_not(0x1036, LANGS, back_sfx + menu(ARR_OPTIONS, SUBMENU, 1, 2) + b"\x00")
               + _skip_if_not(0x1036, SUBMENU, back_sfx + menu(ARR_TOP, 0, 2, 2)) + b"\x00")
     s_back = rb.alloc("free_c7_options", back_s, "script: title B in the SB6 menus (features/options.py)")
     # Attract demo: SB5's title timer ($C5:6ECA, 30 x 64 frames without new input, then $C5:6EF3
@@ -311,10 +342,10 @@ def apply(rb, title_set, scene_record):
              "title: B in the players menu -> s_back")
     rb.patch(0xC719AD, bytes.fromhex("5D 36 10 86 02 49 1F"),
              bytes([0x24]) + rb.le24(s_back) + bytes([0x44, rel, 0x00]), "title: B in the SB6 menus")
-    # Back from the achievements scene ([$0199] = 2, set by its task): the cursor on ACHIEVEMENTS. The title's task 8
+    # Back from the achievements scene ([$0199] = 2, set by its task): the cursor on GAME MODES, as from any screen. The title's task 8
     # clears the item after the fade-in ($C7:1863 5B 00 5F 32 10 5B 00 5F 38 10), after s_wait: it is done there.
     clear = bytes.fromhex("5B 00 5F 32 10 5B 00 5F 38 10")
-    ach_back = clear + _skip_if_not(0x0199, 2, _set(0x0199, 0) + _set(0x1032, 1) + cursor_y) + b"\x00"
+    ach_back = clear + _skip_if_not(0x0199, 2, _set(0x0199, 0)) + b"\x00"
     s_ach = rb.alloc("bulk", ach_back, "script: title cursor back from the achievements (features/options.py)")
     rb.patch(0xC71863, clear, bytes([0x24]) + rb.le24(s_ach) + bytes([0x45, 0x04]) + b"\xFF" * 4,
              "title: cursor on ACHIEVEMENTS back from its scene")
@@ -322,7 +353,7 @@ def apply(rb, title_set, scene_record):
 
 
 def reset_script(draw, wait1, push_start, cursor_y):
-    """RESET SAVE (called from s_confirm, menu 3 item 1): the box until CANCEL / B, or RESET SAVE (erase, "SAVE
+    """RESET SAVE (called from s_confirm, menu 3 item 2): the box until CANCEL / B, or RESET SAVE (erase, "SAVE
     DATA ERASED" for RESET_DONE_FRAMES); then OPTIONS again, cursor on RESET SAVE."""
     op = lambda n: bytes([0xFF, 0x1A, 0xFE, n])
     s = bytearray(_set(0x1036, QRMENU) + _set(0x0307, 0x00) + op(0x20) + op(0x21))
@@ -334,5 +365,5 @@ def reset_script(draw, wait1, push_start, cursor_y):
     s += _skip_if_not(0x1037, 1, op(0x23) + draw(ARR_RESET + 2) + bytes([0xFD, 0x0E, RESET_DONE_FRAMES, 0, 0]))
     bx, by, bw, bh = RESET_BOX
     s += (op(0x24) + bytes([0xFF, 0x91, bx, by, bw, bh, 0x03]) + push_start + draw(ARR_OPTIONS)
-          + _set(0x0307, 0x08) + wait1 + _set(0x1036, SUBMENU) + _set(0x1032, 1) + _set(0x1037, 1) + cursor_y + b"\x00")
+          + _set(0x0307, 0x08) + wait1 + _set(0x1036, SUBMENU) + _set(0x1032, 2) + _set(0x1037, 2) + cursor_y + b"\x00")
     return bytes(s)

@@ -142,6 +142,8 @@ endif
     cmp #$02
     bne +
     lda $05,s
+    cmp #$61                ; (and its own: Unity's LifeUp.wav)
+    beq +
     cmp #$20
     bcc +
     brl .swallow
@@ -415,7 +417,14 @@ menu_song:
     pla
     clc
     adc #$E0
-    sta $51                 ; (scratch of the upload routines)
+    cmp #$E2
+    bne +
+    lda.l !BRUSH            ; the Boss Rush's menus: their own (asm/modes.asm !BR)
+    beq ++
+    lda #$02
+++  clc
+    adc #$E2
++   sta $51                 ; (scratch of the upload routines)
     ldx #$00
 -   lda.l !SB1M_TABLE,x
     cmp $51
@@ -475,10 +484,12 @@ sb1m_song:
     bne .sb5
     pla
 +   pha
-    lda.l !MODE             ; the key: the stage; in a Battle arena the player's song (asm/arena.asm !SONGK, $D0 on)
-    cmp #$74
+    lda.l !MODE             ; the key: the stage; in a Battle arena the player's song (asm/arena.asm !SONGK, $D0 on),
+    cmp #$74                ; at a battle's end (mode 5) its own (asm/battle_win.asm)
+    beq ++
+    cmp #$05
     bne +
-    lda.l $7FEF8F
+++  lda.l $7FEF8F
 +   sta.l $7FEFEB
     ldx #$00
 -   lda.l !SB1M_TABLE,x

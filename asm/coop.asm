@@ -1217,16 +1217,20 @@ e4_spawn:
     rtl
 +
     sta.l $7E1D51
-    ; Four seats bombing during the core crash: leave out the plain walkers,
-    ; retaining the divers, jumper, strike, shock and rolling attacks.
-    cmp #$51                        ; Fishman (3-3)
+    ; Four seats bombing while the core breaks (41 / 42 fps with them): the Fishman (3-3) and the Faroh (3-4) stay away
+    ; once four seats play. ($012A is 4 whoever plays: the seats' objects tell.)
+    cmp #$51
     beq .walker
-    cmp #$55                        ; Faroh (3-4)
+    cmp #$55
+    beq .walker
+    cmp #$56                        ; (and 3-4's Crawler: 43 fps with it, 58 without)
     bne .ufo
 .walker:
-    lda.l $7E012A
-    cmp #$04
-    beq .skip
+    lda.l $7E17FA
+    ora.l $7E17FB
+    ora.l $7E17FC
+    ora.l $7E17FD
+    bpl .skip
     bra .ok
 .ufo:
     cmp #$35                        ; 1-4: two UFOs with four seats. Keep both horned robots and the bomb robot.
@@ -1401,6 +1405,9 @@ e4_set_masks:
 ; straight run of k <= 4 free cells from its cell with a free cell beside
 ; its end is kept clear too: bomb on the start cell, hide around the corner
 ; (out of the blast for any fire range). tools/coop4_check.py checks it.
+w3out:                              ; stage, cell
+    db $2D,$97, $2F,$96, $2F,$97, $2F,$99, $2F,$9A, $2F,$A7, $2F,$B5, $2F,$B6, $2F,$B8, $2F,$B9
+w3out_n:
 e4_reserve:
     php
     phb
@@ -1412,6 +1419,22 @@ e4_reserve:
     bcs +
     jsr keep3x3
 +   dex
+    bpl -
+    lda.l $7E1031                   ; 3-3's Fishman, 3-5's Pengo and Korobokkuru: no soft block beside them, or they never move
+    ldx #w3out_n-w3out-2
+-   cmp.w w3out,x
+    bne +
+    phx
+    pha
+    lda.w w3out+1,x
+    tax
+    lda.l $7E2700,x
+    ora #$10
+    sta.l $7E2700,x
+    pla
+    plx
++   dex
+    dex
     bpl -
     lda.l $7E1031                   ; 3-2: the 3x3 is a corner of two ways already; a run would open its square's
     cmp #$2C                        ;   middle, where an enemy starts

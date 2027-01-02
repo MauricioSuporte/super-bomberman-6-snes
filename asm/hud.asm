@@ -60,9 +60,10 @@ org !ORG
 !PK     = $7FFF00       ; asm/picker.asm: +1 choices valid, +2 choice (1-7) per seat, +8 color per seat
 
 hud_begin:
-    lda #$00
+    lda.l $7FF01C               ; (3-7 / 3-8 loading behind the Hall's picture, asm/w3fight.asm: its HUD stays)
+    bne +
     sta.l !on
-    lda.l $7E1D1A
++   lda.l $7E1D1A
     rtl
 
 hud_load:
@@ -83,6 +84,14 @@ hud_load:
     plb
     rep #$30
     jsl !UNPACKH                ; the HUD's pictures into $7F (features/unpack.py)
+    lda.l $7FF01C
+    and.w #$00FF
+    beq .draw
+    jsr purple                  ; (held: every row and head is there)
+    sep #$30
+    lda #$00
+    bra .kept
+.draw:
     lda.w #!BG2TV
     ldx.w #!BG2T&$FFFF
     ldy.w #!BG2TN
@@ -95,6 +104,7 @@ hud_load:
     jsr purple
     sep #$30
     lda #$01
+.kept:
     sta.l !full
     lda #$00
     sta.l !fph
@@ -162,6 +172,7 @@ hud_tick:
     lda.l $7E0069               ; the check runs every 4th frame (a seat each time: all four in 16 frames)
     and #$03
     beq .work
+    jsl !MD_CLOCK               ; (the others: a Boss Rush's time)
     lda.b #$01                  ; Z clear: SB5's score redraw is skipped
     rtl
 .work:
@@ -185,6 +196,8 @@ hud_tick:
     bne .far
     lda #$04
     sta.l !fph
+    lda #$00
+    sta.l $7FFCE7               ; (the clock's tiles again: asm/modes.asm !CK+5)
     lda.l !pz                   ; after a pause: its redraw now
     cmp #$A5
     beq .pz
@@ -400,11 +413,14 @@ build_rec:
 .bt:
     tya
     sta.l !rec+4
-    lda.w $1662,x               ; a heart (one more hit)
-    beq +
-    lda #!I_HEART
-    sta.l !rec+5
-+   lda.w $167A,x               ; bit 5 clear: through soft blocks
+    lda.w $1662,x               ; hearts (hits more)
+    bpl +
+    lda #$00
++   cmp #!MAXH+1
+    bcc +
+    lda #!MAXH
++   sta.l !rec+5
+    lda.w $167A,x               ; bit 5 clear: through soft blocks
     and #$20
     bne +
     lda #!I_WPASS
@@ -480,6 +496,9 @@ draw_seat:
     jsr dyn_cell
     lda #$02
     jsr dyn_cell
+    lda.l !rec+5
+    beq .rows
+    jsr heart_cell
 .rows:
     rep #$30
     lda.l !seat                 ; rows A / B: BG2 (seats 1, 4) or BG1 (seats 2, 3)
@@ -606,6 +625,25 @@ dyn_cell:
     sep #$30
     rts
 
+; A = hearts: seat !seat's heart with that number (DYNSRC tiles 30 on: 1, 2 ...); M/X 8
+heart_cell:
+    clc
+    adc #29
+    rep #$30
+    and.w #$00FF
+    jsr tile_src
+    phx
+    lda.l !seat
+    and.w #$00FF
+    asl a
+    tax
+    lda.l heartv,x
+    plx
+    ldy.w #32
+    jsr qcopy
+    sep #$30
+    rts
+
 ; A = VRAM word, X = first of 7 codes (codes: < $80 seat word n, 0-3 = head tiles with the seat's palettes,
 ; else the icon of record byte code & $7F); an out seat gets blanks. M/X 16, DB $7E
 row_words:
@@ -620,8 +658,9 @@ row_words:
 .w:
     lda.l !rec
     and.w #$00FF
-    beq .blank
-    lda.l !src
+    bne +
+    jmp .blank
++    lda.l !src
     tax
     lda.l codes,x
     and.w #$00FF
@@ -665,9 +704,19 @@ row_words:
 .icon:
     and.w #$007F
     tax
+    cpx.w #5                    ; the hearts: the seat's own tile
+    bne +
     lda.l !rec,x
     and.w #$00FF
-    asl a
+    beq ++
+    lda.l !seat
+    and.w #$00FF
+    clc
+    adc.w #13
+    bra ++
++   lda.l !rec,x
+    and.w #$00FF
+++  asl a
     tax
     lda.l iconw,x
     bra .put
@@ -1160,6 +1209,7 @@ blkoff:  dw !BLKOFF                         ; per seat and state
 hchr:    dw !HCHR                           ; per character: its skin records, skins
 seatw:   dw !SEATW                          ; per seat: head TL, TR, BL, BR, fire, speed, bombs
 iconw:   dw !ICONW
+heartv:  dw !HEARTV                         ; per seat: VRAM word of its heart
 blockw:  dw !BLOCKW                         ; per seat and state (in, PUSH START, blank, GAME OVER): BG3ROWS rows of BG3 words
 
 print "SYM hud_begin ", hex(hud_begin)

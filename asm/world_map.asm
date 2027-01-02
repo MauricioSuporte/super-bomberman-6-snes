@@ -66,6 +66,7 @@ wmap_nmi:
     cmp #$03
     bne .off
     lda.l $7E0CE0               ; task 9's script pointer (bank, high byte)
+    beq .off                    ; (no task: left with B. The save files are mode 3 too: ZONE3 went on over them)
     cmp #$C7
     bne .out
     lda.l $7E0CB8
@@ -101,6 +102,7 @@ wmap_nmi:
 .sea:
     cmp #$02
     beq +
+    jsr label
     lda #$02
     sta.l !WZ
     lda #$00
@@ -151,6 +153,7 @@ wmap_nmi:
 stars:
     cmp #$04
     beq +
+    jsr label
     lda #$04
     sta.l !WZ
     lda #$00
@@ -195,6 +198,37 @@ stars:
     bne -
     plp
     rtl
+
+; the map's first NMI, in another language: MUNDO over the label's WORLD (BG3 tiles 1-8, $11-$18)
+label:
+    jsl !MD_LANG
+    cmp #$00
+    beq .no
+    lda #$80
+    sta $2115
+    lda #$01
+    sta $4300
+    lda #$18
+    sta $4301
+    lda.b #!LABELS>>16
+    sta $4304
+    rep #$20
+    lda.w #!LABELS&$FFFF
+    sta $4302
+    lda.w #$5008
+    jsr .row
+    lda.w #$5088
+    jsr .row
+    sep #$20
+.no:
+    rts
+.row:
+    sta $2116
+    lda.w #$0080
+    sta $4305
+    ldx #$01
+    stx $420B
+    rts
 
 lofs:
 !i = 0
@@ -277,6 +311,7 @@ z3_reset:                       ; (M/X 8-bit; X kept)
 z3_nmi:
     cmp #$06
     beq +
+    jsr label
     lda #$06
     sta.l !WZ
     plp

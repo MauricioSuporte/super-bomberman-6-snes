@@ -46,7 +46,7 @@ CRACK_SEQ = bytes.fromhex("d1 01 dd 0c d2 05 d8 0f d6 3c e3 11 c1 11 62 dc 14 d6
 # again and again; SB6 Unity loops a 0.2 s clip of it without a gap ("Driving minecrat.wav": 3 strokes, high, low and soft, high).
 # In 3-2's ARAM those 3 strokes (Hudson note, volume), ROLL_REPS times in one request, over SB5's bytes (the zone's SFX set, asked for
 # by nothing else there); cart_tick asks again every ROLL_FRAMES frames (3 loops: in step), so it never stops on the rails
-ROLL_STAGES, ROLL_AT, ROLL_ROM = (0x2C,), 0x56B0, 0xD8E20A
+ROLL_STAGES, ROLL_AT, ROLL_ROM = (0x2C, 0x2F), 0x56B0, 0xD8E20A
 ROLL_OLD = bytes.fromhex("04b356d101dd15d80fd64fe3d202e00250d502d7f1e1d71ee00280d502d7fbe1d0")
 ROLL, ROLL_REPS, ROLL_FRAMES = ((8, 0x4F), (5, 0x40), (8, 0x4A)), 5, 35
 # 2-1's gate and 2-2's hatch (asm/world2.asm): SB6 Unity's Sounds/Gate Opening.wav is a sine playing chromatic notes of 16.7 ms (measured:

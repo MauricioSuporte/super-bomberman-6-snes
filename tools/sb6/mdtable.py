@@ -3,7 +3,7 @@ whatever the build order. asar.assemble_into defines them (MD_<NAME>) for every 
 CODE, CODE_END = 0xD20000, 0xD21500      # region `modes` (SB5's padding at the start of bank $D2)
 NAMES = ("init op slot_load lives defeat alive seat revived died frame enemy actor rival_hits mask_hits venus_hits hard "
          "clear save hud_lives hud_out erase pause_exit br_test stage gameover clown_cap no_save "
-         "round room").split()
+         "round room clock lang").split()
 ENTRY = {n: CODE + 4 * i for i, n in enumerate(NAMES)}
 _SHORT = dict(rival_hits="RIVAL", mask_hits="MASK", venus_hits="VENUS", hud_lives="HUDLIVES", hud_out="HUDOUT",
               pause_exit="PAUSE", br_test="BR", slot_load="LOAD")
@@ -20,11 +20,11 @@ ARENA_ID, ARENA_THEME = 0xDF, 0x3F      # its set 4 archive / palette id, its th
 AR_MAGNETS = 0x7F3240                   # an arena's magnets: how many, their cells (asm/arena.asm, asm/magnet.asm)
 AR = 0x7FEF80                           # its state (docs/FREE_SPACE.md)
 DEFS.update({"AR_" + n: f"${ARENA + 4 * i:06X}" for i, n in enumerate("ARC PAL THEME GRID OP SOFT NMI NEW FOE BOMB OPEN CART RIDE STOP LEFT ROPE OAM".split())})
-DEFS.update(TRACARC=f"${ARENA + 0x44:06X}", TRACPAL=f"${ARENA + 0x54:06X}")       # the tractors' / the snow's archive entries, their colors' words
-BMENU, BMENU_END = ARENA_END, 0xD25000    # region `bmenu`: asm/battle_menu.asm, its JMLs first
-DEFS.update({"BM_" + n: f"${BMENU + 4 * i:06X}" for i, n in enumerate("OP NMI ITEMS ITEM PADS HAND PASS".split())})
+DEFS.update(TRACARC=f"${ARENA + 0x44:06X}", TRACPAL=f"${ARENA + 0x5C:06X}")       # the tractors' / the snow's archive entries, their colors' words
+BMENU, BMENU_END = 0xEBD400, 0xEC0000    # region `bmenu`: asm/battle_menu.asm, its JMLs first
+DEFS.update({"BM_" + n: f"${BMENU + 4 * i:06X}" for i, n in enumerate("OP NMI ITEMS ITEM PADS HAND PASS VEC OPENS".split())})
 DEFS.update(BMENU=f"${BMENU:06X}", BMW="$7FEF90", CFG="$7FEFB0")          # state, choices (docs/FREE_SPACE.md)
-CR_CODE, CR_END = BMENU_END, 0xD26A00   # region `creator`: asm/creator.asm, its JMLs first
+CR_CODE, CR_END = ARENA_END, 0xD26A00   # region `creator`: asm/creator.asm, its JMLs first
 DEFS.update({"CR_" + n: f"${CR_CODE + 4 * i:06X}" for i, n in enumerate("OP NMI SCR NEAR OK THEME FILL KIND ACCEPT HAND".split())})
 DEFS["CR_CODE"] = f"${CR_CODE:06X}"
 DEFS.update(ARENA=f"${ARENA:06X}", ARID=f"${ARENA_ID:02X}", ARTHEME=f"${ARENA_THEME:02X}", AR=f"${AR:06X}")

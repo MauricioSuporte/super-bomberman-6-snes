@@ -10,7 +10,7 @@ A stage is checked before it is played: everybody can meet, every start has a pl
 import os
 import struct
 
-from .. import asar
+from .. import asar, texts
 from ..mdtable import CR_CODE, CR_END
 from ..rombuild import BuildError
 from ..romlib import off
@@ -20,7 +20,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.a
 ASM = os.path.join(ROOT, "asm", "creator.asm")
 W, H = arena.W, arena.H
 SLOTS = 12
-K_ONE, K_BIG, K_START, K_FOE = range(4)
+K_ONE, K_BIG, K_START, K_FOE, K_PASS = range(5)
 GLYPHS = battle_menu.GLYPHS + ","
 four = lambda n: [f"{n}{i}" for i in range(4)]
 # the brushes: name, kind, the pieces X goes through (their names, or the ids of the common cells)
@@ -34,7 +34,7 @@ FAMILIES = [("WALL", K_ONE, [arena.WALL]), ("OTHER WALL", K_ONE, [arena.WALL2]),
             ("QUICKSAND", K_ONE, four("sand")), ("ELECTRIC", K_ONE, ["shockH", "shockV"]), ("POLE", K_ONE, ["pole"]),
             ("VOLCANO", K_BIG, ["volcano0"]), ("BOILER", K_BIG, ["boiler0"]), ("CORAL", K_BIG, ["coral0"]), ("PYRAMID", K_BIG, ["pyramid0"]),
             ("CURRENT", K_ONE, four("current")), ("WHEEL", K_ONE, ["wheel0", "wheel1"]), ("TORCH", K_ONE, ["torch"]), ("PENGUIN", K_ONE, ["penguin"]),
-            ("CRATE", K_ONE, ["push"])]
+            ("CRATE", K_ONE, ["push"]), ("PASSAGE", K_PASS, ["pass"] * 2)]
 MENU = ["TEST", "SAVE", "THEME", "SOFT", "FOES", "LAYOUT", "RANDOM", "MIRROR", "CLEAR", "EXIT"]
 MESSAGES = dict(ROOM="NO ROOM FOR IT HERE", KEEP="THIS PLACE STAYS FREE", START="SOMEBODY STARTS HERE", FOES="6 ENEMIES AT MOST",
                 UNDO="NOTHING TO UNDO", SAVED="STAGE SAVED", UNSAVED="NOT SAVED! EXIT AGAIN?", NOFOE="PLACE AN ENEMY FIRST",
@@ -42,6 +42,30 @@ MESSAGES = dict(ROOM="NO ROOM FOR IT HERE", KEEP="THIS PLACE STAYS FREE", START=
 CASTS = ["BALLOMS", "BALLOMS AND CO", "POTS, CLOWNS", "ROBOTS", "MUNCHIES", "HOPPERS", "UFOS, HORNS", "SPRINGS, POTS", "PIKARINS", "RED MECHS",
          "HORNS, UFOS", "MIXED"]
 MIRRORS = ["OFF", "LEFT-RIGHT", "UP-DOWN", "BOTH"]
+# the same lists in Portuguese and Spanish (the menu's names: 8 letters at most, its values 15, a line 27)
+OTHER = {
+    "FAM": (["PAREDE", "OUTRA PAREDE", "BLOCO MACIO", "CHÃO", "SEM BLOCO MACIO", "INÍCIO", "INIMIGO", "ESTEIRA", "INVERTE ESTEIRA", "ACELERA ESTEIRA",
+             "MOLA", "PORTAL", "SETA", "SETA GIRATÓRIA", "MOITA ABERTA", "MOITA", "IGLU", "INTERRUPTOR DE LUZ", "PÓLVORA", "ÍMÃ", "DINAMITE", "EXPLOSIVO",
+             "PISO DE FORÇA", "GRADE", "GELO FINO", "GÊISER", "AREIA MOVEDIÇA", "ELÉTRICO", "POSTE", "VULCÃO", "CALDEIRA", "CORAL", "PIRÂMIDE", "CORRENTEZA",
+             "RODA", "TOCHA", "PINGUIM", "CAIXOTE", "PASSAGEM"],
+            ["PARED", "OTRA PARED", "BLOQUE BLANDO", "SUELO", "SIN BLOQUES", "INICIO", "ENEMIGO", "CINTA", "INVIERTE CINTA", "ACELERA CINTA",
+             "RESORTE", "PORTAL", "FLECHA", "FLECHA GIRATORIA", "ARBUSTO ABIERTO", "ARBUSTO", "IGLÚ", "INTERRUPTOR DE LUZ", "PÓLVORA", "IMÁN", "DINAMITA",
+             "EXPLOSIVO", "SUELO DE FUERZA", "REJILLA", "HIELO FINO", "GÉISER", "ARENA MOVEDIZA", "ELÉCTRICO", "POSTE", "VOLCÁN", "CALDERA", "CORAL",
+             "PIRÁMIDE", "CORRIENTE", "RUEDA", "ANTORCHA", "PINGÜINO", "CAJA", "PASO"]),
+    "MENU": (["TESTAR", "SALVAR", "TEMA", "BLOCOS", "INIMIGOS", "MODELO", "SORTEAR", "ESPELHO", "LIMPAR", "SAIR"],
+             ["PROBAR", "GUARDAR", "TEMA", "BLOQUES", "ENEMIGOS", "MODELO", "AZAR", "ESPEJO", "LIMPIAR", "SALIR"]),
+    "MSG": (["NÃO CABE AQUI", "ESTE LUGAR FICA LIVRE", "ALGUÉM COMEÇA AQUI", "NO MÁXIMO 6 INIMIGOS", "NADA PARA DESFAZER", "FASE SALVA",
+             "NÃO SALVOU! SAIR MESMO?", "COLOQUE UM INIMIGO ANTES", "INIMIGO PERTO DE 1P-4P", "ALGUÉM ESTÁ PRESO", "UM INÍCIO SEM ABRIGO"],
+            ["NO CABE AQUÍ", "ESTE LUGAR QUEDA LIBRE", "ALGUIEN EMPIEZA AQUÍ", "6 ENEMIGOS COMO MÁXIMO", "NADA QUE DESHACER", "FASE GUARDADA",
+             "¡SIN GUARDAR! ¿SALIR?", "PON UN ENEMIGO ANTES", "ENEMIGO CERCA DE 1P-4P", "ALGUIEN ESTÁ ENCERRADO", "UN INICIO SIN REFUGIO"]),
+    "CAST": (["BALLOMS", "BALLOMS E CIA", "POTES, PALHAÇOS", "ROBÔS", "MUNCHIES", "SALTADORES", "OVNIS, CHIFRES", "MOLAS, POTES", "PIKARINS", "RED MECHS",
+              "CHIFRES, OVNIS", "MISTURADO"],
+             ["BALLOMS", "BALLOMS Y CÍA", "POTES, PAYASOS", "ROBOTS", "MUNCHIES", "SALTARINES", "OVNIS, CUERNOS", "RESORTES, POTES", "PIKARINS", "RED MECHS",
+              "CUERNOS, OVNIS", "MEZCLA"]),
+    "MIR": (["NÃO", "LADO A LADO", "CIMA-BAIXO", "AMBOS"], ["NO", "LADO A LADO", "ARRIBA-ABAJO", "AMBOS"]),
+    "HELP": (["LR PEÇA A PÕE B TIRA X GIRA"], ["LR PIEZA A PON B QUITA X GIR"]),
+}
+WIDEST = dict(FAM=24, MENU=8, MSG=27, CAST=15, MIR=15, HELP=28)
 BOXY = 4
 STATE, PAGES = 0x306480, 0x306500           # battery RAM
 
@@ -73,7 +97,7 @@ def tables():
         ids = [pid(n) for n in ids]
         shown = (ids + [ids[0]] * 4)[:4]
         fams += bytes([kind, len(ids)] + shown + [at["FAM"] + f, 0])
-        if kind in (K_ONE, K_BIG):
+        if kind in (K_ONE, K_BIG, K_PASS):
             for v, i in enumerate(ids):
                 for k in range(9 if kind == K_BIG else 1):
                     famof[i + k], varof[i + k] = f, v
@@ -134,14 +158,29 @@ def data(base):
     for name, b in tabs:
         defs[name] = f"${base + len(out):06X}"
         out += b
-    words = []
+    words, seen = [], {}
+    strings = list(strings)
+    for k in range(len(texts.LANGS) - 1):           # (every language's whole list one after another)
+        mine = strings[:at["NONE"] + 1]
+        for name, lists in OTHER.items():
+            first = at[name]
+            size = min([v for v in at.values() if v > first]) - first
+            if len(lists[k]) != size or max(len(s) for s in lists[k]) > WIDEST[name]:
+                raise BuildError(f"creator: {name} in {texts.LANGS[k + 1]}: {size} texts of {WIDEST[name]} letters at most")
+            mine[first:first + size] = lists[k]
+        strings += mine
     for s in strings:
+        if s in seen:
+            words.append(seen[s])
+            continue
+        seen[s] = base + len(out) & 0xFFFF
         words.append(base + len(out) & 0xFFFF)
         if any(ch not in GLYPHS for ch in s):
             raise BuildError(f"creator: no letter for {s!r}")
         out += bytes(GLYPHS.index(ch) for ch in s) + b"\xFF"
     defs["T_STR"] = f"${base + len(out):06X}"
     out += struct.pack(f"<{len(words)}H", *words)
+    defs["NSTR"] = str(at["NONE"] + 1)
     defs.update({f"STR_{k}": str(v) for k, v in at.items() if k != "FAM"})
     return bytes(out), defs
 
@@ -195,7 +234,7 @@ def apply(rb, syms):
     defs.update({f"S_{k}": str(battle_menu.S[k]) for k in ("STAGE", "SLOT", "NEW", "ERASE")})
     n = len(GLYPHS)
     defs.update(DATA0=f"${base & 0xFF0000:06X}", GFX_FONT=str(len(ft)), T_COLORS=f"${col:06X}", NFAM=str(len(FAMILIES)), NS=str(SLOTS), MROWS=str(len(MENU)),
-                K_BIG=str(K_BIG), K_START=str(K_START), K_FOE=str(K_FOE), CASTS=str(len(CASTS)), BOXY=str(BOXY), GN=str(n), G_CORNER=str(2 * n),
+                K_BIG=str(K_BIG), K_START=str(K_START), K_PASS=str(K_PASS), P_PASS=str(gm.ID["pass"]), K_FOE=str(K_FOE), CASTS=str(len(CASTS)), BOXY=str(BOXY), GN=str(n), G_CORNER=str(2 * n),
                 G_ARROW=str(GLYPHS.index(">")), DIGIT0=str(GLYPHS.index("0")), C_STAGE=str(battle_menu.C["STAGE"]), MW="$7FFCA0",
                 A_LABEL=f"${battle_menu.A_LABEL:02X}", A_VALUE=f"${battle_menu.A_VALUE:02X}", A_SEL=f"${battle_menu.A_SEL:02X}")
     runs, syms = asar.assemble_into(rb.d, ASM, defs)

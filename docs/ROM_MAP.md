@@ -712,8 +712,9 @@ a table of `JML`s (`mdtable.ENTRY`, `!MD_<NAME>` in every source).
   Sun Mask keeps its speed: not ported); 3-8 three more (HARDCORE one).
 * SB5 saves again on the way out of GAME OVER (modes 8 / 9, script op at `$C0:48CA`): `no_save` (`$C0:48D6`) stops it on HARDCORE.
 * Boss Rush (GAME MODES' fourth item once the campaign is cleared): picker, then its window (4 difficulties, three best times, L / R
-  = hard bosses once HARD is cleared); stages 1-6, 1-7, 2-6, 2-7, 3-7, 3-8 in a row, life / bombs / fire / speed 5/4/4/3, 4/3/3/2, 1/2/2/1,
-  1/1/1/0, given again after a defeat (the stage again, the time runs on); nothing saved in the files.
+  = hard bosses once HARD is cleared), its own song (`menu_song` track 2 with `!BRUSH` set -> key `$E4`, `midi_song.RUSH_VERSION` a / b / c); stages 1-6, 1-7, 2-6, 2-7, 3-7, 3-8 in a row, life / bombs / fire / speed 5/4/4/3, 4/3/3/2, 1/2/2/1,
+  1/1/1/0; the party's defeat ends the run on every difficulty: back to the Boss Rush window (Unity). The clock is in the HUD's tab; nothing saved in the files.
+  Locked, its title item is shown darker; choosing it refuses and tells how to open it.
 * Unlocks (`features/achievements.py` CATALOG, 13 entries): Mecha = 1-6 on HARD, Miner and the Boss Rush = the campaign, Kamikaze, hard bosses and
   HARDCORE = the campaign on HARD, Cossack = on HARDCORE, Grampa = Boss Rush EASY, Bookworm = Boss Rush HARD under 10:00, NIGHTMARE = Boss Rush HARD, Big Bomber = NIGHTMARE,
   Tiny = the cheat, Bonsaber = the Boss Rush on NORMAL (Unity: its Endless mode). Lady and
@@ -748,17 +749,53 @@ One engine for Battle Mode (Unity's 24 stages x 5 layouts), the made rooms (the 
     `arena._obj_blocks`. A snowball rests on a soft block of its own, put once the scatter is over.
   - 24 push blocks (`gm_slide`): one cell away from the fire, if that cell is free. Its enemies (`arena.CASTLE`) are the campaign's:
     one kind a layout (OBJ colors), fewer where 4 players fell under 50 fps.
+  - Who walks: SB5's belts' step (`$8F` = `$2813`) read the way of rails and arrows too and pushed walkers back: set only with belts, and
+    `ar_way` (`$C4:281A`) answers 0 on a rail / an arrow. Canopies: only the pillars of the grid under them are walls.
+  - 9 / 12 mine carts: `arena.carts` (Unity's ways, `tools/battle_carts.py`) -> `T_CARTS`, walked by `ar_step` (`$C4:41CC`): 1.5 s a ride / 0.5 s a leg;
+    the button waits for the cart.
+  - What falls (`asm/arena2.asm`, region `arena.FAR`; `!ST` = `$7F:3400`, 16 things of 4 bytes): 2, 10-4, 11-4 bombs (mark 2 s, three at a time on
+    10-4 / 11-4 by Unity's `SalvoTarget`), 19 volcanoes' rocks (5, 3 s in the air), 22's and the rocket blocks' (`rocketK`, 23 / 24) rockets. Sprites: set 8 sheet
+    `$42` / colors `$41` (`arena.falls`). A blast of range 0 went on to the next wall in SB5 (`$C5:1E13`): `ar_arm`, now its own cell only.
+  - 18: the fuse waits for a bomb on the socket (`st_laid`, `$C5:189E` takes it), then a cell a frame, again every 5 s.
+  - Springs: the match's start clears `$1152` bit `$20`: `st_run` puts one back a frame (`!SPRS`). Flights = `ar_fly` (`$C4:3E5F`) and `ar_hop`
+    (`$C4:3F27`): 4 = a random cell up to 3 free steps away, off the screen, 48 frames; geysers / springboards = 4 cells the way held, round the edges, 45 frames.
+  - Portals: clockwise (`st_exit`); a bomb on one comes out of the next, thrown 3 cells toward the one after it (`st_bombs`; `$C5:24CA` A = a bomb's
+    cell -> cell `$A6`, `$C5:2500` A = its cell, `$A5` = way: the boxing glove's throw).
+  - Shocks: each pair of poles by itself (`!SK`), 5-10 s then every 8-14 s, balls blinking 1 s, 2 s on. Thin ice: first step cracks, the second sinks it when left.
 * The end of a match = script `$C6:77FE` (mode 5, score board); `$7E:35C2` the winner. `won` (`asm/battle_menu.asm`) keeps the stage in battery RAM
   `$30:7FA0`; stages 11-24 open as in Unity (`battle_menu.LOCKS`, `is_open`; campaign clears through `BM_PASS`).
 * Songs (`battle_menu` MUSIC): SB2's three battle songs and SB3's, native (`sb1_music.STAGES` keys `$D0-$D3`), SB5's A / B. SB3's needs two stand-in
   samples (`stand=`: 16 fit, it has 18). SB1's and SB4's battle songs of Unity are not there.
+* `tools/battle_gimmick_check.py [stage | stage-layout ...] [--tests=walk,...]`: every free cell of Unity's drawings walked with pads, and each mechanism's
+  rules and times (`tools/mesen/battle_tests.lua`).
 * Tools: `tools/mesen/arena_shot.lua` (pictures, seats' cells, bytes, fps of any layout; env in its header), `tools/arena_check.py`, `rounds_check.py`.
 
 ## Battle menus (`features/battle_menu.py`, `asm/battle_menu.asm`)
 
-Mode 4, op `FF 1A EE $10-$15`. SINGLE OR TAG -> PLAYER SELECT -> the picker -> TEAM MEMBERS (tag) -> RULE CONFIG -> STAGE SELECT -> its 5 layouts ->
-SPECIFIC SETTINGS (handicap, items, START); B goes back one step. Choices `!CFG` = `$7F:EFB0` (`battle_menu.C`), kept until the power goes. SB5's awards still
-follow a match. After the 24 stages the carousel offers the creator's Battle stages.
+Mode 4, op `FF 1A EE $10-$18` (mode 5's end screens: `$16-$18`). SINGLE OR TAG -> PLAYER SELECT -> the picker -> TEAM MEMBERS (tag) -> RULE CONFIG ->
+STAGE SELECT -> its 5 layouts -> SPECIFIC SETTINGS (handicap, items, START); B goes back one step. Choices `!CFG` = `$7F:EFB0` (`battle_menu.C`), kept until
+the power goes. After the 24 stages the carousel offers the creator's Battle stages.
+
+* Backgrounds (`tools/sb6/menubg.py`, a port of Unity's MenuBackgroundGenerator, `assets/menubg`): the checker in two colors that swap by CGRAM, the
+  see-through frame (color math), the titles drawn in Unity's fonts at the build, one set a language.
+* Rules: DOMINO (`la_roll` in `asm/louie_abilities.asm`: a bomb a kicked bomb meets rolls on), COM LEVEL by its name, and the rest as Unity's BattleModeRules.
+* Thumbnails (`features/battle_minis.py`): a stage's layout drawn from 8 x 8 icons, one a metatile (rails, belts, portals ...), the stage's number over it.
+* The VRAM queue (`$0355` / `$0357`): advance `$0357` only after the entry's data is written (the NMI may come between); `$85` in the
+  entry's mode byte = a column (VMAIN).
+
+## Battle: a round, the HUD, the end of a round
+
+* Start (`features/battle_round.py`, `asm/battle_round.asm`): SB5's start jingle is gone. The round is held by SB5's own pause (`$1D1D`), 20 % darker, while the
+  fanfare and 3, 2, 1 play, then "start"; a `1P`.. cursor goes from each human's HUD portrait to their bomber and sways. The song is asked for at the end
+  (`$C0:0CED`): a test must wait for the countdown.
+* HUD (`features/battle_hud.py`, `asm/battle_hud.asm`): Unity's BattleModeHud, a panel a seat (portrait with its expressions, the 9 items), teams' colors,
+  the clock's tab (`$C5:0C3E`). `hud_load`'s Battle branch in `asm/hud.asm` is not run any more.
+* End (`features/battle_win.py`, `asm/battle_win.asm`): the score board, VICTORY!, DRAW and TIME UP! as Unity's, in mode 5 (its own record). Songs: SB4's
+  score board and victory (`sb1_music` `score4`, `vic4`, `tools/sb3_song.py` `sb4`: SB4's driver is SB3's family; song request `$C0:0394`, sets `$C0:0190`, songs
+  `$DA:17D2`, samples `$DA:2118` / `$DA:2238`, sequences at ARAM `$4300`, directory `$5300`, tunings `$5400`) and SB1's draw jingle; the winner's voice = group 3 ids 5-13.
+* REVENGE (`features/battle_cart.py`, `asm/battle_cart.asm`): one cart for everybody, only the head of who rides it; state `$7F:F010`.
+* Mine carts (9, 12) sound: SB5's Battle set `$21` has its cart's sound (`ar_cart`).
+* Sudden death starts at 1:00 left (`$7E:625C` not 0: `$C5:044D`), at 0:40 with no option set.
 
 ## Themes, score bar
 
@@ -773,6 +810,38 @@ the sheet). In a battle the seats own OBJ palette slots 1-5, the castle's foes a
 
 GAME MODES -> STAGE CREATOR. 12 stages in battery RAM (`$30:6480-$71FF`; `$6500` = the draft, slot n at `$6500 + 256 n`). A stage = a made room + its starts, so
 it is played by the arenas' engine, as a Battle stage or a Normal Game one (exit in the middle). `tools/creator_check.py`.
+
+PASSAGE (Unity's StageEdgePassages): a piece (`gimmicks` "pass") placed at both ends of a row or a column, 8 at most. `ar_grid` opens the border beside it
+(id "passB", floor); `st_pass` (`asm/arena2.asm`, state `$7F:34D0-$7F:3524`): a seat in an opening that pushes outward comes out of the other one (`gm_move`), so does a
+rolling bomb (`$C5:24CA`), and a blast goes on there with what is left of its range. The first hard block in front of either end (sudden
+death) shuts both; who is still in one dies (the owner's rule; Unity pushes them in). COMs and enemies do not use it.
+`gm_move` clears `$1152` bit 3 (a bomber) of the cell left: it stayed set after a portal, and bombs stopped in front of that portal for good.
+
+## Languages (`features/language.py`, `asm/language.asm`, `tools/sb6/texts.py`)
+
+OPTIONS -> LANGUAGE: English, Portuguese, Spanish (Unity's GameTextDatabase, `tools/unity_texts.py` -> `assets/texts.json`; no Japanese: no kana in our fonts).
+Battery RAM `$30:7F60` = the value, `$7F61` its complement; `JSL !MD_LANG` -> A (M / X 8-bit, the high byte of A is junk: mask it before `TAX`).
+
+* Arrangements: `arr_ptr` at `$C0:002C` (SB5's drawer) swaps an id's picture: set 5 archive 4 (the title), set 4 `$E0` (the stage label: FASE w-s, `ARR_STAGE` 18, `LN` 19).
+* Windows (difficulty, Boss Rush, save files): `FF 1A F3 n` ops `$38` keep, `$39` the cursor on the language, `$3A`, `$40-$43`. Picker titles / hints: `pk_langs` (a blob
+  a language). Pause: a table of rows a language (`features/pause.py` WORDS). World map: MUNDO over ZONE's BG3 tiles. Creator: one string list a language.
+* Left in English: GAME OVER (CONTINUE / END), PUSH START / TIME UP! of the stage HUD, ROUND n, the stages' names.
+* `asar`: in 16-bit code write `ldy.w #!DEFINE`: a define in decimal assembles as 8 bits.
+
+## Attract demo (`features/demo.py`, `asm/demo.asm`)
+
+32 s on the title without a pad: in turn a stage of Worlds 1-3 with the Normal Game's HUD, or one of Battle's 24 stages and 5 layouts with the Battle HUD;
+four COMs, characters and colors at random (locked ones too). SB5's began at the same place (`$C5:6EF3`). Saves and achievements are not touched. `qa_check.py demo`.
+
+## Credits (`features/credits.py`, `asm/credits.asm`)
+
+Unity's EndCredits3Edited.png behind the roll (the title's tile fit), then the stages' % (Unity's: 100, 103 on HARD, 105 on HARDCORE) and the achievements
+obtained; packed, opened at `$7F:1000`. The file select's % reaches 100 once 3-8 is cleared.
+
+## Achievements shown in the game (`asm/achievements.asm`, suite `note`)
+
+What a stage, a campaign, a Boss Rush or a battle unlocks is shown at once on a black screen (mode `$0B` with its own state), then the game goes on: gate at
+`$C0:313F`. 27 entries (Unity's Battle stages 11-24 too). LifeUp = sound RAM `$9000-$B8E0`, `FIGHT_SFX[0x0B]`.
 
 ## Packed graphics (`tools/sb6/pack.py`, `tools/sb6/features/unpack.py`, `asm/unpack.asm`)
 
@@ -900,7 +969,8 @@ HUD: `hud_load` runs before the stage init, so it opens its own block (`!UNPACKH
   NMI then turns the screen on before the hooks after `$C0:04E0` run, and
   their VRAM writes are lost; `asm/pause.asm` waits for `$0355` = `$0357`.
   A hook's own DMAs can also start inside the VBlank and end past it:
-  `pause_nmi` tests `$4212` bit 7 before each part (the pause's frame /
+  `pause_nmi` tests `$4212` bit 7 before each part (and `room`, line < 253, before the 7 text rows: a DMA each since the languages, they ran into
+  the picture on 3-1's first paused NMI) (the pause's frame /
   STAGE / text rows, and at the resume the blank rows and the stage's BG3
   tiles back, which went in at lines 2-9 before). The HUD's redraw after a
   pause / the stage load is queued in 4 parts, one per check (`full_part`).
@@ -1906,7 +1976,7 @@ HUD: `hud_load` runs before the stage init, so it opens its own block (`!UNPACKH
   (priority 2, `Z3_PRIO`) and Unity's WorldMapPassingStars star (slot 68, 2 px a frame, every 3-7 s, `$C0:1DC4` random);
   a planet whose frame changed is sent by the NMI (`z3_nmi`, one planet a frame: 4 tile rows of DMA); leaving ZONE3
   hides the slots once (SB5's builder leaves unused slots as they are). Markers = `world3.markers()`: each stage's
-  flag on its planet (3-7 / 3-8 on 3-6's ship). Music: request group 0 id 4 (set `$2A` song 3) in mode 3 -> SB3's own
+  flag on its planet (3-7 / 3-8 on the left / right end of 3-6's ship). Music: request group 0 id 4 (set `$2A` song 3) in mode 3 -> SB3's own
   planet map song (`sb1_music.STAGES` mode 3 "w3map3": its music id 3, played from its own
   sequence since 2026-12-13 (`NATIVE`, `assets/sound/sb3_planets.bin`: its pans, slides and pitch envelopes), with its echo (`SONG_ECHO`: EVOL `$15`, EDL 3, EFB `$60`; the
   voices with op `E6`); `sb1m_song` takes song 3 when `$1031` = 3; the owner rejected the
@@ -2151,9 +2221,10 @@ HUD: `hud_load` runs before the stage init, so it opens its own block (`!UNPACKH
   grid, pedestal = `door`, 2 cores, set 4 archive / palette ids `$FC-$FF`, `$E0-$E3`, themes `$31-$34`; SB5's own scripts minus
   `world3._room3_drops`), 3-1's rule (`asm/w3stage.asm` KIND 2 + gimmicks `asm/w3gim.asm`, chosen by `gim_defs` / `iglu_defs` /
   `elec_defs`). Enemies are stage-local (`sb1_enemies.LOCAL_KINDS`, types `$4E-$5E`, set 8 archives `$40-$47`, palettes `$3F` /
-  `$40` per stage: `LOCTAB` / `LPALTAB` in asm/bombers.asm), one routine `sb6_w3e` (asm/w3en.asm: dive / hop / strike / shock);
+  `$40` per stage: `LOCTAB` / `LPALTAB` in asm/bombers.asm), one routine `sb6_w3e` (asm/w3en.asm: a state machine a kind);
   SB5 holds a stage's start for ever with more than 5 enemy kinds. SB3 IDs 14, 15, 16, 17 in stage order. Gimmicks:
-  3-3 geysers (SB5's launch physics, `$1152` bit `$20`, Unity spray kept outside reef tile reduction), water pushers (`gim_pads`, cells $32 and $87 between solid rotors), turbulence (BG1 / BG2 waving lines by HDMA 3 / 4), a school of fish (4 pixels across and 1 up per tick) and bubbles from broken blocks (asm/ocean.asm);
+  3-3 geysers (SB5's launch physics, `$1152` bit `$20`, Unity spray kept outside reef tile reduction), water pushers (`gim_pads`, cells $32 and $87 between solid rotors), turbulence (BG1 / BG2 waving lines by HDMA 3 / 4), a school of fish (4 pixels across and 1 up per tick) and bubbles from broken blocks (asm/ocean.asm: 90 frames, 1 px a frame up to the HUD, blinking in their second half; SB5 leaves free OAM entries as they
+  were, so the last 8 are put off the screen each pass);
   3-4 quicksand (SB5's conveyors on `$1BB2`), sandstorm; 3-5 snow, igloo roofs (a bomb's centre flame on `IGT`: the roof as OBJ, OAM
   124-127, jumps 2 s; BG1 roof cells blanked meanwhile: `iglu_cell`); weather (`features/w3weather.py`): BG3 map rows 28-55, tiles
   `$1A0+`, HDMA 3 mode 3 on `$2111` (a 40-line period, scrolled by `wx_nmi`), only while the fight is on (`$0AEE & $7F`), map sent
@@ -2161,12 +2232,38 @@ HUD: `hud_load` runs before the stage init, so it opens its own block (`!UNPACKH
 * 3-6 (`$30`) uses SB5 ZONE 3-12 (mode `$36`). `sb1_stages.factory` decodes map `$33`, theme `$12`
   and archive/palette `$10` from the base ROM. Transparent pixels of soft tile 2 show floor tile 3 on BG2. The shared World 3 loader adds the two cores and the
   3x3 Bubble Chip pedestal. `world1.py` keeps the three original type 06 `FF F6` roots and their SB5
-  routine at `$C5:58FF`. The group 2 sound at `$C5:597B` uses resident ID 07 instead of ID 62
-  (the latter locks the SPC with this music bank). `sb1_enemies._factory_colors` combines the two
-  8-color palettes into stage-local set 8 palette `$3F` to leave a slot for Louies.
-  The rebuilt theme reserves conductor IDs `$2B` and `$3E`. Native enemy types
-  `$19` and `$1A` use starts adjusted for four players. The two music asset names identify the original
+  routine at `$C5:58FF`. Their sound is the stage's own SFX `$61`: group 2 ID 62
+  locks the SPC with this music bank.
+  The rebuilt theme reserves conductor IDs `$2B` and `$3E`. The two music asset names identify the original
   imports: 3-4 plays w36sb3 (ID 15), 3-6 plays w34sb3 (ID 17).
+* Enemies of 3-3 to 3-6 (`asm/w3en.asm`, `asm/w3fx.asm`, state in `asm/w3defs.asm`): Unity's controllers, kind by kind (times and
+  ranges in `LOCAL_KINDS`; speeds in 1/256 pixel a frame, `w24_step`). Shots (web, star, spear, rocket, snow, ball and chain, fire, shadow,
+  blast, the IceTower's 4 small ones 0.5 s after its death) are 8 places drawn by `fx_oam` after SB5's OAM builder from the enemies' own
+  sheets (`W3_FX`): no object, no OBJ page. Poses that do not fit 96 tiles are streamed (`stream`): unpacked in `$7F:1000-`, sent 4 tiles
+  at a time through SB5's VRAM queue (`$0355` / `$0357`), the two halves swapped once the queue has passed them. The small IceTowers
+  need no stream. SB5's own animation step may change a streamed actor's mapping on a pass when `st_tick` does not run (a broken jumper for a frame):
+  `st_fix` (JSL from `asm/oam.asm`) puts the shown pose's back just before the drawing. `%ek` leaves the flags of X, not of A.
+* 3-6's enemies are Unity's (Gurun, MechaBomb, Machinda, Dash: types `$5C`, `$5B`, `$5D`, `$5E`); SB5's `$19` / `$1A` are no longer there.
+* `$7E:012A` is 4 on every stage whoever plays (a seat may join): `e4_spawn` counts the seats' objects to leave the Fishman (3-3) and the
+  Faroh (3-4) out with 4 seats (42 / 41 fps with them, 54 / 56 without). 3-4's Crawler too (`coop4_check.py 2E`: 43 fps with it, 58 without). Known: `portal` `w3play` still finds one second at 43 fps in 3-4 (4 seats bombing while both cores open: the web's pieces); 3-5 49-54 fps. Before, nobody ever met them.
+  Checks: `qa_check.py portal --tag=w3foes`.
+
+* 3-3 .. 3-6 in Unity's colors (2027-01-01): `sb1_stages` `fit`: the pictures keep Unity's own 5-bit colors (`tools/unity_room3.py`
+  no longer cuts them to 3 palettes) and the build fits BG palettes 4-7 (`tools/sb6/palfit.py`: k-means over the 8 x 8 tiles, a color
+  dropped where it costs least; `_fit_stage` weights: cores 12, geysers / currents 6, pedestal 3, soft block 20, scenery with
+  only walls round it 0.25). BG palette 7 (CGRAM 112-127) was unused on these stages (the character select's leftovers, same in
+  the pause). Their roof archives go on into VRAM `$2000-$2FFF` (tiles `$200-$2FF`, `ROOF_MAX` `$150`: no map named them).
+  3-6: cores laid over SB5's floor by their own pixels (`factory` `overlay`), no scenery round them any more.
+* 3-6's belts: `$1BB2` / `$0F64` / `$8F` as 3-4's quicksand, `ROOM3[$30]["conv"]` = SB5's `FF 80 03` lists (`$80:ABFC` / `$80:AC19`) less
+  the belt ending under the pedestal (floor now: `BELT_OUT`); stripes = an animation group of 4 pictures, 12 frames each (Unity's
+  5 fps; SB5's color cycle 9 turned into tiles). Bombers and bombs ride at SB5's 0.5 px a frame (Unity: 1.25 tiles / s); as in
+  Unity, enemies do not.
+* 3-6's lightning (`world1.shock_timing`): SFX `$61` = Unity's Shock.mp3 (`sb1_music.WORLD3_SFX`), conductors lit 7 x 8 frames, 120 frames
+  of lightning, 10-18 s apart, each pair on its own (Unity: 1 s, 2 s, 10-20 s).
+* 3-5's igloos: Unity's TopIglu (order 10) is on the roof layer under IgluRoof (order 11); while a roof jumps its cells show their
+  ids without it (`roof_base`, `igc0` = [cell, id, id without the roof, quadrants]); the OBJ roof is the first OBJ then (`iglu_nmi`,
+  `$2102` / `$2103` = `$F8` / `$80` after the OAM DMA), over the bombers; SFX `$61` = RoofIgluFly.wav as the bounce starts. P1 / P2 start at
+  (7, 1) / (13, 3): Unity's World3RoomTwoTransition.
 
 * 3-7 (`$31`, SB5's 3-7: map `$2D` its own; `world3.BOSS3`) = SB6 Unity's 3-7 (World3HallStageSevenSequence): the Hall with the hard
   blocks its sequence drops (`tools/unity_hall37.py` -> `assets/stages/sb6_3-7_field.png`: rows 1-2 walls, SB5's pillars on rows
@@ -2175,13 +2272,33 @@ HUD: `hud_load` runs before the stage init, so it opens its own block (`!UNPACKH
   SB5's 24-byte list kept; `FF F2`: no random ones). The Pretty Bomber = SB5's rival (`FF 7B 01`, `FF 7C 03 7 5 5`: seat 4,
   character 5's AI and stats tables, type 08 root `00` as 2-6's) drawn as character 11 (`bombers.BOSS_CHARS` / `BOSS_STAGES`,
   `tools/boss_sheet.py 11` -> `assets/bombers/char11_*` from PrettyBomber.png, `bomber_ours` `BOSSCH2`, `world1.asm` `boss_row`
-  `!BOSSTAB2`). Rival 5 of `rival_pal` / `rival_stats` takes 6 hits and has fire 5, three search bombs, no kick and
+  `!BOSSTAB2`). Rival 5 of `rival_pal` / `rival_stats` takes 3 hits (Unity 6; the owner) and has fire 5, three search bombs, no kick and
   Battle's NORMAL AI. `e4_boss_check` (asm/coop.asm) makes it a boss stage (the rival in slot 4, P3 / P4
-  two cells beside P1 (5, 11) / P2 (9, 11)). Its record (world1.chain, `world3.STAGE_ROOTS`): no door; a type 04 root `FF 1A F6 10`
+  two cells beside P1 (5, 9) / P2 (9, 9): Unity's row, one above the Hall's). Its record (world1.chain, `world3.STAGE_ROOTS`): no door; a type 04 root `FF 1A F6 10`
   starts `boss_end` (asm/world1.asm): once seat 4 is dead (`$15A2` bit 7) and its object gone, `$1D50` = 0 (SB5's clear:
   `$1D1A` bit 6, the clear flag at the end), `world3.BOSS_END` frames later `w3_exit`, `$1031` = the Hall, `$1D1E` = 4. SB5's
   death task never lowers `$1D50` for a rival. Music uses SB3 ID 18 (`w37sb3`). Pretty uses search on all three bombs with a 138-tick fuse.
-  `qa_check.py portal` `s31_boss3`.
+  `qa_check.py portal` `s31_boss3` (also three real hits).
+* 3-7 and 3-8 are fought in the Hall (2027-01-01, `features/w3fight.py`, `asm/w3fight.asm`; Unity's World3HallStageSevenSequence):
+  no black screen, no STAGE w-s, no start jingle / voice / shield, their song at once.
+  Field: `sb1_stages` `family`: both stages use the Hall's archive, metatiles and field colors (`build_member`; their blocks are the
+  Hall's `variants`; the field in two palettes, `_two_palettes`, as BG palette 6 is the Venus's in 3-8); only the map, palettes 2 / 3 and the archive's entry
+  are theirs. 3-7's burning block = `sb6_3-7_burn.png` (Unity's Destructible_2-3 over the Hall's floor; see-through pixels showed the blue backdrop).
+  Held load: `closing` (asm/w3hall.asm, state 4) takes the portals away, sets `$7F:F01C` = 1; the NMI hook at `$C0:F403` copies the OAM shown and its
+  tiles (VRAM -> `$7F:1000-$2BFF` -> OBJ tiles `$0C0`, `$140`, `$180-$1FF`, which no stage load writes) and leaves CGRAM / OAM alone from then on
+  (`$80`). Meanwhile no fade (`$C1:084B`), no forced blank (`$C0:0642`), the PPU shadows kept (`$C0:31C9`), no map clear (`$C5:39D3`), the
+  LZ decoder's output (`$C0:1B86`) to VRAM `$1000-$5FFF` read but not sent (the same tiles), the rest through the VRAM queue in 1 KB pieces; the HUD stays
+  (asm/hud.asm). The fade-in task (`$C1:0838`) ends it in one frame. ~190 frames of still picture (the song's upload is most of it), 0 dark frames (184 / 201 before).
+  Start: `map_draw` (`$C0:357B`) draws the Hall's floor, `$1052` loses the blocks on pass 1 and gets each back as it lands; 45 frames a fall, 135 from the first to the last
+  (Unity's diagonals), OBJ page = one of `$1D00+13..15` once SB5 frees them (pass ~24), OBJ palette 3 borrowed and put back. The seats dance from row 10 to 9 (`dance`, their
+  objects placed before the OAM builder). 3-7: the magic ellipse, she comes up, 363 passes in all; 3-8: `$7F:FB04` = 1 (what the start jingle did) at pass 35, so that the
+  Venus's part starts once all is down (pass 213): first the Pretty Bomber comes up through the magic ellipse (`asm/venus.asm` `o_rise`, pictures
+  `venus.rise_cells`, 3 x `!RISE` + 9 frames, her palette set again: the blocks' fall had put another back over it), then the Venus comes down and the beam takes her. From a black screen (Boss Rush, a retry) the same start, the chip's parts by `chip_show`.
+  Sounds: a landing = command `$29` (a bomb's bounce), 7-8 frames apart; the entrance = SFX `$61`, Unity's World3HallBossEntrance (`sb1_music.FIGHT_SFX`, in
+  the sound RAM its song leaves), in 3-8 also `$62-$64` the Venus's tornado, ice and invocations; her death = 1-7's clown's explosion every 16 frames.
+  3-7's end: no death sound, she falls, sinks back into the ellipse, leaves the search bomb item. `qa_check.py hallfight`; fps 56 / 59 (coop4), ~33 for a second while 64 blocks fall with four Louies.
+* Search bombs hover 6 px (1 up and down) over their cell, their shadow on the ground (`features/search_shadow.py`, `asm/search_shadow.asm`, hook `$C0:0B5D`): four times SB5's
+  quarter shadow tile, at ground height while thrown, none while carried.
 * Stage voices (2026-12-21): a ring's head of "start" is no longer a copy per stage: its list holds raw entries
   `[length, ARAM, ROM long]` after its end word (then `00 00`), sent by `vs_reset` with Hudson's raw mode as `sb1m_song`'s
   shared blocks: the blocks of 'start''s image but the last (the same bytes), then that last one (its own END / LOOP flags,
@@ -2190,18 +2307,21 @@ HUD: `hud_load` runs before the stage init, so it opens its own block (`!UNPACKH
 * 3-8 (stage `$6C`, SB5's zone 4 boss arena: its field on BG1, BG2 free; 2026-12-21): Unity's Stage_3-8 room
   (`sb1_stages` "sb6_3-8": pillars on even cells 2-12 x 2-10, the pit in the middle, theme `$36`, archive / palette `$E5`,
   no soft block: `world3.DROP_OPS`), its record `world3.VENUS` (op `FF 1A F6 0B` as 2-7's, `world3.BOSSES`), music
-  SB3 ID 19 (`w38sb3`). Unity's Freezer Venus = kind 2 of 2-7's engine (`!CKIND` = 2, `v_*` / `vp_*` in
-  asm/sb1_enemies.asm; body type `$5F` "venusbody", OBJ sheet `sb6_venus_fx` = set 8 archive `$48`, stage-local palette
-  `$3F` through `pal_stage`): 8 BG2 pictures of 96 x 96 (`tools/venus_assets.py` -> `assets/enemies/sb6_venus*.png`:
-  Opening3 / Hurt0 / DollCast4 / Cast4 / Cast0 / DollCast2 / Opening1 / Closed0), cut by `sunmask.sun_bg(VENUS,
-  VENUS_TILES)`: 98 tiles merged to 74 (the most alike of one palette, flips too, weighted per drawn pixel so that the
-  sparkles stay), 5142 bytes in one bank (`VEN_REGION`, read with DB = `!VSDB`). It comes down and blinks as the Sun
-  Mask, then flies (`VSPD`) to a spot (`v_dest`: over the nearest seat, else 2-5 columns away; rows `VROW0` = 5 to 11:
-  its picture rises 84 px over its ground point, higher the HUD hides it; never on a pillar), casts in turn its
-  tornado (the heart's slot, `VTV` / `VTVD`, kills on touch, gone in flames), four dolls and its ice (6 shots of `VIVX` / `VIVY`, gone
-  on a block); flames on its body (`!VFRAD` / `!VFOFF` = 28 px over its shadow) hit it, 10 hits (`VHP`); after a hit
-  it flies to a new spot (`sp_hurt`). Hold P1 L+R on entry for 14 HP and Queen Oyobee below 7 HP (ice and homing crowns). Its death (as the Sun Mask's, no Magnet Bomber) -> `$1031` = 7: the credits.
-  `qa_check.py boss38`.
+  SB3 ID 18 as 3-7 (2027-01-01; ID 19 is SB3's final boss. ID 18 = the song every planet boss's script asks for, `75 12 00` at `$C6:3593`, `35EC`, `3635`, `367E`, `36C7`, `371D`). Unity's Freezer Venus / Queen Oyobee = `asm/venus.asm`
+  (rewritten 2027-01-01, `!CKIND` = 2 of 1-7's / 2-7's block, body type `$5F`; its head comment lists the phases and Unity's numbers).
+  - Pictures: 37 of 96 x 128 at most on BG2 (22 hers, 15 the queen's, `tools/venus_assets.py`, `features/venus.py`) in the stage's unpacked block;
+    `v_pic` keeps two buffers of 96 tiles and sends only the tiles that change (the next picture ahead). BG palettes 3, and 7 for the queen.
+  - OBJ: her sheet (one page) + one of 4 sets in pages 12-14 (`v_set`: entrance, dolls, queen, death; raw in ROM), page 15 is lent to the Louies
+    (`lend_w1`, `!objmax` = 14: with 4 Louies there is no other page). Her sprites are the LAST of OAM, without 2-7's rotation: a full line drops its first
+    sprites (34 tiles, fetched from the last). Rotated to the front, ice and tornado lost up to 11 of 16 lines beside four seats and their bombs,
+    and were white / gray on a white floor: the "invisible ice". The tornado is drawn in two blues (Unity: two grays), its harmless trail in gray.
+  - Her ground point starts at y -8 (BG2's line past the mask): at -48 the picture wrapped round to the bottom lines. `v_place` does not call `$C3:4CFC`.
+  - Hit and touch = Unity's 14 x 8 px at her feet (old: 28 px higher, on her body). 11 hits (HARD 14, HARDCORE 12).
+  - Tornado: cell by cell on the free cells (`t_best`), turns back at a bomb, ends in a flame, on a player, after 6 s. Ice: over the pillars, gone off the floor (Unity).
+  - Queen (HARD, or P1's L + R in the entrance; below half the hits): ice wave, snow, crown on a path of dots shown 0.7 s (every other dot each frame).
+    A frozen seat's pads are emptied by `ven_pads` (from `intro_pads`).
+  - Less than Unity: 4 snowflakes follow the players (6), no snowfall, no own cast sounds, the crown's tip under the HUD on row 3.
+  `qa_check.py boss38`. Its death -> `$1031` = 7: the credits.
 * Credits (mode 7, SB5's freed Password; `tools/sb6/features/credits.py`, `asm/credits.asm`; 2026-12-21): SB6 Unity's
   ending text (63 lines: titles green, headings yellow, names white; + the SNES version's lines) in PressStart2P 8 x 8
   (2bpp, shadowed), BG3 only (map `$4000`, chr `$5000`), rolled 1 px every 2 frames (`ROLL`), each 8-px row written as it
@@ -2809,9 +2929,9 @@ player has P1 (and P2's spawn) in SB5's middle cell (7,9), 5 cells below
   `$1D1A & $38`; DB = `$84`): the stage's list = the (`$102F` - `$0C`)th of
   `$C4:E5C7`, items while `$0E1F` (soft blocks to scatter, saved / restored)
   lasts; runs over the stage's first frames (the QA fixtures' frames 1-2).
-  World 1 (`features/stage_items.py`, `asm/stage_items.asm`): `$C5:3FEF`
-  jumps to its own lists (one of each item, any player count); Battle and
-  the other stages keep SB5's. Item effects: 7 vest = `$170A` 960 frames of
+  Every Normal Game stage (`features/stage_items.py` `ITEMS`, `asm/stage_items.asm`): `$C5:3FEF`
+  jumps to our lists (one of each, any player count: bomb, fire, skate and the
+  stage's own items of SB6 Unity). Item effects: 7 vest = `$170A` 960 frames of
   invincibility, 8 clock = every enemy actor (5-`$17`) frozen, `$0E20` =
   `$3C0` frames.
 * Bomb slots (20, `$C5:1A68` / `$C5:1B28` allocate): `$0E2C` object, `$0E40`
@@ -2828,7 +2948,7 @@ player has P1 (and P2's spawn) in SB5's middle cell (7,9), 5 cells below
   abilities `$C5:1C1C` (type 0 animations 1 normal, 2 remote, 3 pierce, 4
   mine (first bomb only in SB5), 5 search bomb; table `$C5:81EE`, mappings
   `$85:8000`). Mine: `$C4:3072` (first bomb), set up `$C4:3093`.
-* Magnet bomb (`features/magnet.py`, `asm/magnet.asm`): ability `$20` /
+* Magnet bomb (`features/magnet.py`, `asm/magnet.asm`; a stage's rival, seat 4 of 1-6 / 2-6 / 3-7, pulls it too, never an arena's seat 4): ability `$20` /
   item `$0F` (SB5's mine) = SB6's magnet bomb; no mine is made any more
   (`$C4:3072` jumps over the call, SB5's mine setup `$C4:3093-$C4:30C2` is
   freed); like the search bomb only its owner's first bomb out (`$1752` = 1
@@ -3045,6 +3165,8 @@ The full list with sizes is generated in `build/sb6.map`.
 
 ## Known 4-player failures
 
+* 2027-01-02: 3-3 (`coop4_check.py`) has one second at 45-49 fps, 3-4 (`portal` `w3play`) one at 41-52 and 3-5 up to three at 40-50, all while the cores / the Bubble Chip
+  open with 4 seats bombing; the other seconds 51-60. Battle layouts: 120 of 120 over 50 fps with 4 bombers when nothing else runs on the PC.
 * 3-3 (`portal`): 48-49 fps in the second in which the room opens (frame 1019) in about 1 start of 5, 50+ in the others; 2-1 (`coop4_check.py`): 48 in about 4 runs of
   10 (52-57 in the others). Same with the ROM that still had the Roguelike and Endless modes (2026-12-31).
 * 3-1, 4 players bombing (`coop4_check.py`): the lowest second depends on where the bombs fall: 41-59 fps over builds and bomb rhythms (also before the

@@ -5,11 +5,12 @@
 --   fps     main loop passes ($C0:0B4A) per 60 frames, worst window after the initial forced blank
 --   louie   frames in which an egg could not appear for lack of colors (asm/louies.asm louie_egg_ok: no Louie
 --           palette (slot set $FF) and no free slot 3-7)
---   shared  frames (from 312 on: the screen is lit on every stage) in which P3/P4 show another seat's colors (palette slot 1/2, c0_palfail)
+--   shared  frames (once the fade-in is over, or from 360 on) in which P3/P4 show another seat's colors (palette slot 1/2, c0_palfail)
 -- Result: one line to COOP4_OUT.
 local STG = tonumber(os.getenv("COOP4_STAGE") or "0D", 16)
 local OUTF = os.getenv("COOP4_OUT") or "build/coop4.txt"
 local ENDF = tonumber(os.getenv("END") or "1500")
+if STG == 0x31 or STG == 0x6C then ENDF = ENDF - 450 end   -- (stage_test.lua counts their start, this does not)
 local BOMB = tonumber(os.getenv("COOP4_BOMB") or "60")   -- frames between bombs, 0 = none
 local WALK = os.getenv("COOP4_WALK") or "0123"           -- seats the test moves (the others: stage_test's MOVES for P1)
 local function r(a) return emu.read(a, emu.memType.snesWorkRam) end
@@ -84,6 +85,8 @@ emu.addEventCallback(function()
   end
   if not st and forced and mode == STG then st = f end
   if not st then return end
+  -- 3-7 / 3-8: their start (asm/w3fight.asm !FP) does not count
+  if (STG == 0x31 or STG == 0x6C) and r7(0xF020) ~= 0 and f - st > 238 then st = f - 238 end
   local k = f - st
   if SHOTS[k] then local h = io.open(OUTF .. "_" .. k .. ".png", "wb") h:write(emu.takeScreenshot()) h:close() end
   if k > 260 then
@@ -102,7 +105,7 @@ emu.addEventCallback(function()
     if not ok then louie = louie + 1 end
     for seat = 2, 3 do
       local o = r(0x17FA + seat)
-      if k >= 312 and o < 0x80 and r(0x06DF + o) < 3 then
+      if (r(0x0300) & 0x80 == 0 and r(0x0300) & 15 == 15 or k >= 360) and o < 0x80 and r(0x06DF + o) < 3 then
         shared = shared + 1
         shared_at[#shared_at + 1] = string.format("%d:%d:%d:%02X", k, seat, r(0x06DF + o), r(0x15A2 + seat))
       end
@@ -123,7 +126,7 @@ emu.addEventCallback(function()
     -- Core rooms add !BIAS until the gate opens (asm/w3stage.asm).
     if STG >= 0x2B and STG <= 0x30 and enemies >= 0x40 then enemies = enemies - 0x40 end
   end
-  if not snapk and (r(0x1D50) > 0 or k == 240) then snapk = k + 60 end   -- (the map is filled ~50 frames later)
+  if not snapk and ((STG ~= 0x31 and STG ~= 0x6C and r(0x1D50) > 0) or k == 240) then snapk = k + ((STG == 0x31 or STG == 0x6C) and 10 or 60) end   -- (the map is filled ~50 frames later)
   if k == snapk then                                    -- start state for the spawn-safety rule (tools/coop4_check.py)
     local t = {}
     for i = 0, 255 do t[#t + 1] = string.format("%02X", r(0x1052 + i)) end

@@ -311,8 +311,8 @@ def apply(rb, sound_dir, cache_dir):
             "CMD_CORNER": f"${CMD_CORNER:02X}", "CMD_ENEMY": f"${CMD_ENEMY:02X}", "CMD_DEATH": f"${CMD_DEATH:02X}",
             "STREAM_SET": f"${STREAM_SET:02X}", "SB1M_SONG": f"${SB1M_SONG:02X}",
             "CHEER_STAGE": "$67"}
-    from . import portal_sfx
-    psize = 1 + 4 * len(portal_sfx.STAGES + portal_sfx.ROLL_STAGES + (0x2D,))
+    from . import portal_sfx, sb1_music
+    psize = 1 + 4 * len(portal_sfx.STAGES + portal_sfx.ROLL_STAGES + tuple(sb1_music.WORLD3_SFX) + tuple(sb1_music.FIGHT_SFX))
     ptab = rb.alloc("bulk", bytes([0xFF]) * psize, "World 1 portal sound: stage -> entries list (filled by sb1_music)")
     defs.update(PORTAL_TAB=f"${ptab:06X}", CMD_PORTAL=f"${portal_sfx.CMD:02X}")
     from . import voice_sfx
@@ -325,7 +325,7 @@ def apply(rb, sound_dir, cache_dir):
                 VS_GATE=voice_sfx.GATE_CLIP, GATE_STAGE=f"${voice_sfx.GATE_STAGES[0]:02X}", GATE_STAGE2=f"${voice_sfx.GATE_STAGES[1]:02X}", GATE_STAGE3=f"${voice_sfx.GATE_STAGES[2]:02X}", GATE_STAGE4=f"${voice_sfx.GATE_STAGES[3]:02X}", GATE_STAGE5=f"${voice_sfx.GATE_STAGES[4]:02X}", GATE_STAGE6=f"${voice_sfx.GATE_STAGES[5]:02X}", GATE_STAGE7=f"${voice_sfx.GATE_STAGES[6]:02X}", GATE_STAGE8=f"${voice_sfx.GATE_STAGES[7]:02X}", W3HALL="$33",
                 VS_END_SONG=f"${voice_sfx.END_SONG:02X}", VS_END_KEY=f"${voice_sfx.END_KEY:02X}",
                 VS_END_ST1=f"${voice_sfx.END_STAGES[0]:02X}", VS_END_ST2=f"${voice_sfx.END_STAGES[1]:02X}",
-                VS_END_ST3=f"${voice_sfx.END_STAGES[2]:02X}", VS_END_ST4=f"${voice_sfx.END_STAGES[3]:02X}",
+                VS_END_ST3=f"${voice_sfx.END_STAGES[2]:02X}", VS_END_ST4=f"${voice_sfx.END_STAGES[3]:02X}", VS_END_ST5=f"${voice_sfx.END_STAGES[4]:02X}",
                 VS_AHEAD=voice_sfx.AHEAD, VS_BEHIND=voice_sfx.BEHIND, VS_TAIL=voice_sfx.TAIL, VS_CH=voice_sfx.CH,
                 VS_VSTART=voice_sfx.VSTART, VS_VACK=voice_sfx.VACK, VS_VEND=voice_sfx.VEND, VS_WAIT=voice_sfx.WAIT)
     for name, data in lists.items():

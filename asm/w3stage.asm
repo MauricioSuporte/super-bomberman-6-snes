@@ -81,6 +81,20 @@ org !ORG
 !XT   = $7FE1B6               ;   its HDMA 3 table (12 bytes)
 !WC   = $7FE107               ; the water: its frame (48 a round), scratch
 !WC2  = $7FE10C
+; 3-5's igloo roofs (asm/w3gim.asm iglu_tick)
+!IGS = $7FE1C2                  ; 0 at rest, 1 its tiles going, 2 jumping
+!IGW = $7FE1C3                  ; which igloo
+!IGP = $7FE1C4                  ; its OBJ page
+!IGU = $7FE1C5                  ; tile pairs sent (8)
+!IGF = $7FE1C6                  ; (word) its frame
+!IGQ = $7FE1C8                  ; (word) scratch
+!IGE = $7FE1CA                  ; (word) scratch
+; its snowball (asm/w3gim.asm sb_*)
+!SBS = $7FE1CC                  ; 0 its two soft blocks to put, 1 at rest, 2 rolls, 3 gone
+!SBM = $7FE1CD                  ; the cells of its row it made burn (bit 0 column 10, bit 1 column 11)
+!SBY = $7FE1CE                  ; (word, 1/256) its middle: 16 x row
+!SBA = $7FE1D0                  ; its OBJ palette x 2 (attributes)
+!IGO = 124                      ; OAM entries !IGO-!IGO+3
 !RE   = $7FFDFD               ; (word) the end of its frame's ripples
 !SLOT = 112                   ; OAM slots !SLOT .. !SLOT+7 (the clown's / Sun Mask's range: not on this stage)
 !CRL  = !CRBANK<<16
@@ -750,8 +764,10 @@ endif
 if !IGLU
     jsr iglu_cell
     bcc +
+    lda.l !IGE
+    tax
+    lda.l igc0+2,x
     plx
-    lda #$00
     rtl
 +
 endif
@@ -806,7 +822,12 @@ quads:
 if !IGLU
     jsr iglu_cell               ; (an igloo's roof away: asm/w3gim.asm)
     bcc +
-    lda #$00
+    phx
+    lda.l !IGE
+    tax
+    lda.l igc0+3,x
+    plx
+    ora #$00
     rts
 +
 endif
@@ -850,12 +871,25 @@ endif
     jsl $C0420A
     lda.l $7E1031
     cmp #!STAGE
-    bne .out
+    beq +
+    rtl
++
     phx
     ldx $AE
     jsr quads
-    beq .none
-    sta.l !RQ
+    bne +
+    plx
+    rtl
++   sta.l !RQ
+if !IGLU
+    jsr iglu_cell
+    bcc +
+    lda.l !IGE
+    tax
+    lda.l igc0+2,x
+    bra ++
++
+endif
     lda.l !STEP
     cmp #$02                    ; (2-4: opened)
     bcs +
@@ -904,9 +938,7 @@ endif
     lda [$99],y
     sta.l $7F0C00,x
 +   sep #$30
-.none:
     plx
-.out:
     rtl
 
 ; ---- the Bubble Chip's crash ----
@@ -1015,6 +1047,7 @@ if !KIND == 1
     jsr leap_oam                ; the volcanoes' flames
 elseif !KIND == 2
     jsr gim_oam                 ; (the stage's gimmicks)
+    jsl !W3FX                   ; the enemies' shots (asm/w3fx.asm)
 else
     bne +
     jsl !WTICK                  ; the seats in the water (asm/w3water.asm)
@@ -1368,6 +1401,9 @@ endif
 +
 if !WX
     jsr wx_nmi                  ; the sand / snow layer's data, its scroll
+if !IGLU
+    jsr iglu_nmi
+endif
 endif
 if !HEAT
     lda.l !HC                   ; the heat's wave: a line down every !HSTEP frames

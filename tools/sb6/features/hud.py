@@ -75,6 +75,8 @@ TAB_PAL = 6                             # CGRAM 24-27: 1 dark red, 2 red, 3 whit
 # VRAM / layout
 BG2_TILE0 = 0xD0                        # BG2 tiles $D0-$F9 (BG1/BG2 characters at word 0)
 BG2_TILES = 42
+MAX_HEARTS = 7                          # (the HUD's block in $7F has room for that many numbered hearts)
+T_HEARTS = (0xF7, 0xFA, 0xFB, 0xFC)     # each seat's heart with its number (P1's = the icon's tile; $FA-$FC: no map of any stage shows them)
 BG3_CHR = 0x5000
 BG3_LOW = 0x01                          # BG3 tiles may go down to here (SB5's HUD tiles below $59)
 HUD_MAP = 0x3C00                        # lower screen of BG2's HUD map ($0369 = $3A: $3800, 32 x 64)
@@ -139,7 +141,7 @@ HEAD_REC = 1 + HEAD_MAP                 # tile palettes (bit per tile), map: (pa
 # HudBase colors -> BG3 palette 1 entries (the blue inside = 0: BG2's blue)
 BG3_OF = {(8, 8, 16): 1, (48, 48, 48): 1, (66, 97, 0): 2, (90, 223, 0): 3}
 
-# seat records (asm/hud.asm build_rec): act, fire (out: blink phase), speed, bombs, bomb type icon, power-ups x 6
+# seat records (asm/hud.asm build_rec): act, fire (out: blink phase), speed, bombs, bomb type icon, hearts, power-ups x 5
 REC = 11
 
 
@@ -538,7 +540,15 @@ def build(base_rom, p1):
             c[digit_mask(d)] = w
             dyn_src.append(encode_4bpp(cell_tile(c, BLUE[p])))
         dyn_pal.append(p)
-    t["dyn_src"] = b"".join(dyn_src)                    # 3 kinds x 10 tiles (fire, speed, bombs)
+    p, idx = quantize_pic(_load(ICONS[I_HEART - 1]), pals)      # kind 3: the heart, its number from 2 hearts on (Unity's currentLife > 2)
+    for d in range(1, MAX_HEARTS + 1):
+        c = idx.copy()
+        if d >= 2:
+            c[digit_mask(d)] = _white(*pals[p])
+        dyn_src.append(encode_4bpp(cell_tile(c, BLUE[p])))
+    if T_HEARTS[0] != T_ICON + I_HEART - 1:
+        raise BuildError("hud: the heart icon's tile")
+    t["dyn_src"] = b"".join(dyn_src)                    # 3 kinds x 10 tiles (fire, speed, bombs), the hearts 1-7
     for seat in range(4):
         for k in range(3):
             n = T_DYN + 3 * seat + k
@@ -551,6 +561,7 @@ def build(base_rom, p1):
     def word(n):
         return n | pal[n] << 10
     t["icon_words"] = [word(T_BLANK)] + [word(T_ICON + k) for k in range(len(ICONS))]
+    t["icon_words"] += [n | pal[T_HEARTS[0]] << 10 for n in T_HEARTS]      # index 13 + seat
     t["head_words"] = [[word(T_HEAD + 4 * s + i) for i in range(4)] for s in range(4)]
     t["dyn_words"] = [[word(T_DYN + 3 * s + k) for k in range(3)] for s in range(4)]
     t["bg2_rows"] = [[word(T_BLANK)] + [word(T_TOP)] * 30 + [word(T_BLANK)]] + [[word(T_BLANK)] * 32 for _ in range(3)]
@@ -635,7 +646,7 @@ def seat_words(t, seat, rec, head_bits=0):
         return [blank] * 7, [blank] * 7
     h = [w & ~0x1C00 | (head_bits >> i & 1) << 10 for i, w in enumerate(t["head_words"][seat])]
     d, iw = t["dyn_words"][seat], t["icon_words"]
-    return [h[0], h[1], d[0], d[1], iw[p0], iw[p1], iw[p2]], [h[2], h[3], d[2], iw[bt], iw[p3], iw[p4], iw[p5]]
+    return [h[0], h[1], d[0], d[1], iw[13 + seat] if p0 else iw[0], iw[p1], iw[p2]], [h[2], h[3], d[2], iw[bt], iw[p3], iw[p4], iw[p5]]
 
 
 def record(act, fire, speed_word, bombs, ab, f167a, hearts, frame=0, lives=1):
@@ -649,7 +660,7 @@ def record(act, fire, speed_word, bombs, ab, f167a, hearts, frame=0, lives=1):
     bt = I_REMOTE if ab & 0x01 else I_PIERCE if ab & 0x10 else I_SEARCH if ab & 0x40 else I_MAGNET if ab & 0x20 \
         else I_NORMAL
     kick = I_KICK if ab & 0x02 else I_BPASS if not f167a & 0x40 else 0
-    return (1, clamp(fire), speed, clamp(bombs), bt, I_HEART if hearts else 0, 0 if f167a & 0x20 else I_WPASS,
+    return (1, clamp(fire), speed, clamp(bombs), bt, min(hearts, MAX_HEARTS), 0 if f167a & 0x20 else I_WPASS,
             I_FULL if fire >= 8 else 0, kick, I_PUNCH if ab & 0x08 else 0, I_GLOVE if ab & 0x04 else 0)
 
 
@@ -688,8 +699,8 @@ def render(t, p1, recs, lives, p0=HUD_P0, picks=None, backdrop=None):
         c, r = t["seat_col"][s], rows[SEAT_BG1[s]]
         r[1][c:c + 7], r[2][c:c + 7] = a, b
         if rec[0]:
-            for k, v in enumerate((rec[1], rec[2], rec[3])):
-                pics[T_DYN + 3 * s + k] = decode_4bpp(t["dyn_src"][32 * (10 * k + v):32 * (10 * k + v) + 32])
+            for k, v in enumerate((rec[1], rec[2], rec[3], max(rec[5], 1) - 1)):
+                pics[T_HEARTS[s] if k == 3 else T_DYN + 3 * s + k] = decode_4bpp(t["dyn_src"][32 * (10 * k + v):32 * (10 * k + v) + 32])
 
     def layer(rs, shift):
         img = np.full((HUD_LINES, 256), -1, np.int32)
@@ -788,7 +799,7 @@ def apply(rb, base_rom, preview=None):
             "BLKOFF": ",".join(f"blockw+{2 * a}" for a in blkoff),
             "BLKV": ",".join(f"${BG3_MAP + 32 * BG3_ROW0 + c:04X}" for c, _ in BG3_COLS),
             "BLKN": ",".join(f"{2 * n}" for _, n in BG3_COLS),
-            "DYNV": f"${16 * T_DYN:04X}",
+            "DYNV": f"${16 * T_DYN:04X}", "MAXH": str(MAX_HEARTS), "HEARTV": ",".join(f"${16 * n:04X}" for n in T_HEARTS),
             "BG3MN": str(64 * BG3_ROWS), "BG3ROWS": str(BG3_ROWS), "VOFS2": f"${VOFS2:04X}", "VOFS3": f"${VOFS3:04X}", "VOFS1": f"${VOFS1:04X}",
             "HOFS1": f"${HOFS1:04X}", "WINL": str(WIN[0]), "WINR": str(WIN[1]), "BLUER": str(P0[0] & 31), "BLUEG": str(P0[0] >> 5 & 31), "BLUEB": str(P0[0] >> 10 & 31),
             "PURPLE": f"${PURPLE:04X}", "PURPLEA": f"${0x7E2910 + 2 * PURPLE_ENTRY:06X}",

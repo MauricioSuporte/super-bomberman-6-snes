@@ -30,7 +30,7 @@ WORLD n - nn becomes STAGE n-m.
 import os
 import struct
 
-from .. import asar
+from .. import asar, texts
 from ..rombuild import BuildError
 from ..romlib import off
 
@@ -57,6 +57,7 @@ LETTERS = {
     "A": ["######", "######", "##..##", "##..##", "##..##", "##..##", "######", "######"] + ["##..##"] * 6,
     "G": ["######", "######", "##..##", "##....", "##....", "##....", "##.###", "##.###", "##..##", "##..##",
           "##..##", "##..##", "######", "######"],
+    "F": ["######", "######", "##....", "##....", "##....", "##....", "#####.", "#####."] + ["##...."] * 6,
     "E": ["######", "######", "##....", "##....", "##....", "##....", "#####.", "#####.", "##....", "##....",
           "##....", "##....", "######", "######"],
     "R": ["#####.", "######", "##..##", "##..##", "##..##", "##..##", "#####.", "#####.", "##..##", "##..##",
@@ -107,14 +108,22 @@ FONT = {
     "W": ["XX...XX", "XX...XX", "XX...XX", "XX.X.XX", "XXXXXXX", "XXX.XXX", "XX...XX"],
     "Y": ["XX..XX", "XX..XX", "XX..XX", ".XXXX.", "..XX..", "..XX..", "..XX.."],
     "?": [".XXXX.", "XX..XX", "....XX", "...XX.", "..XX..", "......", "..XX.."],
+    "V": ["XX..XX", "XX..XX", "XX..XX", "XX..XX", "XX..XX", ".XXXX.", "..XX.."],
+    "C": [".XXXX.", "XX..XX", "XX....", "XX....", "XX....", "XX..XX", ".XXXX."],
+    "Í": ["...XX.", "..XX..", "XXXXXX", "..XX..", "..XX..", "..XX..", "XXXXXX"],
+    "Ã": [".XX.X.", "X.XX..", ".XXXX.", "XX..XX", "XXXXXX", "XX..XX", "XX..XX"],
+    "¿": ["..XX..", "......", "..XX..", ".XX...", "XX..XX", "XX..XX", ".XXXX."],
     ">": ["XX....", "XXXX..", "XXXXXX", "XXXXXXX", "XXXXXX", "XXXX..", "XX...."],
 }
 TOP_ROWS = 4                # stroke rows 0-3 in color 3, 4-6 in color 2
 
-MAIN = ["RESUME", "RETURN TO WORLD MAP", "RETURN TO TITLE"]
-QUESTIONS = ["RETURN TO WORLD MAP?", "RETURN TO TITLE SCREEN?"]
-ALT = "RETURN TO MENU"
-ANSWERS = ["NO", "YES"]
+# per language: the list, its two questions, the list's second line in Battle and the creator, the answers
+WORDS = {
+    "en": (["RESUME", "RETURN TO WORLD MAP", "RETURN TO TITLE"], ["RETURN TO WORLD MAP?", "RETURN TO TITLE SCREEN?"], "RETURN TO MENU", ["NO", "YES"]),
+    "pt": (["CONTINUAR", "VOLTAR AO MAPA", "VOLTAR AO TÍTULO"], ["VOLTAR AO MAPA?", "VOLTAR AO TÍTULO?"], "VOLTAR AO MENU", ["NÃO", "SIM"]),
+    "es": (["CONTINUAR", "VOLVER AL MAPA", "VOLVER AL TÍTULO"], ["¿VOLVER AL MAPA?", "¿VOLVER AL TÍTULO?"], "VOLVER AL MENU", ["NO", "SÍ"]),
+}
+SCREENS = 13
 
 
 def glyph_tile(rows):
@@ -169,7 +178,7 @@ def frame_tiles():
 
 
 def build_tables():
-    """-> (2bpp tiles, screens: 8 x NROWS rows of 32 BG3 words, little-endian, frame words, window box).
+    """-> (2bpp tiles, rows of 32 BG3 words, little-endian, each once, the rows of every language's SCREENS, frame words, window box).
 
     Screens: 0 blank, 1-3 main list (item 0-2 selected), 4-5 world map question (NO / YES), 6-7 title
     question (NO / YES)."""
@@ -200,29 +209,36 @@ def build_tables():
             put(rows, row, col, text, pal)
         return b"".join(struct.pack("<32H", *r) for r in rows)
 
-    screens = [screen([], framed=False)]
+    screens = []
 
     def main(texts):
         for sel in range(len(texts)):
             lines = [(2 * i, OPT_COL, t, PAL_SEL if i == sel else PAL_TEXT) for i, t in enumerate(texts)]
             lines.append((2 * sel, OPT_COL - 2, ">", PAL_SEL))
             screens.append(screen(lines))
-    main(MAIN)
-    for q in QUESTIONS + [None]:
-        if q is None:                       # Battle, the stage creator (asm/pause.asm !alt): 8-10, 11-12
-            main([MAIN[0], ALT, MAIN[2]])
-            q = ALT + "?"
-        for sel in range(2):
-            col = 16 - (len(q) + 1) // 2
-            ans = 15
-            lines = [(0, col, q, PAL_TEXT)]
-            lines += [(2 + 2 * i, ans, a, PAL_SEL if i == sel else PAL_TEXT) for i, a in enumerate(ANSWERS)]
-            lines.append((2 + 2 * sel, ans - 2, ">", PAL_SEL))
-            screens.append(screen(lines))
+    for lang in texts.LANGS:
+        items, questions, alt, answers = WORDS[lang]
+        screens.append(screen([], framed=False))
+        main(items)
+        for q in questions + [None]:
+            if q is None:                       # Battle, the stage creator (asm/pause.asm !alt): 8-10, 11-12
+                main([items[0], alt, items[2]])
+                q = ("¿" if lang == "es" else "") + alt + "?"
+            for sel in range(2):
+                col = 16 - (len(q) + 1) // 2
+                ans = 15
+                lines = [(0, col, q, PAL_TEXT)]
+                lines += [(2 + 2 * i, ans, a, PAL_SEL if i == sel else PAL_TEXT) for i, a in enumerate(answers)]
+                lines.append((2 + 2 * sel, ans - 2, ">", PAL_SEL))
+                screens.append(screen(lines))
+    if len(screens) != SCREENS * len(texts.LANGS):
+        raise BuildError("pause: not SCREENS screens a language")
+    cut = [s[i:i + 64] for s in screens for i in range(0, len(s), 64)]
+    each = list(dict.fromkeys(cut))
     top = [BLANK] * 32
     top[LEFT:RIGHT + 1] = [fw["tl"]] + [fw["t"]] * (RIGHT - LEFT - 1) + [fw["tr"]]
     box = (8 * LEFT + INSET, 8 * RIGHT + 7 - INSET, 8 * TOP + INSET, 8 * BOTTOM + 7 - INSET)
-    return tiles, b"".join(screens), struct.pack("<32H", *top), fw, box
+    return tiles, b"".join(each), bytes(each.index(r) for r in cut), struct.pack("<32H", *top), fw, box
 
 
 def hdma_table(box):
@@ -260,20 +276,20 @@ def apply(rb):
     # DMA can hang the console). Measured: the NMI's end comes <= 5 lines after the last entry's start.
     rb.patch(0xC004F2, bytes.fromhex("C9 04 01"), bytes([0xC9, QUEUE_LAST_LINE & 0xFF, QUEUE_LAST_LINE >> 8]),
              "NMI: the VRAM queue's last entry starts by line 250 (the NMI ends inside the vblank: HDMA init at line 0)")
-    tiles, screens, top, fw, box = build_tables()
+    tiles, screens, numbers, top, fw, box = build_tables()
     ntiles = len(tiles) // 16
     if FIRST_TILE + ntiles > 0x200 or len(tiles) > 0x500:
         raise BuildError("pause: glyphs past BG3 tile $1FF")
     blank = struct.pack("<32H", *[BLANK] * 32)
     hdma = hdma_table(box)
-    blob = tiles + screens + top + blank + hdma
+    blob = tiles + screens + top + blank + hdma + numbers
     data = rb.alloc(["free_c7_sheets", "stream_ee", "obj_f7", "free_c8_sheets", "bulk"], blob, "pause menu: BG3 glyphs, frame, text rows, window HDMA")
     if data >> 16 != (data + len(blob) - 1) >> 16:
         raise BuildError("pause: tables across a bank (one DMA source bank)")
     from . import world3
     region = rb.regions["bulk"]
     defs = {"ORG": f"${region.cursor:06X}", "GLYPHS": f"${data:06X}", "GLYPHBYTES": str(len(tiles)),
-            "SCREENS": f"${data + len(tiles):06X}", "SCRBYTES": str(32 * 2 * NROWS),
+            "SCREENS": f"${data + len(tiles):06X}", "SCRROWS": f"${data + len(blob) - len(numbers):06X}", "NROWS": str(NROWS), "NSCR": str(SCREENS),
             "GLYPHVRAM": f"${BG3_CHR + 8 * FIRST_TILE:04X}", "ROWVRAM": f"${BG3_MAP + 32 * ROW0:04X}",
             "TOPROW": f"${data + len(tiles) + len(screens):06X}",
             "BLANKROW": f"${data + len(tiles) + len(screens) + 64:06X}",

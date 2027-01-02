@@ -4,7 +4,7 @@
     python tools/modes_check.py [case ...]          (also run by tools/qa_check.py, suite "modes")
 
 One player from the title on (the 4-player rules: suite "rules" of tools/qa_check.py), one Mesen run a case, at the same time:
-  locks     a new cartridge: no BOSS RUSH in GAME MODES, HARDCORE refused, the cursor starts on NORMAL
+  locks     a new cartridge: the BOSS RUSH shown and refused, HARDCORE refused, the cursor starts on NORMAL
   easy      a death is back at once, lives without end, enemies as on NORMAL
   normal    a defeat starts the stage again, lives without end
   hard      enemies with one hit more and 1.5 times as fast; 3 defeats, then GAME OVER with CONTINUE; the file's difficulty comes
@@ -28,7 +28,7 @@ ROM = os.environ.get("SB6_ROM", os.path.join(ROOT, "build", "Super Bomberman 6.s
 OUT = os.path.join(ROOT, "build", "qa", "modes_")
 BIT = A.BITS
 PLACE = 0x42                                             # SRAM: the first file's place ($FF = empty)
-ALL = (1 << len(A.CATALOG)) - 1
+ALL = (1 << 13) - 1                  # every one of the first 13 (the Battle stages' own are not in this block)
 LOADOUT = ((5, 4, 4), (4, 3, 3), (1, 2, 2), (1, 1, 1))    # Boss Rush: life, bombs, fire on EASY / NORMAL / HARD / NIGHTMARE (Unity's)
 RUSH = (0x67, 0x68, 0x26, 0x6A, 0x31, 0x6C)              # 1-6, 1-7, 2-6, 2-7, 3-7, 3-8
 
@@ -107,11 +107,12 @@ def case(name, plan, flags=0):
     return lambda f: CASES.setdefault(name, (plan, flags, f))
 
 
-@case("locks", TITLE + GAMES + "get n 7E1037 1\npress up\nwait 15\nget i 7E1032 1\npress down\nwait 15\n" + PICK
+@case("locks", TITLE + GAMES + "get n 7E1037 1\npress up\nwait 15\nget i 7E1032 1\nshot menu\npress a\nwait 40\nshot locked\nwait 110\nshot after\nget lm 7E1036 1\nget li 7E1032 1\nget lb 7FFCA3 1\npress down\nwait 15\n" + PICK
       + "press a\nwait 80\npress a\nwait 60\nget it 7E1032 1\n" + down(2) + "get it2 7E1032 1\npress a\nwait 60\nget m 7E1031 1\n"
       "get it3 7E1032 1\nget p 7FFCA2 1\n")
 def _(g, ok):
-    ok("GAME MODES has three items (no BOSS RUSH) while the campaign was never cleared", g["n"][0] == 2 and g["i"][0] == 2, f"{g['n'][0]} {g['i'][0]}")
+    ok("GAME MODES shows the BOSS RUSH before the campaign was cleared", g["n"][0] == 3 and g["i"][0] == 3, f"{g['n'][0]} {g['i'][0]}")
+    ok("... A on it: still in GAME MODES on it", g["lm"][0] == 5 and g["li"][0] == 3 and g["lb"][0] == 0, f"{g['lm'][0]} {g['li'][0]}")
     ok("the difficulty page starts on NORMAL", g["it"][0] == 1, f"item {g['it'][0]}")
     ok("HARDCORE can be pointed at, not chosen, before a HARD clear", g["it2"][0] == 3 and g["it3"][0] == 3 and g["m"][0] == 3,
        f"item {g['it2'][0]} -> {g['it3'][0]}, mode {g['m'][0]:02X}")
@@ -158,8 +159,8 @@ def _(g, ok):
 
 
 # 1-6's first duel and the other rivals: $1662 + 4 (hits left - 1); 1-7, 2-7, 3-8: asm/sb1_enemies.asm !CHITS
-HITS = [0, 8, 2, 10, 5, 10]
-HARD_HITS = [1, 10, 3, 12, 6, 13]
+HITS = [0, 8, 2, 10, 2, 11]
+HARD_HITS = [1, 10, 3, 12, 3, 14]
 
 
 def rush_plan(diff_downs, hard=False, toast=False):
@@ -171,9 +172,10 @@ def rush_plan(diff_downs, hard=False, toast=False):
         if st == 0x67:                                  # (1-6 has two more duels in the same stage: the last one's end)
             p += "poke 7E102F 6B\npoke 7E1031 0D\nwait 2\n"
         p += WIN + "wait 80\n"
-    return p + ("until 7E1031 FF 03 900 back\nwait 200\nget rank 7FFCAD 1\nget end 7FFCA9 3\nsram s 1F10 80\nsram f1 0 512\n"
+    return p + ("until 7E1031 FF 0B 900 scene\n"        # (what it unlocks: the achievements' black screen first)
+                "until 7E1031 FF 03 900 back\nwait 260\nget rank 7FFCAD 1\nget end 7FFCA9 3\nsram s 1F10 80\nsram f1 0 512\n"
                 "get fl 7FFD82 2\nshot result\npress b\nuntil 7E1031 FF 04 600 picker\nuntil 7FFC00 FF 02 600 choosing\nwait 30\npress b\n"
-                + (f"until 7E1031 FF 02 600 title\nuntil 7E1036 FF 01 900 players\nwait 40\npress b\nwait 60\npress b\nwait 60\nuntil 7FFD85 FF 03 900 toast\nwait 20\nshot toast\nget toast 7FFD85 1\n" if toast else ""))
+                + (f"until 7E1031 FF 02 600 title\nuntil 7E1036 FF 00 900 menu\nwait 200\nget toast 7FFD85 1\n" if toast else ""))
 
 
 def rush_unlocks(diff, hard):
@@ -197,7 +199,7 @@ def rush_eval(diff, hard, new):
            f"rank {g['rank'][0]}, {best(g['s'], diff, hard)} / {frames(g['end'])}")
         ok("no save file touched", g["f0"] == g["f1"])
         if "toast" in g:
-            ok("back on the title its unlock's toast shows", g["toast"][0] == 3)
+            ok("back on the title no toast: it was shown after the run", g["toast"][0] == 0)
         want = {BIT[n] for n in new}
         got = {b for b in range(16) if flags_of(g) >> b & 1}
         ok(f"unlocks {', '.join(new)}", got == want, f"{sorted(got)} wanted {sorted(want)}")

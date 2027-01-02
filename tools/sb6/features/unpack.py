@@ -15,6 +15,7 @@ from ..romlib import off
 
 ASM = os.path.join(os.path.dirname(__file__), "..", "..", "..", "asm", "unpack.asm")
 HUD_SIZE = 0x3E00
+PART = 0x2800                           # bytes of a stage's block in a record, before packing
 HUD_BASE = UNPACK_END - HUD_SIZE
 SAVED = {}                              # label -> (raw, packed) bytes
 STAGE = {}                              # stage -> its block
@@ -36,7 +37,8 @@ def _regions(rb):
 def store(rb, regions, data, dest, label):
     """Allocates `data` packed; returns the defines' values (bank, source, destination)."""
     p = pack.compress(bytes(data))
-    a = rb.alloc(regions, p, f"{label} (packed, {len(data)} B in $7F:{dest & 0xFFFF:04X})")
+    regions = [regions] if isinstance(regions, str) else list(regions)
+    a = rb.alloc(regions + [n for n in _regions(rb) if n not in regions], p, f"{label} (packed, {len(data)} B in $7F:{dest & 0xFFFF:04X})")
     if (a & 0xFFFF) + len(p) > 0x10000:
         raise BuildError(f"unpack: {label} crosses a bank")
     SAVED[label] = (len(data), len(p))
@@ -79,7 +81,11 @@ def finish(rb):
     recs = []
     for st, data, base in [(0xFF, HUD, HUD_BASE)] + [(s, STAGE[s], UNPACK_BASE) for s in sorted(STAGE)]:
         name = "the HUD, every stage" if st == 0xFF else f"stage ${st:02X}: BG animations, bosses, Bubble Chip, weather"
-        recs.append((st, *store(rb, _regions(rb), data, base, name)))
+        parts = -(-len(data) // PART)                # (a big block: several records, each where there is room)
+        size = -(-len(data) // parts)
+        for i in range(parts):
+            recs.append((st, *store(rb, _regions(rb), data[size * i:size * (i + 1)], base + size * i,
+                                    name + (f", part {i + 1}" if parts > 1 else ""))))
     rows = " : ".join(f"db ${st:02X},{bank} : dw {src},{dst}" for st, bank, src, dst in recs)
     runs, syms = asar.assemble_into(rb.d, ASM, {"ROWS": rows})
     lo, hi = off(UNPACK), off(syms["end"])

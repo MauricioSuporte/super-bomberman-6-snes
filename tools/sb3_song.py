@@ -6,6 +6,8 @@ and samples (features/sb1_music.py NATIVE). Steps and pitfalls: .claude/skills/s
     python tools/sb3_song.py find FILE.mid|.wav   the captured ids that sound like it, best first
     python tools/sb3_song.py extract ID NAME      the whole song: assets/sound/sb3_NAME.bin + build/sb3/NAME.wav
     python tools/sb3_song.py info NAME            instruments, samples (size, rate played at, what a lower rate cuts), ops
+
+`sb4` as the first argument: Super Bomberman 4 (J)'s songs (ids 0-25, build/sb4, assets/sound/sb4_NAME.bin).
 """
 import collections
 import glob
@@ -17,15 +19,20 @@ from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
-OUT = os.path.join(ROOT, "build", "sb3")
+GAME = "sb4" if sys.argv[1:2] == ["sb4"] else "sb3"
+if GAME == "sb4":
+    del sys.argv[1]
+ROM, REQUEST, IDS = {"sb3": ("Super Bomberman 3*.smc", "0xC007A1", range(1, 36)),          # the game's music request (A = id)
+                     "sb4": ("Super Bomberman 4 (Japan).sfc", "0xC00394", range(26))}[GAME]
+OUT = os.path.join(ROOT, "build", GAME)
 MESEN = os.environ.get("MESEN", "D:/sb6-tools/mesen/Mesen.exe")
 IMAGE = (0x0800, 63488)               # what sb1_music reads of the sound RAM
 HZ = 2048000
 
 
 def play(song, name, frames):
-    rom = glob.glob(os.path.join(ROOT, "Super Bomberman 3*.smc"))[0]
-    env = dict(os.environ, SB3_OUT=os.path.join(OUT, name), SB3_ID=str(song), SB3_FRAMES=str(frames))
+    rom = glob.glob(os.path.join(ROOT, ROM))[0]
+    env = dict(os.environ, SB3_OUT=os.path.join(OUT, name), SB3_ID=str(song), SB3_FRAMES=str(frames), SB3_REQ=REQUEST)
     subprocess.run([MESEN, "--testrunner", rom, os.path.join(ROOT, "tools", "mesen", "sb3_song.lua")], env=env,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=300)
 
@@ -134,7 +141,7 @@ def info(name):
     import numpy as np
     from sb6 import brr
     from sb6.features import sb1_music as M
-    image = open(os.path.join(ROOT, "assets", "sound", f"sb3_{name}.bin"), "rb").read()
+    image = open(os.path.join(ROOT, "assets", "sound", f"{GAME}_{name}.bin"), "rb").read()
     aram = bytes(IMAGE[0]) + image + bytes(0x10000 - sum(IMAGE))
     head = head_of(aram)
     song = M.sb3_song(image, head, {0: 1.0})               # (an op it does not know stops here)
@@ -170,7 +177,7 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     if cmd == "capture":
         with ThreadPoolExecutor(3) as ex:
-            list(ex.map(lambda i: play(i, str(i), 2400), [int(a) for a in args] or range(1, 36)))
+            list(ex.map(lambda i: play(i, str(i), 2400), [int(a) for a in args] or IDS))
         print("captured:", " ".join(captured()))
     elif cmd == "find":
         res = find_midi(args[0]) if args[0].lower().endswith(".mid") else find_wav(args[0])
@@ -178,7 +185,7 @@ def main():
     elif cmd == "extract":
         play(int(args[0]), args[1], 6600)
         aram = open(path(args[1], "aram"), "rb").read()
-        open(os.path.join(ROOT, "assets", "sound", f"sb3_{args[1]}.bin"), "wb").write(aram[IMAGE[0]:sum(IMAGE)])
+        open(os.path.join(ROOT, "assets", "sound", f"{GAME}_{args[1]}.bin"), "wb").write(aram[IMAGE[0]:sum(IMAGE)])
         wav(args[1], 105)
         info(args[1])
     elif cmd == "info":

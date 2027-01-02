@@ -18,8 +18,8 @@ import struct
 import numpy as np
 from PIL import Image
 
-from . import unpack
-from .. import asar, menufont
+from . import unpack, world1, world2, world3
+from .. import asar, menufont, texts
 from ..mdtable import CODE, CODE_END, ENTRY
 from ..rombuild import BuildError
 from ..romlib import off
@@ -49,19 +49,56 @@ FRAME = {
 SIDE = "2937 2938" + " 210c" * 28 + " 6938 2937"
 ITEM_X, ITEM_Y, ITEM_DY = (96, 40), 64, 18       # item text: x per page, first y, pixels from one to the next
 HINT_ROW, HINT_ROWS = 17, 4
-ITEMS = (("Easy", "Normal", "Hard", "Hardcore"), ("Easy", "Normal", "Hard", "Nightmare"))
-TITLES = ("DIFFICULTY", "BOSS RUSH")
-HINTS = (
-    ("Infinite lives", "Instant respawn"), ("Infinite lives", ""),
-    ("Stronger enemies", "Limited lives and continues"), ("Stronger enemies", "Only 1 life"),
-    ("Locked", "Clear the game on Hard"),
-    "5443", "4332", "1221", "1110",      # Life, Bombs, Fire, Speed of the Boss Rush's loadouts
-    ("Locked  Clear Boss Rush on Hard", ""),
-)
-LOADOUT = ((24, "Life"), (72, "Bombs"), (136, "Fire"), (184, "Speed"))
+ITEMS = (("Easy", "Normal", "Hard", "Hardcore"), ("Easy", "Normal", "Hard", "Nightmare"))      # (texts' names)
+_LOADOUTS = ("5443", "4332", "1221", "1110")      # Life, Bombs, Fire, Speed of the Boss Rush's loadouts
+# per language: the two windows' titles, the items' hints (the last of each five: locked), the loadout's names, the Boss Rush's other words
+TITLES = {"en": ("DIFFICULTY", "BOSS RUSH"), "pt": ("DIFICULDADE", "CORRIDA DE CHEFES"), "es": ("DIFICULTAD", "JEFE RUSH")}
+HINTS = {
+    "en": (("Infinite lives", "Instant respawn"), ("Infinite lives", ""), ("Stronger enemies", "Limited lives and continues"),
+           ("Stronger enemies", "Only 1 life"), ("Locked", "Clear the game on Hard"), *_LOADOUTS,
+           ("Locked  Clear Boss Rush on Hard", "")),
+    "pt": (("Vidas infinitas", "Volta na mesma hora"), ("Vidas infinitas", ""), ("Inimigos mais fortes", "Vidas limitadas"),
+           ("Inimigos mais fortes", "Apenas 1 vida"), ("Bloqueado", "Complete o jogo no Difícil"), *_LOADOUTS,
+           ("Complete no Difícil", "")),
+    "es": (("Vidas infinitas", "Vuelves al instante"), ("Vidas infinitas", ""), ("Enemigos más fuertes", "Vidas limitadas"),
+           ("Enemigos más fuertes", "Solo 1 vida"), ("Bloqueado", "Completa el juego en Difícil"), *_LOADOUTS,
+           ("Completa en Difícil", "")),
+}
+LOADOUT = {"en": ((24, "Life"), (72, "Bombs"), (136, "Fire"), (184, "Speed")), "pt": ((16, "Vida"), (64, "Bombas"), (128, "Fogo"), (176, "Patins")),
+           "es": ((16, "Vida"), (64, "Bombas"), (128, "Fuego"), (180, "Patines"))}
+RUSH_WORDS = {"en": ("Best times", "Hard bosses", "Off", "On"), "pt": ("Recordes", "Chefes difíceis", "Não", "Sim"),
+              "es": ("Récords", "Jefes difíciles", "No", "Sí")}
+# SB5's windows of the files in the other languages (its own pictures in English): the Normal Game's menu, Continue's, Erase's and New Game's
+# files. (title, item words, their x, the script that draws SB5's: $C7's clear, then FF 8D id 06 01 00 00)
+FILES = {
+    "pt": (("JOGO NORMAL", ("Novo Jogo", "Continuar", "Apagar Arquivo")), ("CONTINUAR ARQUIVO", "Arquivo"), ("APAGAR ARQUIVO", "Arquivo"),
+           ("ESCOLHA O ARQUIVO", "Arquivo")),
+    "es": (("JUEGO NORMAL", ("Nuevo Juego", "Continuar", "Borrar Archivo")), ("CONTINUAR ARCHIVO", "Archivo"), ("BORRAR ARCHIVO", "Archivo"),
+           ("ELIGE EL ARCHIVO", "Archivo")),
+}
+FILE_DRAWS = ((0xC70C21, 0xC4), (0xC70D5D, 0xC5), (0xC70EC3, 0xC6), (0xC71012, 0xCA))
 HB_ROW = 19                              # the Boss Rush's "Hard bosses" line: rows 19-20
 TIMES_ROW, TIMES_COL = 10, 19            # its times: 8 characters, 3 lines of two rows
 FONT = "0123456789:.- "
+
+
+# The time on the stage (Unity's BossRushTimerPresenter: PressStart2P, top right, dark brown outline): BG3 tiles $170-$17B (empty
+# on the six stages, past the pause menu's glyphs), palette 6 (brown, white), map row 4 (the HUD's last field row)
+CLOCK_TILE, CLOCK_PAL, CLOCK_AT = 0x170, 6, (23, 4)
+
+
+def clock_tiles():
+    from .achievements import text_mask
+    out = bytearray()
+    for ch in "0123456789:.":
+        m = text_mask(ch)
+        px = np.zeros((9, 9), np.uint8)
+        ys, xs = np.nonzero(m[:8, :8])
+        px[ys + 1, xs + 1] = px[ys + 1, xs] = px[ys, xs + 1] = 1
+        px[ys, xs] = 3
+        for row in px[:8, :8]:
+            out += bytes([sum((int(v) & 1) << (7 - x) for x, v in enumerate(row)), sum((int(v) >> 1) << (7 - x) for x, v in enumerate(row))])
+    return bytes(out)
 
 
 class Page:
@@ -105,29 +142,73 @@ def _inner(rows):
     return [[side[c] if c in (0, 1, 30, 31) else r[c] for c in range(32)] for r in rows]
 
 
-def build_page(k):
+def frame(w):
+    """SB5's window with a title `w` cells wide: {row: 32 words}."""
+    left = 15 - w // 2
+    side = [0x2921, 0x2922] + [0x2923 + c % 2 for c in range(2, left)]
+    flip = [0x6921, 0x6922] + [0x2923 + c % 2 for c in range(2, left)]
+    edge = lambda a, mid, b: [BLANK] * left + [a] + mid + [b] + [BLANK] * left
+    rows = {4: edge(0x290D, [0x290E] * w, 0x690D), 5: edge(0x290F, [BLANK] * w, 0x2920),
+            6: side + [0x2925] + [BLANK] * w + [0x2936] + flip[::-1],
+            7: edge(0x2939, [0xA90E] * w, 0x6939), 21: _words(FRAME[21]), 22: _words(FRAME[22])}
+    rows[7][:2], rows[7][30:] = _words("2937 2938"), _words("6938 2937")
+    return rows
+
+
+if any(frame(20)[r] != _words(FRAME[r]) for r in FRAME):
+    raise BuildError("modes: the window's frame is not SB5's")
+
+
+def _title(pg, s):
+    """-> the window's rows with the title `s` in."""
+    w = 20
+    while 8 * w < menufont.title_width(s) + 4:
+        w += 2
+    rows = frame(w)
+    for j, r in enumerate(pg.rows(menufont.title(s, 8 * w), TITLE_ATTR)):
+        rows[5 + j][16 - w // 2:16 + w // 2] = r
+    return rows
+
+
+def file_page(lang, k):
+    """A window of the files -> (tiles, map), as SB5's arrangement of it."""
     pg = Page(TILE0)
-    ttl = pg.rows(menufont.title(TITLES[k], 160), TITLE_ATTR)
+    name, items = FILES[lang][k]
+    rows = _title(pg, name)
+    x = 96 if isinstance(items, tuple) else 72
+    body = _canvas(13)                                   # rows 8-20
+    for i in range(3):
+        menufont.text(body, x, 16 + 24 * i, items[i] if isinstance(items, tuple) else f"{items} {i + 1}")
+    for j, r in enumerate(_inner(pg.rows(body, TEXT_ATTR))):
+        rows[8 + j] = r
+    if TILE0 + len(pg.tiles) > TILE_END:
+        raise BuildError(f"modes: {name} needs {len(pg.tiles)} tiles")
+    return b"".join(pg.tiles), b"".join(struct.pack("<32H", *rows[r]) for r in range(ROW0, ROW0 + ROWS))
+
+
+def build_page(k, lang="en"):
+    pg = Page(TILE0)
+    frame_rows = _title(pg, TITLES[lang][k])
+    name_of = lambda n: texts.t("Common", n, lang).capitalize()
+    words = RUSH_WORDS[lang]
     maps = []
     for locked in (0, 1):
         body = _canvas(9)                                # rows 8-16
         for i, name in enumerate(ITEMS[k]):
-            menufont.text(body, ITEM_X[k], ITEM_Y + ITEM_DY * i - 64, name, fill=2 if locked and i == 3 else 4)
+            menufont.text(body, ITEM_X[k], ITEM_Y + ITEM_DY * i - 64, name_of(name), fill=2 if locked and i == 3 else 4)
         if k == 1:
-            menufont.text(body, 8 * TIMES_COL - 4, 1, "Best times")
-        rows = {r: _words(FRAME[r]) for r in FRAME}
-        for j in (0, 1):
-            rows[5 + j][6:26] = ttl[j]
+            menufont.text(body, 8 * TIMES_COL - 4, 1, words[0])
+        rows = {r: list(w) for r, w in frame_rows.items()}
         for j, r in enumerate(_inner(pg.rows(body, TEXT_ATTR))):
             rows[8 + j] = r
         for r in range(17, 21):
             rows[r] = _words(SIDE)
         maps.append(b"".join(struct.pack("<32H", *rows[r]) for r in range(ROW0, ROW0 + ROWS)))
     hints = []
-    for h in HINTS[5 * k:5 * k + 5]:
+    for h in HINTS[lang][5 * k:5 * k + 5]:
         c = _canvas(HINT_ROWS if k == 0 else 2)
         if isinstance(h, str):
-            for (x, name), n in zip(LOADOUT, h):         # (whole tiles: the four hints share them)
+            for (x, name), n in zip(LOADOUT[lang], h):         # (whole tiles: the four hints share them)
                 menufont.text(c, x, 0, name)
                 menufont.text(c, (x + menufont.text_width(name) + 9) // 8 * 8, 0, n)
         a, b = ("", "") if isinstance(h, str) else h
@@ -144,13 +225,37 @@ def build_page(k):
             w = menufont.glyph(ch).shape[1] + 2
             menufont.text(c, (8 - w + 1) // 2, 0, ch)
             font += [r[0] for r in pg.rows(c, TEXT_ATTR)]
-        for v in ("Off", "On"):
+        for v in words[2:]:
             c = _canvas(2)
-            _centered(c, 0, f"L R  Hard bosses  {v}")
+            x = (256 - menufont.text_width(f"L R  {words[1]}  {words[2]}")) // 2          # (one place for both: shared tiles)
+            x = menufont.text(c, x, 0, f"L R  {words[1]}")
+            menufont.text(c, (x + 15) // 8 * 8, 0, v)
             hb.append(b"".join(struct.pack("<32H", *r) for r in _inner(pg.rows(c, TEXT_ATTR))))
     if TILE0 + len(pg.tiles) > TILE_END:
         raise BuildError(f"modes: page {k} needs {len(pg.tiles)} tiles, {TILE_END - TILE0} free")
     return pg, maps, hints, struct.pack(f"<{len(font)}H", *font), hb
+
+
+def _window_data(pages, ntiles):
+    """-> (the two pages' data, where each part of it is)."""
+    blob, at = bytearray(), {}
+
+    def add(name, data):
+        at[name] = len(blob)
+        blob.extend(data)
+    for k, (pg, maps, hints, font, hb) in enumerate(pages):
+        add(f"TILES{k}", b"".join(pg.tiles).ljust(32 * ntiles[k], b"\0"))
+        for v in (0, 1):
+            add(f"MAP{k}{v}", maps[v])
+        for i, h in enumerate(hints):
+            add(f"H{5 * k + i}", h.ljust(64 * HINT_ROWS, b"\0") if k == 0 else h)
+        if font:
+            add("FONTMAP", font)
+            add("HB0", hb[0])
+            add("HB1", hb[1])
+    if len(blob) - at["HB1"] - len(pages[1][4][1]) or at["HB0"] != at["FONTMAP"] + 4 * (len(FONT) - 1):
+        raise BuildError("modes: the Boss Rush page's number font moved")
+    return bytes(blob), at
 
 
 def preview(path, pages, cgram=None):
@@ -264,38 +369,42 @@ def patches(rb):
 
 
 def apply(rb, ach, out):
-    pages = [build_page(k) for k in (0, 1)]
-    blob, at = bytearray(), {}
-
-    def add(name, data):
-        at[name] = len(blob)
-        blob.extend(data)
-    for k, (pg, maps, hints, font, hb) in enumerate(pages):
-        add(f"TILES{k}", b"".join(pg.tiles))
-        for v in (0, 1):
-            add(f"MAP{k}{v}", maps[v])
-        for i, h in enumerate(hints):
-            add(f"H{5 * k + i}", h.ljust(64 * HINT_ROWS, b"\0") if k == 0 else h)
-        if font:
-            add("FONTMAP", font)
-            add("HB0", hb[0])
-            add("HB1", hb[1])
-    if len(blob) - at["HB1"] - len(pages[1][4][1]) or at["HB0"] != at["FONTMAP"] + 4 * (len(FONT) - 1):
-        raise BuildError("modes: the Boss Rush page's number font moved")
+    every = {lang: [build_page(k, lang) for k in (0, 1)] for lang in texts.LANGS}
+    pages = every["en"]
+    ntiles = [max(len(p[k][0].tiles) for p in every.values()) for k in (0, 1)]       # (the same places in every language's data)
+    blobs = {lang: _window_data(p, ntiles) for lang, p in every.items()}
+    blob, at = blobs["en"]
+    if any(a != at for _, a in blobs.values()):
+        raise BuildError("modes: the languages' windows are laid out differently")
     data = unpack.wram(len(blob))
-    packed = unpack.store(rb, ["pad_d2", "free_e9", "free_ea", "free_eb"], blob, data, "difficulty / Boss Rush windows")
+    fsize = [max(len(file_page(lang, k)[0]) for lang in FILES) for k in range(4)]
+    fat = [64 * ROWS * 4 + sum(fsize[:k]) for k in range(4)]                         # the files' windows: maps, then tiles
+    stored = [(blobs[lang][0], f"difficulty / Boss Rush windows, {lang}") for lang in texts.LANGS]
+    for lang in texts.LANGS[1:]:
+        fp = [file_page(lang, k) for k in range(4)]
+        stored.append((b"".join(m for _, m in fp) + b"".join(t.ljust(n, b"\0") for (t, _), n in zip(fp, fsize)), f"file windows, {lang}"))
+    unpack.wram(max(len(b) for b, _ in stored))
+    windows = [unpack.store(rb, ["pad_d2", "free_e9", "free_ea", "free_eb"] + unpack._regions(rb), b, data, label) for b, label in stored]
     lo = lambda n: f"${(data + at[n]) & 0xFFFF:04X}"
     defs = dict(CODE=f"${CODE:06X}", DATA=f"${data & 0xFF0000:06X}", TILEV=f"${16 * TILE0:04X}",
-                NTILES0=f"${32 * len(pages[0][0].tiles):04X}", NTILES1=f"${32 * len(pages[1][0].tiles):04X}",
+                NTILES0=f"${32 * ntiles[0]:04X}", NTILES1=f"${32 * ntiles[1]:04X}",
                 MAPBYTES=f"${64 * ROWS:04X}", MAPV=f"${MAP + 32 * ROW0:04X}", HINTV=f"${MAP + 32 * HINT_ROW:04X}",
                 HINTBYTES0=f"${64 * HINT_ROWS:04X}", HINTBYTES1="$0080", HBBYTES="$0080", HBV=f"${MAP + 32 * HB_ROW:04X}",
                 TIMEV=f"${MAP + 32 * TIMES_ROW + TIMES_COL:04X}", FONTMAP=f"${data + at['FONTMAP']:06X}",
                 HINTS=",".join(lo(f"H{i}") for i in range(10)), RUSH=",".join(f"${s:02X}" for s in RUSH),
                 CLEAR16=f"${CLEAR16:02X}", STAGE38=f"${STAGE38:02X}", UNLOCK=f"${ach['ach_unlock']:06X}",
                 AFLAGS=f"${ach['flags']:06X}")
+    pct = [s for s, *_ in world1.CHAIN] + [0x67, 0x68] + list(world2.STAGES) + list(world3.STAGES)      # SB6's stages (1-6: its first duel)
+    defs.update(NPCT=str(len(pct)), PCTSTAGES=",".join(f"${s:02X}" for s in pct),
+                PCTS=",".join(str(round(100 * k / len(pct))) for k in range(len(pct))) + ",100,100,103,105")
     for n in ("TILES0", "TILES1", "MAP00", "MAP01", "MAP10", "MAP11", "HB0", "HB1"):
         defs[n] = lo(n)
-    defs.update(unpack.defs("WIN", packed))
+    defs.update(WINS=",".join(f"{src},{bank}" for bank, src, _ in windows), WIN_DST=windows[0][2],
+                FSRC=",".join(f"${data + a & 0xFFFF:04X},0" for a in fat), FN=",".join(f"${n:04X},0" for n in fsize),
+                FMAPS=",".join(f"${data + 64 * ROWS * k & 0xFFFF:04X}" for k in range(4)))
+    clock = rb.alloc("bulk", clock_tiles(), "Boss Rush: the time's digits (BG3 2bpp)")
+    defs.update(CLOCKT=f"${clock:06X}", CLOCKV=f"${0x5000 + 8 * CLOCK_TILE:04X}", CLOCKM=f"${0x4000 + 32 * CLOCK_AT[1] + CLOCK_AT[0]:04X}",
+                CLOCKA=f"${0x2000 | CLOCK_PAL << 10 | CLOCK_TILE:04X}")
     for name, bit in ach["bits"].items():
         defs.update({"A_" + name: f"${bit:02X}", "B_" + name: str(bit // 8), "M_" + name: f"${1 << bit % 8:02X}"})
     runs, syms = asar.assemble_into(rb.d, ASM, defs)
@@ -311,6 +420,8 @@ def apply(rb, ach, out):
         if rb.alloc(region, bytes(out_[off(a):off(e)]), label) != a:
             raise BuildError("modes: code moved")
     patches(rb)
+    a = syms["percent"]
+    rb.patch(0xC04986, bytes.fromhex("DA A2 00 A9 10"), bytes([0x22]) + rb.le24(a) + b"\x60", "a file's %: SB6's stages (asm/modes.asm percent)")
     for a in (0xC20C01, 0xC20C1B):      # (ops 0A and 0C: 2-4's field comes with the second)
         rb.patch(a, bytes.fromhex("22 7B 35 C0"), bytes([0x22]) + rb.le24(ENTRY["room"]),
                  "a made room: the stage's map changed before it is drawn")
@@ -318,6 +429,12 @@ def apply(rb, ach, out):
     # $C7:10DF (a free file accepted): SFX, the 64-frame accept, FF 4F, $6258, $6257, $1046, $1037, $35B2, $103A, 45 72
     rb.patch(0xC710DF, bytes.fromhex("42 04 02 24 4C 12 C7"), bytes([0x24]) + rb.le24(s_new) + bytes([0x45, 0x20, 0xFF]),
              "New Game: the difficulty after the file")
-    preview(os.path.join(out, "modes_preview.png"), pages)
-    return dict(syms, tiles=[len(p[0].tiles) for p in pages], bytes=len(blob),
+    for k, (a, arr) in enumerate(FILE_DRAWS):
+        sb5 = bytes([0xFF, 0x8D, arr, 6, 1, 0, 0])
+        s = rb.alloc(["bulk", "free_c7_options"] + unpack._regions(rb), _op(0x3A) + bytes([0x49, len(sb5) + 1]) + sb5 + b"\0" + _op(0x40 + k) + b"\0",
+                     "script: a window of the files in the language chosen (features/modes.py)")
+        rb.patch(a, sb5, bytes([0x24]) + rb.le24(s) + bytes([0x45, 0x01, 0xFF]), f"Normal Game: window {k} of the files in the language chosen")
+    for lang in texts.LANGS:
+        preview(os.path.join(out, f"modes_preview_{lang}.png"), every[lang])
+    return dict(syms, tiles=ntiles, bytes=len(blob),
                 code=syms["end"] - CODE)

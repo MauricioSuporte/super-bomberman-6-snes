@@ -8,7 +8,7 @@
 ;                enemies 1.5 times as fast with one hit more, bosses with more hits
 ;        HARDCORE the same enemies; a dead seat is out for good, a defeat ends the game and erases its file
 ; Boss Rush: 1-6, 1-7, 2-6, 2-7, 3-7, 3-8 in a row, loadout by difficulty, the time counted; a dead seat is out of the run
-; (all of them dead: the stage again); best 3 times per difficulty in battery RAM.
+; (all of them dead: the run is over, back to its menu); best 3 times per difficulty in battery RAM.
 ; A stage of the creator (asm/creator.asm) is played on the Boss Rush's states too, !EN = 2: it goes back to its workbench.
 ;
 ; WRAM !W ($7F:FCA0-$7F:FCFF), battery RAM !S ($30:7F10-$30:7F5E): docs/FREE_SPACE.md
@@ -43,9 +43,11 @@ hirom
 !RUNL   = !W+$3D        ; the last run's list (2 * difficulty + hard bosses)
 
 !EN     = !W+$40        ; 2 = the run of !BR is a stage of the creator (asm/creator.asm): back to it, won or lost
+!CK     = !W+$42        ; the run's time as digits: frames (0-59), seconds, minutes (units, tens each); +$05 its tiles sent
 !COOL   = !W+$54        ; stage frames without second steps left (a frame was late: the screen is busy)
 
 !S      = $307F10
+!LANG   = $307F60       ; the language, its complement
 !SDIFF  = !S+$02        ; 3 bytes: each file's difficulty
 !STIMES = !S+$05        ; [difficulty][hard bosses][place]: 3 bytes (frames, 0 = none)
 !SCHK   = !S+$4D        ; sum of +$00-$4C, its complement
@@ -88,6 +90,8 @@ table:
     jml no_save                 ; 68
     jml round                   ; 6C
     jml room                    ; 70
+    jml clock                   ; 74
+    jml lang                    ; 78
 
 ; M/X 8-bit, X / Y kept: the variables and the battery RAM valid
 init:
@@ -258,13 +262,11 @@ defeat:
     lda #$00
     sta.l $7E631A
     rtl
-+   lda.l !JOINED
-    pha
-    jsl $C4286F                 ; (SB5's player reset, then the loadout again)
-    pla
-    sta.l !JOINED
-    sta.l !pmask
-    jsr loadout
++   lda #$00                    ; the run is over, whatever its difficulty: back to its menu, as the pause's way out
+    sta.l $7E631A
+    lda #$03
+    sta.l $7E1031
+    jsl pause_exit
     lda #$00
     rtl
 .normal:
@@ -427,9 +429,169 @@ frame:
     lda.l !TIME+2
     adc #$00
     sta.l !TIME+2
+    lda.l !CK                   ; the same in digits, for the screen (clock)
+    clc
+    adc.l !Q
+    cmp #60
+    bcc .ck
+    sbc #60
+    sta.l !CK
+    ldx #$00
+-   lda.l !CK+1,x
+    inc a
+    cmp.l .top,x
+    bcc +
+    lda #$00
+    sta.l !CK+1,x
+    inx
+    cpx #$04
+    bcc -
+    bra .out
++   sta.l !CK+1,x
+    bra .out
+.ck:
+    sta.l !CK
 .out:
     lda #$00
     rtl
+
+.top: db 10, 6, 10, 10
+
+; the language chosen in OPTIONS -> A (0 English, 1 Portuguese, 2 Spanish: tools/sb6/texts.py). M/X 8-bit, X / Y kept
+lang:
+    lda.l !LANG+1
+    eor #$FF
+    cmp.l !LANG
+    bne +
+    cmp #$03
+    bcc ++
++   lda #$00
+++  rtl
+lang_:
+    jsl lang
+    rts
+
+; !MD_CLOCK (asm/hud.asm, 3 frames in 4): a Boss Rush's time mm:ss.cc at the top right of the field (BG3 row 4, a row of the
+; HUD's). Its 12 tiles go one a call from the stage's start on. M/X 8-bit
+clock:
+    lda.l !BR
+    cmp #$02
+    bne .off
+    lda.l !EN
+    bne .off
+    lda.l $7E1D1D               ; paused
+    bne .off
+    phx
+    phy
+    phb
+    lda #$7E
+    pha
+    plb
+    rep #$30
+    ldy.w $0357
+    lda.w #$0084
+    sta.w $8000,y
+    lda.l !CK+5
+    and.w #$00FF
+    cmp.w #12
+    bcs .digits
+    asl a
+    asl a
+    asl a
+    pha
+    adc.w #!CLOCKV
+    sta.w $8004,y
+    lda.w #16
+    sta.w $8002,y
+    pla
+    asl a
+    tax
+    phy
+    lda.w #8
+    sta.l !T
+-   lda.l !CLOCKT,x
+    sta.w $8006,y
+    inx
+    inx
+    iny
+    iny
+    lda.l !T
+    dec a
+    sta.l !T
+    bne -
+    ply
+    tya
+    clc
+    adc.w #22
+    and.w #$3FFF
+    sta.w $0357
+    sep #$30
+    lda.l !CK+5
+    inc a
+    sta.l !CK+5
+    plb
+    ply
+    plx
+.off:
+    rtl
+.digits:
+    lda.w #16
+    sta.w $8002,y
+    lda.w #!CLOCKM
+    sta.w $8004,y
+    lda.w #!CLOCKA+10
+    sta.w $800A,y               ; ":"
+    inc a
+    sta.w $8010,y               ; "."
+    lda.l !CK
+    and.w #$00FF
+    asl a
+    tax
+    lda.l cents,x
+    sta.l !T
+    and.w #$000F
+    ora.w #!CLOCKA
+    sta.w $8014,y
+    lda.l !T
+    xba
+    and.w #$000F
+    ora.w #!CLOCKA
+    sta.w $8012,y
+    lda.l !CK+1
+    and.w #$000F
+    ora.w #!CLOCKA
+    sta.w $800E,y
+    lda.l !CK+2
+    and.w #$000F
+    ora.w #!CLOCKA
+    sta.w $800C,y
+    lda.l !CK+3
+    and.w #$000F
+    ora.w #!CLOCKA
+    sta.w $8008,y
+    lda.l !CK+4
+    and.w #$000F
+    ora.w #!CLOCKA
+    sta.w $8006,y
+    tya
+    clc
+    adc.w #22
+    and.w #$3FFF
+    sta.w $0357
+    sep #$30
+    plb
+    ply
+    plx
+    rtl
+cents:                          ; per frame: hundredths, units low byte, tens high byte
+!n = 0
+while !n < 60
+    !c #= !n*100/60
+    !h #= !c/10
+    !u #= !c-(!h*10)
+    dw !h*256+!u
+    !n #= !n+1
+endwhile
 
 ; C set = HARD / HARDCORE enemies. A lost
 hard:
@@ -697,6 +859,40 @@ save:
 +   pla
     rtl
 
+; $C0:4986 (JSL / RTS): a file's %: SB6's stages cleared out of 22 (SB5: its 100 stages); all of them: 100, HARD 103, HARDCORE
+; 105 (Unity's EndingScreenController). A = it. M/X 8-bit, X / Y kept, any DB
+percent:
+    phx
+    phy
+    ldy #$00
+    ldx #!NPCT-1
+-   lda.l .stages,x
+    clc
+    adc #$03
+    phx
+    jsl $C20372
+    plx
+    bcc +
+    iny
++   dex
+    bpl -
+    tyx
+    cpx #!NPCT
+    bne +
+    lda.l !DIFF
+    and #$03
+    clc
+    adc #!NPCT
+    tax
++   lda.l .pct,x
+    ply
+    plx
+    rtl
+.stages:
+    db !PCTSTAGES
+.pct:
+    db !PCTS
+
 ; $C0:48D6, in SB5's save itself: Z clear = nothing is saved. After HARDCORE's GAME OVER (mode 8, then 9) its script
 ; saves once more: the file stays erased. M 8-bit, X / Y kept
 no_save:
@@ -744,7 +940,14 @@ clear:
     beq +
     lda.l !JOINED
     sta.l !pmask
-+   lda.l $7E102F
++   lda.l $7E102F               ; its clear flag (SB5's own, $C5:3D19, skips some boss stages); 1-6's is its first duel's
+    cmp #!CLEAR16
+    bne +
+    lda #$67
++   clc
+    adc #$03
+    jsl $C2033A
+    lda.l $7E102F
     jsl !BM_PASS                ; (what it opens in the Battle Mode)
     lda.l $7E102F
     cmp #!CLEAR16
@@ -966,7 +1169,42 @@ op:
 +   cmp #$22
     bne +
     jmp rush_start
-+   cmp #$30
++   cmp #$36
+    bne +
+    jmp .refuse
++   cmp #$37
+    bne +
+    jmp .msg
++   cmp #$38
+    bcc ++
+    cmp #$40                    ; $40-$43: a window of the files (features/modes.py file_page: not in English)
+    bcc +
+    sec
+    sbc #$40-2
+    jmp open
++   cmp #$3A                    ; $3A: flag = English
+    bne +
+    jsr lang_
+    eor #$FF
+    inc a
+    bne .flag0_
+    inc a
+    bra .flag_
+.flag0_:
+    lda #$00
+.flag_:
+    jmp .flag
++   cmp #$38
+    bne +
+    lda.l $7E1032               ; $38: the language = the item
+    sta.l !LANG
+    eor #$FF
+    sta.l !LANG+1
+    rtl
++   jsr lang_                   ; $39: the item = the language
+    sta.l $7E1032
+    rtl
+++  cmp #$30
     beq .rushq
     cmp #$31
     beq .roff
@@ -978,6 +1216,9 @@ op:
     bra .flag
 .item:
     jsr filler
+    jsr shut
+    lda #$00
+    bcs .flag
     lda.l $7E1032
     phx                         ; NORMAL, BATTLE, STAGE CREATOR, BOSS RUSH
     tax
@@ -1020,11 +1261,43 @@ op:
 .roff:
     lda #$01
     sta.l !DIFF
-    lda.l $7E0199               ; (back from the character selection: the players menu, the same mode)
-    cmp #$01
-    beq +
     lda #$00
     sta.l !BR
+    rtl
+.refuse:                        ; flag = the title's BOSS RUSH was chosen while it is locked ($37: the message, 2 s or a button)
+    lda.l $7E1036
+    cmp #$05
+    bne .no36
+    jsr shut
+    bcc .no36
+    rep #$20
+    lda.w #120
+    sta.l !V
+    sep #$20
+    lda #$00
+    ldx #$09
+-   sta.l $000036,x
+    dex
+    bpl -
+    lda #$01
+    bra .flag0
+.no36:
+    lda #$00
+.flag0:
+    jmp .flag
+.msg:
+    lda #$00
+    ldx #$09
+-   ora.l $000036,x
+    dex
+    bpl -
+    cmp #$00
+    bne +
+    lda.l !V
+    dec a
+    sta.l !V
+    beq +
+    jmp again
 +   rtl
 .file:
     lda.l $7E1032
@@ -1044,16 +1317,33 @@ open:
     lda #$00
     sta.l !OFF
     sta.l !OFF+1
+    lda.l !SCR                  ; which data: the two pages' in the language, or the files' windows'
+    cmp #$02
+    lda #$00
+    bcc +
+    lda #$02
++   sta.l !T
+    jsr lang_
+    clc
+    adc.l !T
+    asl a
+    asl a
+    tax
     phb
     rep #$30
-    lda.w #!WIN_BANK            ; the windows' data into $7F (features/unpack.py)
-    ldx.w #!WIN_SRC
+    lda.l .wins+2,x             ; the windows' data into $7F (features/unpack.py)
+    pha
+    lda.l .wins,x
+    tax
+    pla
     ldy.w #!WIN_DST
     jsl !UNPACK
     sep #$30
     plb
     lda.l !SCR
     beq +
+    cmp #$02
+    bcs .sending
     lda.l !BRD                  ; the Boss Rush: the last difficulty (NORMAL first)
     bra ++
 +   lda #$01
@@ -1072,10 +1362,14 @@ open:
     jmp again
 .map:
     jsr page
+    lda.l !SCR
+    cmp #$02
+    bcs +
     jsr hint
-    lda #$00
++   lda #$00
     sta.l !STEP
     rtl
+.wins: dw !WINS                 ; (address, bank) en, pt, es; the files' pt, es
 
 ; the filler byte after an op's operand
 filler:
@@ -1105,6 +1399,18 @@ gameover:
 +   lda.l $7E1032
     jsl $C174D1
     rtl
+
+; C set: the title's menu points at BOSS RUSH and it is locked
+shut:
+    lda.l $7E1032
+    cmp #$03
+    bne +
+    jsr rush_open
+    eor #$01
+    lsr a
+    rts
++   clc
+    rts
 
 ; A = 1: the Boss Rush is open (the campaign cleared once)
 rush_open:
@@ -1190,8 +1496,8 @@ tiles:
     plp
     sec
     rts
-.src: dw !TILES0, 0, !TILES1, 0
-.n:   dw !NTILES0, 0, !NTILES1, 0
+.src: dw !TILES0, 0, !TILES1, 0, !FSRC
+.n:   dw !NTILES0, 0, !NTILES1, 0, !FN
 
 ; A = source (offset in the data's bank), !T = bytes, !V = VRAM word. M/X 16, DB $7E, X kept
 send:
@@ -1247,13 +1553,20 @@ send:
 
 ; the page's map (rows !ROW0 on), open or with its last item locked
 page:
-    ldx #$03
+    lda.l !SCR
+    cmp #$02
+    bcc +
+    asl a
+    adc #$04                    ; (C = 0) 2-5 -> words 4-7
+    bra .go
++   ldx #$03
     jsr locked
     lda #$00
     rol a
     asl a
     ora.l !SCR
     rol a                       ; (C = 0) word index: [SCR | locked << 1]
+.go:
     php
     rep #$30
     and #$00FF
@@ -1271,7 +1584,7 @@ page:
     plb
     plp
     rts
-.maps: dw !MAP00, !MAP10, !MAP01, !MAP11
+.maps: dw !MAP00, !MAP10, !MAP01, !MAP11, !FMAPS
 
 ; the item's hint (4 rows), the Boss Rush's times and hard bosses
 hint:
@@ -1708,6 +2021,10 @@ rush_start:
     sta.l !TIME
     sta.l !TIME+1
     sta.l !TIME+2
+    ldx #$05
+-   sta.l !CK,x
+    dex
+    bpl -
     sta.l !RANK
     sta.l $7E6258
     lda.l !JOINED
@@ -1785,5 +2102,6 @@ room:
 .draw:
     jml $C0357B
 
+print "SYM percent ", hex(percent)
 print "SYM end ", hex(end)
 end:

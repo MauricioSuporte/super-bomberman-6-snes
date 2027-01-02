@@ -407,7 +407,7 @@ MPAUSE_IN, MPAUSE_LEN = 30, 300
 
 
 def music_pause_scenarios(stage):
-    p = 910 if stage in (0x68, 0x6A, 0x6C) else PAUSE_FROM            # (1-7's intro holds the players: as pierce_scenarios)
+    p = 1150 if stage == 0x6C else 910 if stage in (0x68, 0x6A, 0x31) else PAUSE_FROM            # (1-7's intro holds the players: as pierce_scenarios)
     if stage == 0x27:                                    # (2-4's song, SB2's 4-1, starts with 4 drum hits over 0.7 s)
         p += 60
     a, b = p + MPAUSE_IN, p + MPAUSE_IN + MPAUSE_LEN
@@ -1413,13 +1413,13 @@ def one_fx(stage):
 
 
 def spawn_out_scenarios(stage, out=(2, 3)):
-    t = 600 if stage in (0x68, 0x6A, 0x26, 0x6C) else 270     # (1-7 / 2-7 / 2-6: the boss's intro holds every pad, Start too)
+    t = 960 if stage == 0x6C else 600 if stage in (0x68, 0x6A, 0x26, 0x31) else 270     # (1-7 / 2-7 / 2-6: the boss's intro holds every pad, Start too)
     st = [[k, "spawn"] for k in range(0, 260, 5)]
     st += [[t - 5, "poke", 0x1D23, 3], [t - 5, "poke", DIFF, 2]] + [[t + 30 * i, "pad", s, "start", 3] for i, s in enumerate(out)]
     end = t + 30 * len(out) + 40
     if stage == SUN_STAGE:           # 2-7: the Sun Mask at the top middle, no wink / kiss: its bounce reaches a seat that stands
         st += [[k, "poke", 0x1E000 + i, v] for k in range(300, end, 4) for i, v in ((0x0B, 0x78), (0x0D, 0x48), (0xB9, 0x7F))]
-    if stage == GATE6_STAGE:         # 2-6: its rival (the Magnet Bomber, actor 4) held in the middle: it hunts a seat that stands
+    if stage in (GATE6_STAGE, 0x31):    # 2-6, 3-7: their rival (actor 4) held in the middle: it hunts a seat that stands
         st += [[k, "place", 4, 7, 7] for k in range(1, end, 4)] + [[k, "poke", 0x1662 + 4, 9] for k in range(1, end, 4)]
     st += [[k, "read", n, a, c] for k in range(8, end, 8)
            for n, a, c in (("ex", 0x182A, 24), ("ey", 0x1872, 24), ("et", 0x16C2, 24), ("map", 0x1052, 208))]
@@ -1728,6 +1728,8 @@ def fx_eval(fx):
 # 1-7 intros hold the players longer); then Start opens the pause menu and Start again resumes. A second scenario,
 # "plain", does the same without a bomb: its HUD and pause menu are the reference (same frames, same clock).
 def pierce_dumps(stage):
+    if stage == 0x6C:                                     # (3-8: the blocks' fall, the Pretty Bomber, then the Venus: free from ~1000 on)
+        return tuple(range(1100, 1500, 8))
     return tuple(range(300, 900, 8)) if stage in BOSS_ARENAS else tuple(range(200, 330, 6))
 
 
@@ -1766,6 +1768,7 @@ def chip_crossing(stage):
     # 3-5 has a solid snow bank above its pedestal. Exercise its real
     # walkway first, then isolate sprite priority in a test-only corridor.
     if stage == 0x2F:
+        steps += [[305,"cell",cell(col,cy+2),0] for col in range(x-1,x+2)]      # (no random soft block on the way)
         steps += [[310,"place",0,x-1,cy+2],[313,"pad",0,"right",43]]
         steps += [[k,"read","path",0x16AA,1] for k in range(315,358,3)]
         steps += [[380,"cell",cell(col,y),0] for col in range(x-1,x+2)]
@@ -1811,7 +1814,22 @@ def water_probe():
     for k in range(395,720):
         steps += [[k,"read","pushed",0x1E140,1],[k,"read","pos",0x16AA,1],
                   [k,"read","air",0x1782,1],[k,"read","xy",0x55F,2],[k,"read","ystate",0x5BF,2]]
-    return [Scenario("water",725,steps=steps,invincible=True)]
+    out = [Scenario("water",725,steps=steps,invincible=True)]
+    # Every seat: carried by the two currents, thrown by the geyser; a broken block's bubbles leave the screen.
+    opens = (0x31,0x32,0x33,0x34,0x35,0x36,0x77,0x67,0x57,0x47,0x87,0x97,0x96,0x98,0x41,0x51,0x61,0x71,0x81,0x91)
+    for s in range(4):
+        st = [[300,"cell",c,0] for c in opens]
+        st += [[310,"place",s,1,3],[312,"pad",s,"right",30],[400,"place",s,7,9],[402,"pad",s,"up",30],
+               [500,"place",s,1,3],[502,"pad",s,"down",60]]
+        for k in range(312,640):
+            st += [[k,"read","psd",0x1E140+s,1],[k,"read","air",0x1782+s,1]]
+        out.append(Scenario(f"push{s+1}",645,steps=st,invincible=True))
+    st = []                             # (a soft block put, then gone: the scan sees each cell every 26 passes)
+    for at,c in ((340,0x77),(520,0x91),(560,0x97)):
+        st += [[at-40,"cell",c,0x30],[at,"cell",c,0]]
+    st += [[k,"read","bub",0x08BF+4*126,8] for k in range(300,760)] + [[k,"read","life",0x1E1B0,3] for k in range(300,760)]
+    out.append(Scenario("bubbles",765,steps=st,invincible=True))
+    return out
 
 
 def water_eval(logs,boot,tag):
@@ -1829,6 +1847,22 @@ def water_eval(logs,boot,tag):
                str((hits,keys[:6])))
     res.ok("3-3: spring sound replaced",not any(g==2 and c==0x37 for _,g,c in l.reqs))
     res.ok("3-3: geyser launches player",any(v[0]&2 for k,v in l.values["air"] if k>=540))
+    for s in range(4):
+        w = logs[f"push{s+1}"]
+        n = [sum(1 for k,v in w.values["psd"] if lo<=k<hi and v[0]) for lo,hi in ((312,395),(402,495))]
+        res.ok(f"3-3: P{s+1} is carried by both currents", min(n)>=20, str(n))
+        res.ok(f"3-3: P{s+1} is thrown by the geyser", any(v[0]&2 for k,v in w.values["air"] if k>=502), "")
+    w = logs["bubbles"]
+    life, still, prev, stuck, seen = dict(w.values["life"]), 0, None, [], 0
+    for k,p in sorted(w.values["bub"]):
+        on = p[1]<224 and bool(life[k][0])
+        seen += on
+        still = still+1 if p[1]<224 and p[1]==prev else 0
+        prev = p[1]
+        if still>=6 or (p[1]<224 and not any(life.get(k-d,(1,))[0] for d in range(6))):
+            stuck.append(k)
+    res.ok("3-3: a broken block's bubbles rise, then are gone (never still on the screen)", seen>=60 and not stuck,
+           f"{seen} frames shown, still at {stuck[:6]}")
     pos = dict(l.values["xy"])
     deltas = [pos[k+1][0]-pos[k][0] for k,v in l.values["pushed"] if v[0]==1 and 400<k<460]
     res.ok("3-3: double horizontal step",deltas.count(2)>=12,str(deltas))
@@ -1847,17 +1881,148 @@ def water_eval(logs,boot,tag):
     return res
 
 
+def sfx_keyon(l, cmd, src, frm=0):
+    """(frames of Hudson SFX `cmd`, S-DSP key-ons of the directory entry `src`)."""
+    sources, keys = {}, []
+    for k, _, reg, v in l.dsp:
+        if reg % 16 == 4:
+            sources[reg // 16] = v
+        if reg == 0x4C and any(v & (1 << ch) and s == src for ch, s in sources.items()):
+            keys.append(k)
+    return [k for k, c in l.gsfx if k >= frm and c == cmd], keys
+
+
+IGS35 = 0x1E1C2                 # asm/w3gim.asm !IGS: 0 at rest, 1 tiles going, 2 a roof in the air; !IGP +2 its OBJ page
+
+
+def igloo_scenarios():
+    """3-5: P1's bomb on an igloo's trigger cell (3, 9); P2 inside it; then P3 beside the other igloo's walls."""
+    st = [[200, "place", 0, 3, 9], [210, "pad", 0, "a", 3], [216, "place", 1, 3, 9], [205, "dsplog"], [300, "dump", "rest"],
+          [420, "dump", "up"], [600, "dump", "down"]]
+    for k in range(300, 620):
+        st += [[k, "read", "igs", IGS35, 6], [k, "readoam", "oam"]]
+    return [Scenario("igloo", 620, steps=st)]
+
+
+def igloo_eval(logs, boot, tag):
+    from .dump import Dump
+    from .engine import OUT
+    res, l = Result(), logs.get("igloo")
+    if not res.ok("3-5 igloo: scenario ran", bool(l), ""):
+        return res
+    igs = l.values["igs"]
+    air = [k for k, v in igs if v[0] == 2]
+    res.ok("3-5 igloo: its roof jumps 2 s and bounces 0.7 s (Unity's IgluRoofController)", 158 <= len(air) <= 166, f"{len(air)} frames")
+    hits, keys = sfx_keyon(l, 0x61, 0x39, 300)
+    res.ok("3-5 igloo: one landing sound, as the bounce starts", bool(air) and len(hits) == 1 and abs(hits[0] - air[0] - 120) <= 3, f"{hits} {air[:1]}")
+    res.ok("3-5 igloo: it plays (S-DSP key-on of Unity's RoofIgluFly.wav)", bool(hits) and any(0 <= k - hits[0] <= 8 for k in keys), str(keys[:4]))
+    d = {n: Dump(os.path.join(OUT, f"{tag}.log_igloo_{n}.dump")) for n in ("rest", "up", "down")}
+    quads = [(x, y) for x in range(5, 11) for y in range(16, 21)]           # BG1 map cells (8 x 8) of the igloo at (2-4, 8-9)
+    shown = {n: {q for q in quads if (w := v.map_word(0, *q)) & 1023 and v.tile(0, w & 1023).any()} for n, v in d.items()}
+    res.ok("3-5 igloo: in the air the walls' tops (Unity's TopIglu, order 10) stay on the roof layer, the roof not",
+           shown["rest"] > shown["up"] and len(shown["up"]) >= 8 and shown["down"] == shown["rest"], f"{[len(v) for v in shown.values()]}")
+    res.ok("3-5 igloo: the roof layer over the bombers (BG1 priority)", all(d["up"].map_word(0, *q) & 0x2000 for q in shown["up"]), "")
+    return res
+
+
+BELT36 = {0x13: 2, 0x37: 1, 0x57: 3, 0x5B: 4}      # a belt's first cell: its way (1 right, 2 down, 3 left, 4 up)
+
+
+def belt_scenarios():
+    """3-6: a seat standing on the start of a belt of each way, a bomb dropped on another; the lightning's sound."""
+    st = [[200, "cell", c, 0] for c in (*range(0x13, 0x54, 16), *range(0x37, 0x3C), *range(0x53, 0x59), 0x3B, 0x4B, 0x5B, *range(0x73, 0x7C))]
+    st += [[205, "place", s, c & 15, c >> 4] for s, c in enumerate(BELT36)]
+    st += [[k, "read", nm, a, 4] for k in range(210, 330) for nm, a in (("x", 0x182A), ("y", 0x1872))]
+    st += [[420, "place", 0, 3, 7], [424, "pad", 0, "a", 3], [430, "place", 0, 1, 1]]
+    st += [[k, "read", "row", 0x1052 + 0x70, 16] for k in range(432, 560)] + [[k, "shot", f"b{k}"] for k in (300, 312, 324, 336)]
+    st += [[210, "dsplog"]] + [[k, "read", "n", 0x1BA1, 1] for k in range(210, 2400)]
+    return [Scenario("belt", 2400, steps=st)]
+
+
+def belt_eval(logs, boot, tag):
+    import numpy as np
+    from PIL import Image
+    from .engine import OUT
+    res, l = Result(), logs.get("belt")
+    if not res.ok("3-6 belts: scenario ran", bool(l), ""):
+        return res
+    x, y = dict(l.values["x"]), dict(l.values["y"])
+    for s, (c, way) in enumerate(BELT36.items()):
+        dx, dy = x[260][s] - x[210][s], y[260][s] - y[210][s]
+        want = {1: (1, 0), 2: (0, 1), 3: (-1, 0), 4: (0, -1)}[way]
+        res.ok(f"3-6 belts: P{s + 1} standing on cell ${c:02X} is carried {('right', 'down', 'left', 'up')[way - 1]}",
+               dx * want[0] + dy * want[1] >= (20 if way != 4 else 16) and (dx if want[1] else dy) == 0, f"{dx}, {dy}")
+    bomb = [next((i for i, v in enumerate(r) if v & 0x70 == 0x50), None) for _, r in l.values["row"]]
+    seen = [b for i, b in enumerate(bomb) if b is not None and (i == 0 or b != bomb[i - 1])]
+    res.ok("3-6 belts: a bomb rides to the belt's end", seen[:4] == [3, 4, 5, 6] or seen[:4] == [4, 5, 6, 7], str(seen))
+    pics = [np.asarray(Image.open(os.path.join(OUT, f"{tag}.log_belt_b{k}.png")).convert("RGB")).astype(int) for k in (300, 312, 324)]
+    # (the row 7 belt's stripes, 8 pixels apart, 4 a picture in its way)
+    at = lambda p, c: p[16 * 3 + 24:16 * 3 + 30, 16 * c + 8:16 * c + 24]       # (a soft block or the bomb may hide some)
+    moved = [c for c in (7, 8, 9) for a, b in zip(pics, pics[1:]) if abs(at(a, c) - at(b, c)).sum() > 0 and min(abs(np.roll(at(a, c), z, 1) - at(b, c)).sum() for z in range(1, 8)) == 0]
+    res.ok("3-6 belts: the stripes move", bool(moved), f"cells {moved}")
+    hits, keys = sfx_keyon(l, 0x61, 0x39, 210)
+    n = l.values["n"]
+    starts = [k for (k, v), (_, p) in zip(n[1:], n) if v[0] > p[0]]
+    ends = [k for (k, v), (_, p) in zip(n[1:], n) if v[0] < p[0]]
+    res.ok("3-6 lightning: Unity's Shock.mp3 at each one, and it plays (S-DSP key-on)", bool(starts) and len(hits) >= len(starts) and
+           all(any(0 <= k - h <= 8 for k in keys) for h in hits), f"{starts} {hits} {keys}")
+    res.ok("3-6 lightning: no kick sound (group 2 $07)", not any(g == 2 and c == 0x07 for _, g, c in l.reqs), "")
+    first = [e - s for s, e in zip(starts, ends)]
+    res.ok("3-6 lightning: 1 s of warning + 2 s (Unity)", bool(first) and 150 <= first[0] <= 200, f"{first}")
+    return res
+
+
+def w3look_scenarios():
+    return [Scenario("look", 340, steps=[[k, "shot", f"l{k}"] for k in range(262, 334, 2)])]
+
+
+def w3look_eval(stage):
+    """3-3 to 3-6: the cores' 6 pictures and the hard blocks on screen = Unity's (the build's pictures of them)."""
+    def ev(logs, boot, tag):
+        import numpy as np
+        from PIL import Image
+        from sb6.features import world3
+        from .engine import OUT
+        res, r, nm = Result(), world3.ROOM3[stage], STAGES[stage]
+        load = lambda p: np.asarray(Image.open(p).convert("RGB")).astype(int)
+        shots = [load(os.path.join(OUT, f"{tag}.log_look_l{k}.png")) for k in range(262, 334, 2)]
+        pics = [load(os.path.join(os.path.dirname(engine.ROM), "..", "assets", "stages", f"sb6_{r['name']}_{p}.png")) for p in ("field", *(f"c{k}_field" for k in range(1, 6)))]
+        # (the picture's column 0 is off the screen: 8 pixels; the field's first line is screen line 16, less 1)
+        at = lambda c, rr, h: (np.s_[16 * rr + 19 - 16 * (h - 1):16 * rr + 35, 16 * c + 8:16 * c + 24], np.s_[16 * rr - 16 * (h - 1):16 * rr + 16, 16 * c + 16:16 * c + 32])
+        unity = {(13, 8): None} if stage == 0x30 else None
+        for c, rr in r["cores"]:
+            s, p = at(c, rr, 1)
+            if unity:
+                p = at(13, 8, 1)[1]
+            body = [q[p][:14, 3:13] for q in pics]
+            wave = range(-2, 3) if r.get("heat") else (0,)      # (3-3: its lines wave)
+            best = [min(np.min([abs(np.roll(sh, d, 1)[s][:14, 3:13] - b).mean((1, 2)) for d in wave], 0).mean() for sh in shots) for b in body]
+            res.ok(f"{nm}: core ({c}, {rr}) shows Unity's 6 pictures in their colors", max(best) < 14, " ".join(f"{v:.1f}" for v in best))
+        return res
+    return ev
+
+
+VIS_LATE = {0x31: 400, 0x6C: 720}        # their start holds the seats (asm/w3fight.asm, the Venus's entrance)
+
+
 def w3_visibility(stage):
     x,y = _w3_probe_cell(stage)
     st = [[395, "poke", 0x4ED5, 0], [390, "read", "grid", 0x1052, 208],
           [399, "place", 0, x, y], [402, "pad", 0, "a", 4],
           [410, "place", 0, 1, 5]]
+    if stage == 0x2F:
+        st.append([398, "cell", cell(x, y), 0])         # (a random soft block may be there)
     for k in (390, 430, 460, 490, 565, 574, 582):
         st += [[k, "readoam", "objects"], [k, "shot", f"view{k}"]]
-    if stage == 0x6C:
-        for step in st:
-            step[0] += 400
-    return [Scenario("visibility", 990 if stage == 0x6C else 590, steps=st, invincible=True)]
+    late = VIS_LATE.get(stage, 0)
+    for step in st:
+        step[0] += late
+    if stage == 0x31:                                   # (the Pretty Bomber held at the other end: her bombs are drawn to the seats)
+        st += [[k, "place", 4, 13, 11] for k in range(300, 590 + late, 2)] + [[k, "poke", 0x4EBD + 4, 0] for k in range(1, 590 + late, 20)]
+        st += [[k, "place", s, 13, 3 + 2 * s] for k in range(300 + late, 590 + late, 4) for s in (1, 2, 3)]
+    if stage == 0x6C:                                   # (the Venus held at the top right, off the bomb's cell)
+        st += [[k, "poke", 0x1E000 + i, v] for k in range(1000, 590 + late, 2) for i, v in ((0x0B, 0xC0), (0x0D, 0x48))]
+    return [Scenario("visibility", 590 + late, steps=sorted(st, key=lambda q: q[0]), invincible=True)]
 
 
 def w3_visibility_eval(stage):
@@ -1889,7 +2054,7 @@ def w3_visibility_eval(stage):
             changed = abs(a-base).sum(2) > 75
             r,g,b = a.transpose(2,0,1)
             if k < 550:
-                spr = _oam(objects[k + (400 if stage == 0x6C else 0)])
+                spr = _oam(objects[k + VIS_LATE.get(stage, 0)])
                 if any(abs(u-left)<4 and abs(v-top)<5 and big and pal==0
                        for u,v,_,pal,big in spr):
                     blue.append(int(((b>r+48) & (b>g+32) & changed).sum()))
@@ -2049,7 +2214,7 @@ def _hud_item_checks(res, name, recs, lives):
     res.ok(f"{name}: P3 pierce bomb (over the search bomb), soft block pass", p3[4] == hud.I_PIERCE and p3[6] == hud.I_WPASS,
            f"{p3}")
     res.ok(f"{name}: P4 heart, speed 2, remote bomb, bomb pass",
-           p4[5] == hud.I_HEART and p4[2] == 2 and p4[4] == hud.I_REMOTE and p4[8] == hud.I_BPASS, f"{p4}")
+           p4[5] == 1 and p4[2] == 2 and p4[4] == hud.I_REMOTE and p4[8] == hud.I_BPASS, f"{p4}")
     res.ok(f"{name}: lives digit 4", lives == 4, f"{lives}")
 
 
@@ -2354,7 +2519,12 @@ def hud_top_scenarios(stage):
         st += [[k, "poke", 0x4EBD + 4, 0] for k in range(1, TOP_SHOTS[-1], 4)]
     for k in TOP_SHOTS:
         st += _hud_shot(k, f"top{k}") + [[k, "read", f"top{k}_xy", 0x182A, 24], [k, "read", f"top{k}_y", 0x1872, 24]]
-    return [Scenario("h_top", TOP_SHOTS[-1] + 5, steps=st)]
+    late = {0x31: 520, 0x6C: 400}.get(stage, 0)   # (their start in the Hall holds the seats: asm/w3fight.asm)
+    for step in st:
+        step[0] += late
+    if stage == 0x31:
+        st += [[k, "poke", 0x4EBD + 4, 0] for k in range(1, late, 4)]
+    return [Scenario("h_top", late + TOP_SHOTS[-1] + 5, steps=st)]
 
 
 def _sprites(d):
@@ -2932,7 +3102,7 @@ def room3_scenarios(stage):
     st += [[k, "read", nm, a, 24] for k in range(850, 1060, 10) for nm, a in (("etype", 0x16C2), ("edead", 0x15A2))]
     if stage == 0x30:
         st += [[235, "read", "factory", 0x16C2 + 5, 4]]
-        st += [[k, "read", "shock", 0x1BA1, 1] for k in range(200, 800, 5)]
+        # (its lightning starts 10-18 s in: `belt_eval`)
     st.append([580, "aramsave", "bubble"])
     return [Scenario(f"w3r{stage:02X}", n, steps=st)]
 
@@ -2949,8 +3119,8 @@ def room3_eval(stage):
         V = l.values
         if stage == 0x30:
             enemies = l.value("factory")
-            res.ok("3-6: ZONE 3-12 native enemies", bool(enemies) and set(enemies) == {0x19, 0x1A}, str(enemies))
-            res.ok("3-6: an SB5 shock barrier activates", any(v[0] in (1, 2) for _, v in V.get("shock", [])))
+            res.ok("3-6: Unity's cast (MechaBomb, Gurun, Machinda, Dash)", bool(enemies) and set(enemies) == {0x5B, 0x5C, 0x5D, 0x5E},
+                   str(enemies))
         res.ok(f"{nm}: its cores stand at the start, its enemies alive", l.value("gone0") == b"\x00" and bool(l.value("en0")) and l.value("en0")[0] > 0, "")
         tops = [v for _, v in V.get("tops", [])]
         res.ok(f"{nm}: no soft block over the top of a core (the cell above it)", len(tops) > 50 and not any(t[0] & 0x30 == 0x30 for t in tops), f"{len(tops)} reads")
@@ -3001,6 +3171,112 @@ def room3_eval(stage):
     return ev
 
 
+W3E, W3E_WSPD = 0x1E500, 0x1F770        # asm/w3defs.asm: !EB (kinds of shots at +$180), the enemies' part
+
+
+def w3_enemy_fx(stage):
+    """3 seats: with 4 the Fishman and the Faroh are left out (asm/coop.asm e4_spawn)."""
+    return Fixture(f"s{stage:02X}_3p", stage=stage, players=3, picks=FX_A.picks[:3], ready=310)
+
+
+def w3_enemy_scenarios(stage):
+    """The enemies of 3-3 to 3-6 left alone to their abilities (asm/w3en.asm, asm/w3fx.asm): standing seats, then, for those
+    that answer bombs, seats walking and bombing."""
+    ways = ("right", "left", "down", "up")
+
+    def reads(a, b):
+        return [[k, "read", nm, ad, c] for k in range(a, b, 4) for nm, ad, c in (
+            ("t", 0x16C2, 24), ("x", 0x182A, 24), ("y", 0x1872, 24), ("st", 0x15A2, 24), ("wspd", W3E_WSPD, 24), ("obj", 0x17FA, 24),
+            ("map", 0x049F, 0x60), ("fk", W3E + 0x180, 16), ("cells", 0x1052, 0xC0), ("face", 0x1632, 24), ("way", 0x1E530, 24))]
+    out = [Scenario(f"w3e{stage:02X}", 1400, steps=[[1, "invincible", 1]] + reads(200, 1390))]
+    if stage in (0x2D, 0x2E, 0x2F):
+        st = [[1, "invincible", 1]] + reads(200, 1090)
+        st += [[k, "pad", s, ways[(k // 50 + s) % 4], 49] for k in range(260, 1080, 50) for s in range(4)]
+        st += [[k, "pad", s, "a", 3] for k in range(300, 1080, 60) for s in range(4)]
+        out.append(Scenario(f"w3b{stage:02X}", 1100, steps=st))
+    if stage in (0x2D, 0x2F):           # seats at the ends of two open lanes: what aims at a player does; 3-3: bombs in the Goga's column
+        seats = ((5, 5), (13, 7), (1, 11), (13, 11)) if stage == 0x2D else ((3, 7), (13, 7), (1, 9), (13, 9))
+        lanes = [(c, y) for y in ((7, 11) if stage == 0x2D else (7, 9)) for c in range(5 if stage == 0x2D and y == 7 else 1, 14)]
+        lanes += [(5, y) for y in range(1, 12)] if stage == 0x2D else []
+        st = [[1, "invincible", 1]] + [[2, "cell", 16 * y + c, 0] for c, y in lanes]
+        st += [[k, "place", s, x, y] for k in range(10, 980, 20) for s, (x, y) in enumerate(seats)]
+        st += [[k, "pad", 0, "a", 3] for k in range(200, 900, 40)] if stage == 0x2D else []
+        out.append(Scenario(f"w3a{stage:02X}", 1000, steps=sorted(st + reads(200, 990), key=lambda q: q[0])))
+    if stage in (0x2E, 0x2F):           # P1's bombs in every open row in turn, the seats gone from it: Sandi / the Pengo meet one
+        st = [[1, "invincible", 1]] + [[2, "cell", 16 * y + c, 0] for y in (3, 5, 7, 9) for c in range(1, 14)]
+        st += [[2, "cell", 16 * y + c, 0] for y in (4, 6, 8, 10) for c in (1, 3, 5, 9, 11, 13)] + [[3, "poke", 0x4EBD, 5]]
+        for i, t in enumerate(range(204, 980, 24)):
+            y = (9, 7, 5, 3)[i % 4]
+            st += [[t, "place", 0, (1, 13)[i // 4 % 2], y], [t + 3, "pad", 0, "a", 3], [t + 10, "place", 0, 1, 1]]
+            st += [[t, "place", 1, 13, 1], [t, "place", 2, 1, 11]]
+        out.append(Scenario(f"w3c{stage:02X}", 1010, steps=sorted(st + reads(200, 1000), key=lambda q: q[0])))
+    if stage == 0x2F:
+        out.append(Scenario("w3ice", 620, steps=[[1, "invincible", 1]] + [[2, "cell", 0x70 + c, 0] for c in range(1, 14)] + [
+            [2, "cell", 16 * y + c, 0] for y in (8, 9) for c in (7, 9)] + [[300, "burn", 20, 5]] + reads(290, 610)))
+    return out
+
+
+def w3_enemy_eval(stage):
+    def ev(logs, boot, tag):
+        res = Result()
+        nm = STAGES[stage]
+        l, b = logs.get(f"w3e{stage:02X}"), logs.get(f"w3b{stage:02X}")
+        if not res.ok(f"{nm} enemies: scenario ran", bool(l) and (stage == 0x30 or bool(b)), ""):
+            return res
+
+        def rows(log):
+            v = log.values
+            return [dict(k=k, **{n: dict(v[n])[k] for n in ("t", "x", "y", "st", "wspd", "obj", "map", "fk", "cells", "face", "way")}) for k, _ in v["t"]]
+        R = rows(l)
+        B = (rows(b) if b else []) + [r for n in ("w3a", "w3c") if logs.get(f"{n}{stage:02X}") for r in rows(logs[f"{n}{stage:02X}"])]
+        who = lambda r, t: [a for a in range(5, 24) if r["t"][a] == t and not r["st"][a] & 0x80 and r["obj"][a] < 0x80]
+        parts = lambda q, t: {r["wspd"][a] for r in q for a in who(r, t)}
+        shots = {f for r in R + B for f in r["fk"][:8]}
+        drawn = lambda r, a: r["map"][r["obj"][a]] != 0
+        if stage == 0x2D:
+            res.ok("3-3: the JellyFish charges (still, then its shock)", {1, 3} <= parts(R, 0x52), f"{parts(R, 0x52)}")
+            res.ok("3-3: the Fishman's spear leaves it", 3 in shots, f"{shots}")
+            res.ok("3-3: Biiron hops, the Isoginchakku lies down", bool(parts(R, 0x4F) - {0}) and bool(parts(R, 0x50) - {0}), "")
+            dives = [(r, a) for r in B for a in who(r, 0x4E) if r["wspd"][a] == 2]
+            res.ok("3-3: the Goga goes under the sand at a bomb, out of the flames' reach", bool(dives) and all(r["st"][a] & 4 for r, a in dives), f"{len(dives)}")
+        if stage == 0x2E:
+            web = [r for r in R if 1 in r["fk"][:8]]
+            res.ok("3-4: the Despider shoots its web and stays drawn beside it", len(web) > 30 and all(drawn(r, a) for r in web for a in who(r, 0x54)),
+                   f"{len(web)} reads")
+            res.ok("3-4: the Faroh breathes fire", 7 in shots, f"{shots}")
+            res.ok("3-4: the Crawler rolls", {1, 2} <= parts(R, 0x56), f"{parts(R, 0x56)}")
+            res.ok("3-4: Sandi goes under the sand at a bomb", 2 in parts(B, 0x53), f"{parts(B, 0x53)}")
+        if stage == 0x2F:
+            under = [r for r in R for a in who(r, 0x57) if r["wspd"][a] == 2 and r["st"][a] & 0xC == 0xC]
+            res.ok("3-5: the IceTower sinks (no flame, no contact) and comes up again", len(under) > 30 and {1, 2, 3} <= parts(R, 0x57), f"{parts(R, 0x57)}")
+            res.ok("3-5: the IceTower shoots its star", 2 in shots, f"{shots}")
+            res.ok("3-5: the Pygmin's ball goes out on its chain", 6 in shots, f"{shots}")
+            side = [(p["k"], a) for p, r in zip(R, R[1:]) for a in who(r, 0x59)
+                    if p["x"][a] != r["x"][a] and p["wspd"][a] != 3 and r["wspd"][a] != 3 and p["wspd"][a] == r["wspd"][a]]
+            res.ok("3-5: the Korobokkuru moves sideways by its jumps only", 3 in parts(R, 0x59) and not side, f"{side[:4]}")
+            snow = []
+            for p, r, q in zip(B, B[1:], B[2:]):             # (the block is there by the read after: q)
+                if 5 in p["fk"][:8] and 5 not in r["fk"][:8]:
+                    for a in who(p, 0x58):
+                        c = (p["y"][a] & 0xF0 | p["x"][a] >> 4) + {1: 1, 2: 16, 3: -1, 4: -16}.get(p["way"][a], 0)
+                        snow.append((p["k"], hex(c), hex(p["cells"][c]), hex(r["cells"][c] | q["cells"][c])))
+            res.ok("3-5: the Pengo's snow is a soft block on the cell ahead", any(int(n, 16) & 0x30 == 0x30 > int(o, 16) for _, _, o, n in snow), f"{snow}")
+            ice = logs.get("w3ice")
+            q = rows(ice) if ice else []
+            minis = max((len(who(r, 0x57)) for r in q if r["k"] > 340), default=0)
+            res.ok("3-5: a dead IceTower leaves 4 small ones, off in several ways", minis == 4 and any(
+                len({(r["x"][a], r["y"][a]) for a in who(r, 0x57)}) >= 3 for r in q if r["k"] > 340),
+                f"{minis}, places {max((len({(r['x'][a], r['y'][a]) for a in who(r, 0x57)}) for r in q if r['k'] > 340), default=0)}")
+        if stage == 0x30:
+            over = [r["k"] for r in R for a in who(r, 0x5C) if r["wspd"][a] == 2 and r["cells"][(r["y"][a] + 8) & 0xF0 | (r["x"][a] + 8) >> 4] & 0x30]
+            res.ok("3-6: the Gurun takes off, flies over blocks, lands", {1, 2, 3} <= parts(R, 0x5C) and bool(over), f"{parts(R, 0x5C)} over {over[:3]}")
+            res.ok("3-6: the Gurun shoots its rocket, which explodes (its blast: the rocket itself may fly between two reads)", 10 in shots, f"{shots}")
+            boom = [r["k"] for r in R for a in who(r, 0x5B) if r["wspd"][a] == 1 and 0 < r["cells"][r["y"][a] & 0xF0 | r["x"][a] >> 4] & 7]
+            res.ok("3-6: the MechaBomb stops and explodes", 1 in parts(R, 0x5B) and bool(boom), f"{boom[:3]}")
+        return res
+    return ev
+
+
 def room3_fps_scenarios(stage):
     """3-3 on as it is played: 4 seats walking and bombing without a rest, both cores burnt on the way."""
     from sb6.features import world3 as W3
@@ -3013,6 +3289,7 @@ def room3_fps_scenarios(stage):
     st += [[k, "blast", 0, c] for k, c in ((W31_CORE_AT + 100, cores[1]), (W31_CORE_AT + 160, cores[0]))]
     st += [[W31_CORE_AT + 30 + 30 * j, "blast", 1 + j % 2 * 2, cores[j % 2]] for j in range(4)]   # (a seat at its bomb limit drops none)
     st += [[k, "read", "gone", 0x7FFDB2, 1] for k in range(300, 1380, 10)]
+    st += [[k, "read", "exit", 0x1CC8, 1] for k in range(300, 1380, 5)]
     if stage == 0x2D:
         st += [[k, "read", "ocean", 0x1E1B0, 28] for k in range(240, 1100, 4)]
         st += [[k, "read", "fish", 0x08BF + 4*120, 32] for k in range(240, 1100, 4)]
@@ -3029,9 +3306,11 @@ def room3_fps_eval(stage):
         l = logs.get(f"w3p{stage:02X}")
         if not res.ok(f"{nm} at 4 players: scenario ran", bool(l), ""):
             return res
-        fps = [(k, r) for k, r in l.fps if k >= 360]
+        # (a seat may walk into the open exit: the Hall loads from there on)
+        left = min((k for k, v in l.values["exit"] if v[0] & 0x80), default=9999)
+        fps = [(k, r) for k, r in l.fps if 360 <= k <= left]
         res.ok(f"{nm} at 4 players: >= 50 fps in every second, the opening too",
-               len(fps) >= 16 and min(r for _, r in fps) >= 50, f"worst {min(r for _, r in fps)} at {min(fps, key=lambda f: f[1])[0]}")
+               len(fps) >= 9 and min(r for _, r in fps) >= 50, f"worst {min(r for _, r in fps)} at {min(fps, key=lambda f: f[1])[0]}")
         res.ok(f"{nm} at 4 players: both cores burnt meanwhile", any(v[0] == 3 for _, v in l.values.get("gone", [])), "")
         if stage == 0x2D:
             ocean = dict(l.values["ocean"])
@@ -4759,6 +5038,32 @@ def _oam_flip(o):
     return out
 
 
+# 1-6's, 2-6's and 3-7's rival (seat 4) pulls a player's magnet bomb too: P1 at (4, 1), the rival held at (10, 1), the lane cleared
+MAG_RIVALS = {0x67: 700, 0x26: 420, 0x31: 560}         # stage: a frame after its intro
+
+
+def magnet_rival_scenarios(stage):
+    n = MAG_RIVALS[stage]
+    st = []
+    for f in range(n, n + 100):
+        st += [[f, "place", 4, 10, 1], [f, "place", 1, 1, 11], [f, "place", 2, 13, 11], [f, "place", 3, 1, 9]]
+        if f < n + 12:
+            st += [[f, "place", 0, 4, 1], [f, "poke", 0x4ED5, B_MAGNET]] + [[f, "poke", 0x1052 + cell(x, 1), 0] for x in range(1, 14)]
+    st += [[n + 6, "pad", 0, "a", 3], [n + 13, "place", 0, 1, 1]] + _bomb_reads(n + 8, n + 100)
+    return [Scenario("m_rival", n + 100, steps=st, invincible=True)]
+
+
+def magnet_rival_eval(stage):
+    def ev(logs, boot, tag):
+        res = Result()
+        l = logs.get("m_rival")
+        path = _path(l) if l else []
+        res.ok(f"magnet: P1's bomb goes to the rival of stage ${stage:02X}, stops next to it", path == [cell(x, 1) for x in range(4, 10)],
+               " ".join(f"{c:02X}" for c in path))
+        return res
+    return ev
+
+
 def magnet_eval(fx):
     def ev(logs, boot, tag):
         res = Result()
@@ -4844,7 +5149,7 @@ def magnet_eval(fx):
             bad, smoke = set(), False
             for k, o in l.values.get("oam", []):
                 for t, pal, big, fl in _oam_flip(o):
-                    if pal == 0 and not big and t in (0x100, 0x101, 0x110, 0x111, 0x102, 0x103, 0x112, 0x113, 0x0EB):
+                    if pal == 0 and not big and t in (0x100, 0x101, 0x110, 0x111, 0x102, 0x103, 0x112, 0x113) + (() if name == "m_search" else (0x0EB,)):   # ($0EB: the shadow under a search bomb in the air)
                         bad.add(t)
                     if pal == 0 and big and (t in (0x0EA, 0x0EB) or name != "m_item" and t in (0x100, 0x102, 0x12E)):
                         bad.add(t)
@@ -5054,6 +5359,7 @@ def louie_rival_scenarios():
     st += [[540, "cell", cell(x, y), 0x30] for x in range(4, 9) for y in (R - 1, R + 1)]
     st += [[k, "place", s, x, R] for k in (548, 549) for s, x in ((1, 3), (4, 5))]
     st += [[549, "poke", 0x1632 + 1, 1], [550, "pad", 1, "y", 2]]
+    st += [[k, "poke", 0x1052 + cell(x, R), 0] for k in range(546, 566) for x in range(1, 14)]   # (a bomb of the rival's in the lane stops the dash)
     st += [[k, "read", "x", 0x182A, 5] for k in range(440, 620, 2)]
     return [Scenario("l_rival", 620, steps=st)]
 
@@ -5633,7 +5939,7 @@ VOICE_B = 4                          # clip number of part B
 
 def _part_b():
     from sb6.features import game_sfx
-    rom = open(engine.ROM, "rb").read()
+    rom = open(os.path.join(engine.ROOT, "Super Bomberman 5 (USA).sfc"), "rb").read()       # (as the build does: songs are freed in ours)
     return game_sfx.build(bytearray(rom), os.path.join(engine.ROOT, "assets", "sound"),
                           os.path.join(engine.ROOT, "build", "cache"))[3]["part_b"]
 
@@ -5672,9 +5978,13 @@ def voice_end_scenarios(stage, ring):
     if stage == 0x68:
         sc, n, w = b17_scenarios()[0], 2800, 2600
     elif stage == VENUS_STAGE:
-        sc, n, w = b38_scenarios()[0], 2880, 2390
+        sc, n, w = b38_scenarios()[0], 2300, 1850
+        sc.steps = [[s[0] - 119, *s[1:]] for s in sc.steps if s[0] > 119]       # (this suite's fixture starts at frame 120)
+        sc.steps.insert(0, [1, "invincible", 1])
     elif stage == SUN_STAGE:
         sc, n, w = b27_scenarios()[0], 3350, 2950   # (2-7: victory music ~2985, clear jingle ~3085)
+    elif stage == 0x31:                             # (3-7: the Pretty Bomber's third hit, then her way back)
+        sc, n, w = Scenario("v_end", 2300, steps=[[f - 120, "burn", 6, 4] for f in BOSS3_REAL]), 2300, 1000
     else:
         sc, n, w = b16_scenarios()[0], 3300, 1950   # (the Golden's death moves with the ROM: ~2100-2950)
     st = [s for s in sc.steps if s[0] < n and s[1] in ("burn_clown", "burn", "pad")]
@@ -5925,7 +6235,7 @@ WMAP_MAP = 270                      # frames from Start to a world map with its 
 
 
 def wmap_scenarios(stage):
-    p = 910 if stage in (0x68, 0x6A, 0x6C) else PAUSE_FROM            # (1-7's intro holds the players: as pierce_scenarios)
+    p = 1150 if stage == 0x6C else 910 if stage in (0x68, 0x6A, 0x31) else PAUSE_FROM            # (1-7's intro holds the players: as pierce_scenarios)
     if stage == 0x27:                                    # (2-4's song, SB2's 4-1, starts with 4 drum hits over 0.7 s)
         p += 60
     n = p + WMAP_MAP
@@ -6288,18 +6598,23 @@ def w3_eval(logs, boot, tag):
     return res
 
 # 3-7 / 3-8 (features/world3.py BOSS3): the Pretty Bomber = seat 4 drawn as character 11; its death = the clear, then the Hall
-BOSS3_HIT = 300
+BOSS3_HIT = 500                     # (its start in the Hall: blocks, entrance, asm/w3fight.asm)
+BOSS3_REAL = (500, 800, 1100)       # three flames, no heart poked: the third kills (the owner: 3 hits)
 
 
 def boss3_scenarios(stage=0x31):
     """Its last heart gone (poked) and a flame on it at BOSS3_HIT; the stage, $1D50, its object, the clear flag read."""
-    h, n = BOSS3_HIT, BOSS3_HIT + 700
+    h, n = BOSS3_HIT, BOSS3_HIT + 1060
     st = [[1, "invincible", 1], [0, "read", "ch", 0x16C2, 5], [0, "read", "hp", 0x1662 + 4, 1], [0, "read", "fire", 0x17CA + 4, 1],
           [0, "read", "at", 0x16AA + 4, 1], [h, "poke", 0x1662 + 4, 0], [h, "burn", 6, 4]]
-    st += [[k, "read", "st", 0x1031, 1] for k in range(h, n, 2)] + [[k, "read", "n", 0x1D50, 1] for k in range(h, n, 2)]
-    st += [[k, "read", "obj", 0x17FA + 4, 1] for k in range(h, n, 2)] + [[n - 2, "read", "clr", 0x2900 + (stage + 3) // 8, 1]]
+    st += [[k, "read", "st", 0x1031, 1] for k in range(h, n)] + [[k, "read", "n", 0x1D50, 1] for k in range(h, n)]
+    st += [[k, "read", "obj", 0x17FA + 4, 1] for k in range(h, n)] + [[n - 2, "read", "clr", 0x2900 + (stage + 3) // 8, 1]]
     st += [[0, "read", "bombs", 0x4EBD + 4, 1], [0, "read", "ability", 0x4ED5 + 4, 1]]
-    return [Scenario("boss3", n, steps=st)]
+    st += [[k, "read", "df", 0x1F0A0, 8] for k in range(h, n, 2)] + [[h + 200, "read", "cells", 0x1152, 256], [h + 200, "read", "burnt", 0x1F0A4, 1]]
+    st += [[k, "read", "pages", 0x1D00, 16] for k in (h - 4, h + 200)]
+    real = [[1, "invincible", 1]] + [[f, "burn", 6, 4] for f in BOSS3_REAL] + \
+        [[k, "read", "hp", 0x1662 + 4, 1] for k in range(480, 1400, 10)] + [[k, "read", "dead", 0x15A2 + 4, 1] for k in range(480, 1400, 10)]
+    return [Scenario("boss3", n, steps=st), Scenario("boss3real", 1400, steps=real)]
 
 
 def boss3_eval(stage=0x31):
@@ -6318,8 +6633,8 @@ def boss3_eval(stage=0x31):
         hits, fire = b["stats"][:2]
         res.ok(f"{nm} boss: its hearts and fire (world3.BOSS3 stats)", v["hp"][0][1][0] == hits - 1 and v["fire"][0][1][0] == fire,
                f"{v['hp'][0][1].hex()} {v['fire'][0][1].hex()}")
-        res.ok("3-7: Pretty Bomber has three search bombs and no kick",
-               l.value("bombs") == bytes([3]) and l.value("ability") == bytes([0x40]),
+        res.ok("3-7: Pretty Bomber has five search bombs and no kick",
+               l.value("bombs") == bytes([5]) and l.value("ability") == bytes([0x40]),
                f"{l.value('bombs')} {l.value('ability')}")
         at = v["at"][0][1][0]
         res.ok(f"{nm} boss: it starts in the middle ({b['at']})", at == 16 * b["at"][1] + b["at"][0], f"{at:02X}")
@@ -6328,65 +6643,324 @@ def boss3_eval(stage=0x31):
         hall = next((k for k, x in v["st"] if x[0] == W3.HALL), None)
         res.ok(f"{nm} boss: dead, its object gone, then the clear ($1D50 = 0)", gone is not None and clear is not None and clear >= gone,
                f"gone {gone}, clear {clear}")
+        steps = [x[0] for i, (k, x) in enumerate(v["df"]) if not i or x[0] != v["df"][i - 1][1][0]]
+        res.ok("3-7: down on the floor, back into her magic, her item, then SB5's boss victory", [x for x in steps if x != 2][:5] == [0, 1, 3, 4, 9], steps)
+        at = v["burnt"][0][1][0]
+        res.ok("3-7: her search bomb lies where she fell", v["cells"][0][1][at] & 0x80, f"cell {at:02X}: {v['cells'][0][1][at]:02X}")
+        res.ok("3-7: her magic's OBJ page is given back", v["pages"][0][1].count(0xFF) <= v["pages"][1][1].count(0xFF),
+               f"{v['pages'][0][1].hex()} {v['pages'][1][1].hex()}")
         res.ok(f"{nm} boss: {W3.BOSS_END} frames after the clear, the World 3 Hall", hall is not None and clear is not None
                and W3.BOSS_END <= hall - clear <= W3.BOSS_END + 120, f"hall {hall}")
         res.ok(f"{nm} boss: its clear flag set (the Hall opens the next portal)", v["clr"][0][1][0] >> ((stage + 3) & 7) & 1,
                v["clr"][0][1].hex())
+        r = logs.get("boss3real")
+        if res.ok(f"{nm} boss: three real hits ran", r is not None, ""):
+            dead = next((k for k, x in r.values["dead"] if x[0] & 0x80), None)
+            hp = [next(x[0] for k, x in r.values["hp"] if k >= f + 200) for f in BOSS3_REAL[:2]]
+            res.ok(f"{nm} boss: alive after two hits, dead at the third", dead is not None and dead >= BOSS3_REAL[2] and hp == [1, 0],
+                   f"dead at {dead}, hearts left {hp}")
         return res
     return ev
 
 
+# ---- the two fights' start in the World 3 Hall (asm/w3fight.asm): from the Hall, its portal, to the fight ----------------
+HALLF_N = 1120
+
+
+def hallfight_scenarios(stage):
+    """From 3-1's fixture to the Hall with this portal open and chosen (A at 420): brightness, the seats' places, cells, song."""
+    st, fl = [], {}
+    for s in [0x6A] + [x for x in range(0x2B, 0x32) if x < stage]:
+        ad = 0x2900 + (s + 3) // 8
+        fl[ad] = fl.get(ad, 0) | 1 << ((s + 3) % 8)
+    st += [[2, "poke", a, v] for a, v in fl.items()]
+    st += [[3, "poke", 0x1FDE8, stage], [3, "poke", 0x1FDEF, 0], [3, "poke", 0x1031, 0x33], [3, "poke", 0x1D1E, 4], [420, "pad", 0, "a", 3]]
+    st += [[k, "lit", "lit"] for k in range(400, HALLF_N)] + [[k, "read", "md", 0x1031, 1] for k in range(400, HALLF_N)]
+    st += [[k, "read", "fp", 0x1F020, 4] for k in range(400, HALLF_N)] + [[k, "read", "map", 0x1052, 0xD0] for k in range(400, HALLF_N, 10)]
+    st += [[k, "read", "cells", 0x16AA, 4] for k in range(400, HALLF_N, 10)]
+    return [Scenario("hallfight", HALLF_N, steps=st, invincible=True)]
+
+
+def hallfight_eval(stage):
+    def ev(logs, boot, tag):
+        from sb6.features import w3fight as F
+        res, nm = Result(), STAGES[stage]
+        l = logs.get("hallfight")
+        if not res.ok(f"{nm} from the Hall: ran", l is not None, ""):
+            return res
+        v = l.values
+        res.ok(f"{nm} from the Hall: its stage loaded", v["md"][-1][1][0] == stage, v["md"][-1][1].hex())
+        dark = [k for k, x in v["lit"] if x[0] != 15]
+        res.ok(f"{nm} from the Hall: never a dark frame", not dark, f"{len(dark)} dark frames {dark[:4]}")
+        on = [k for k, x in v["fp"] if x[0] == 2]
+        res.ok(f"{nm} from the Hall: its start runs and ends", bool(on) and v["fp"][-1][1][0] == 0, f"{on[:1]} {on[-1:]}")
+        want = F.cells37() if stage == 0x31 else F.cells38()
+        m0 = next(x for k, x in v["map"] if on and k >= on[0] + 10)
+        m1 = v["map"][-1][1]
+        bad = [(c, r) for (c, r), kind in want if m0[16 * r + c] or not m1[16 * r + c] & (0x30 if kind else 0x80)]
+        res.ok(f"{nm} from the Hall: every block falls in (none at first)", not bad, str(bad[:4]))
+        end = v["cells"][-1][1].hex()
+        first = next(x for k, x in v["cells"] if on and k >= on[0] + 10).hex()
+        res.ok(f"{nm} from the Hall: the seats start on the Hall's row 10, end on row 9", first == "a5a9a3ab" and end == "9599939b",
+               f"{first} -> {end}")
+        return res
+    return ev
+
+
+# ---- 3-5's snowball (asm/w3gim.asm sb_*): its two soft blocks blown up by P2, then P3 in its way --------------------------
+def ball_scenarios():
+    n = 820
+    st = [[1, "invincible", 1], [150, "blast", 1, 0x3B], [400, "blast", 1, 0x3A], [560, "place", 1, 7, 1], [562, "invincible", 0], [590, "place", 2, 10, 7]]
+    st += [[k, "read", "ball", 0x1E1CC, 4] for k in range(0, n, 2)] + [[k, "read", "cells", 0x1052, 208] for k in range(0, n, 2)]
+    st += [[k, "read", "seat", 0x15A2, 4] for k in range(560, n, 2)] + [[k, "read", "pages", 0x1D00, 16] for k in range(0, n, 2)]
+    return [Scenario("w35ball", n, steps=st)]
+
+
+def ball_eval():
+    def ev(logs, boot, tag):
+        res = Result()
+        l = logs.get("w35ball")
+        if not res.ok("3-5 snowball: scenario ran", l is not None, ""):
+            return res
+        v = l.values
+        ball, cells = v["ball"], dict(v["cells"])
+        put = next((k for k, x in ball if x[0] == 1), None)
+        res.ok("3-5 snowball: at rest on its two soft blocks from the start", put is not None and put < 100 and
+               cells[put + 2][0x3A] == cells[put + 2][0x3B] == 0x30, f"frame {put}")
+        go = next((k for k, x in ball if x[0] == 2), None)
+        gone = next((k for k, x in ball if x[0] == 3), None)
+        res.ok("3-5 snowball: rolls once both are gone, 4 cells a second, out of the room", go is not None and gone is not None
+               and not cells[go][0x3A] & 0x30 and not cells[go][0x3B] & 0x30 and 165 <= gone - go <= 240, f"{go} {gone}")
+        if go is None or gone is None:
+            return res
+        res.ok("3-5 snowball: it breaks the core in its way", cells[go][0x9B] == 0x30 and cells[gone][0x9B] & 0x30 != 0x30,
+               f"{cells[go][0x9B]:02X} {cells[gone][0x9B]:02X}")
+        hit = next((k for k, x in v["seat"] if x[2] & 0x80), None)
+        res.ok("3-5 snowball: who stands in its way is hit", hit is not None and go < hit <= gone, f"frame {hit}")
+        res.ok("3-5 snowball: no cell left burning", not any(cells[gone][16 * r + c] & 4 for r in range(4, 13) for c in (10, 11)), "")
+        return res
+    return ev
+
+
+# ---- the achievements' black screen after a stage (asm/achievements.asm note_gate) ---------------------------------
+NOTE_TO = 7                          # (any mode that is not a stage)
+
+
+def note_scenarios():
+    """1-1 left for NOTE_TO with two new achievements (Mecha Bomber, battle stage 17), then with none."""
+    go = [[120, "poke", 0x1031, NOTE_TO], [120, "poke", 0x1D1E, 4]]
+    watch = [[k, "read", "m", 0x1031, 1] for k in range(100, 1100, 4)] + [[k, "read", "note", 0x1FE70, 1] for k in range(100, 1100, 4)]
+    watch += [[k, "read", "pend", 0x1FD88, 2] for k in range(100, 1100, 4)] + [[k, "read", "pend2", 0x1FE6E, 2] for k in range(100, 1100, 4)]
+    watch += [[k, "read", "lit", 0x300, 1] for k in range(100, 1100, 4)]
+    shots = [[k, "shot", f"n{k}"] for k in (360, 420, 640)]
+    return [Scenario("note2", 1100, steps=[[110, "poke", 0x1FD88, 0x02], [110, "poke", 0x1FE6E, 0x04]] + go + watch + shots, invincible=True),
+            Scenario("note0", 600, steps=go + [w for w in watch if w[0] < 600], invincible=True)]
+
+
+def note_eval(logs, boot, tag):
+    res = Result()
+    a, b = logs.get("note2"), logs.get("note0")
+    if not res.ok("achievements' black screen: scenarios ran", a is not None and b is not None, ""):
+        return res
+    def run(l):
+        out = []
+        for _, x in l.values["m"]:
+            if not out or out[-1] != x[0]:
+                out.append(x[0])
+        return out
+    res.ok("achievements' black screen: shown between the stage and where it goes", 0x0B in run(a) and run(a)[-1] == NOTE_TO,
+           " ".join(f"{m:02X}" for m in run(a)))
+    res.ok("achievements' black screen: none without a new achievement", 0x0B not in run(b) and NOTE_TO in run(b), " ".join(f"{m:02X}" for m in run(b)))
+    left = [x for (_, x), (_, y) in zip(a.values["pend"], a.values["pend2"]) if any(x) or any(y)]
+    end = a.values["pend"][-1][1] + a.values["pend2"][-1][1]
+    res.ok("achievements' black screen: every one shown before it goes on", left and not any(end), end.hex(" "))
+    snd = [k for k, g, i in a.reqs if g == 2 and i == 0x61]
+    res.ok("achievements' black screen: Unity's LifeUp sound once each", len(snd) == 2 and snd[1] - snd[0] >= 200, f"{snd}")
+    return res
+
+
 # ---- 3-8: the Freezer Venus (asm/sb1_enemies.asm !CKIND = 2), then the credits (mode 7, asm/credits.asm) ----------------
 VENUS_STAGE = 0x6C
-VENUS_N = 6400
+VENUS_N = 6150
+PCT_STAGES = [0x0D, 0x11, 0x18, 0x10, 0x17, 0x67, 0x68, 0x1C, 0x23, 0x24, 0x27, 0x25, 0x26, 0x6A, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F, 0x30, 0x31, 0x6C]
+VENUS_SKIP = 5470                       # a frame of the credits' final message
+
+
+def venus_fx(name):
+    """Every frame from the stage's load on: the entrance is checked too. The drawing under load: four seats on Louies."""
+    if name == "b38bombs":
+        return Fixture("v38_m", stage=VENUS_STAGE, ready=1, mounts=(0, 1, 0, 1))
+    if name == "b38one":
+        return Fixture("v38_1", stage=VENUS_STAGE, ready=1, players=1)
+    return Fixture("v38", stage=VENUS_STAGE, ready=1)
 
 
 def b38_scenarios():
-    """Invincible seats; flames on its body (28 px over its shadow; on the free cells: not over a pillar) every 1.5 s from
-    frame 700: 10 hits, its death, the credits; the engine's block read every 5 frames, the credits' WRAM after."""
-    st = [[1, "invincible", 1]] + [[k, "burn_clown", 8, 28] for k in range(700, 4600, 90)]
+    """asm/venus.asm. b38: flames at her feet: 11 hits, her death, the credits. b38casts / b38one (4 seats / 1): a whole round of
+    attacks, every frame: position, projectiles against OAM. b38bombs: the same with four Louies and 12 bombs in one row (the lines
+    with most sprites). b38hard: L + R held in the entrance: the queen."""
+    st = [[1, "invincible", 1]] + [[k, "burn_clown", 8, 8] for k in range(1010, 2700, 62)]
     st += [[k, "read", "cb", 0x1E000, 0x100] for k in range(0, VENUS_N, 5)]
     st += [[k, "read", "md", 0x1031, 1] for k in range(0, VENUS_N, 10)]
-    st += [[k, "shot", f"v{k}"] for k in (900, 1500, 2100)]
-    st += [[k, "shot", f"end{k}"] for k in (5600, 6350)]
+    done = [x + 3 for x in PCT_STAGES if x != VENUS_STAGE]      # every other stage of the game cleared: the file's % (asm/modes.asm)
+    st += [[3, "poke", 0x2900 + b, sum(1 << k % 8 for k in done if k // 8 == b)] for b in range(1, 16)]
+    st += [[VENUS_N - 1, "readio", "file", 0x306032, 0x13], [VENUS_N - 1, "read", "diff", 0x1FCA2, 1]]
+    st += [[k, "shot", f"end{k}"] for k in (2000, VENUS_SKIP)]
     skip = [step for step in st if step[1] in ("invincible", "burn_clown")]
-    skip += [[5650, "pad", 3, "a", 3]]
-    skip += [[k, "read", "md", 0x1031, 1] for k in range(5600, 5800, 5)]
-    skip += [[5649, "read", "held", 0x1E00C, 2]]
-    # Damage interrupts a cast and sends Venus to another destination. Observe her uninterrupted
-    # cycle separately so the damage script cannot suppress the ice attack.
-    casts = [[1, "invincible", 1]] + [[k, "read", "cb", 0x1E000, 0x100] for k in range(300, 2400, 2)]
-    hard = [[1, "invincible", 1], [1, "pad", 0, "l+r", 490]]
-    hard += [[k, "burn_clown", 8, 28] for k in range(700, 2220, 90)]
-    hard += [[k, "read", "cb", 0x1E000, 0x100] for k in range(300, 3800, 5)]
-    hard += [[k, "shot", f"hard{k}"] for k in (800, 2450, 2800, 3250)]
-    return [Scenario("b38", VENUS_N, steps=st), Scenario("b38skip", 5800, steps=skip),
-            Scenario("b38casts", 2400, steps=casts), Scenario("b38hard", 3800, steps=hard)]
+    skip += [[VENUS_SKIP, "pad", 3, "a", 3]]
+    skip += [[k, "read", "md", 0x1031, 1] for k in range(VENUS_SKIP - 50, VENUS_SKIP + 150, 5)]
+    skip += [[VENUS_SKIP - 1, "read", "held", 0x1E00C, 2]]
+
+    def watch(a, b):
+        out = [[1, "invincible", 1], [a, "read", "map", 0x1052, 0x100]]
+        for k in range(a, b):
+            out += [[k, "read", "cb", 0x1E000, 0x202], [k, "read", "oam", 0x08BF, 0x220], [k, "read", "sc", 0x0319, 8],
+                    [k, "read", "bomb", 0x0E40, 0x64]]
+        return out
+    bombs = watch(1000, 2490) + [[700 + s, "poke", 0x4EBD + s, 8] for s in range(4)]
+    for k in range(880, 2400, 170):
+        for s in range(4):
+            bombs += [[k + 45 + s, "place", s, 3 + s * 2, 9]]
+            for i in range(3):
+                bombs += [[k + 12 * i + s, "place", s, 1 + (3 * s + i) % 13, 9], [k + 12 * i + s + 2, "pad", s, "a", 3]]
+    hard = watch(1400, 2700) + [[1, "pad", 0, "l+r", 1000]] + [[k, "burn_clown", 8, 8] for k in range(1010, 1900, 62)]
+    return [Scenario("b38", VENUS_N, steps=st), Scenario("b38skip", VENUS_SKIP + 150, steps=skip),
+            Scenario("b38casts", 2400, steps=watch(440, 2400) + [[k, "readcg", "her", 176, 16] for k in range(540, 790, 10)]), Scenario("b38one", 2400, steps=watch(960, 2400)),
+            Scenario("b38bombs", 2500, steps=bombs), Scenario("b38hard", 2700, steps=hard)]
+
+
+def venus_hurting(x):
+    """What hurts in the engine's block ($7F:E000, 0x202 bytes): [(kind, x, y)] (centers, field pixels)."""
+    v, out = x[0x100:], []
+    if x[0] != 3:
+        return out
+    if v[0x44] in (1, 2):
+        out.append(("tornado", v[0x4B], v[0x4C]))
+    out += [("ice", v[0x61 + 2 * i], v[0x6D + 2 * i]) for i in range(6) if v[0x90 + i]]
+    out += [("doll", v[0xA0 + i], v[0xA5 + 2 * i]) for i in range(4) if v[0xAC + i] in (2, 3, 4)]
+    if v[0x5F]:
+        cx, cy = (int.from_bytes(v[a:a + 2], "little", signed=True) >> 4 for a in (0xCC, 0xCE))
+        if 0 <= cy < 256:
+            out.append(("crown", cx, cy))
+    return out
+
+
+VENUS_PARTS = {"tornado": ((-8, -8), (-8, -24)), "ice": ((-8, -8),), "doll": ((-8, -8), (-8, -24)),       # 16 x 16 sprites: Unity's sizes
+               "crown": ((-16, -16), (0, -16), (-16, 0), (0, 0))}
+
+
+def venus_drawn(oam, sc, hurting):
+    """-> problems: each part's 16 x 16 sprite is in OAM and not one of its lines is dropped (32 sprites /
+    34 tiles a line, the PPU fetching from the last to the first)."""
+    sp = []
+    for i in range(128):
+        x, y, t, a = oam[4 * i:4 * i + 4]
+        h = oam[512 + i // 4] >> 2 * (i % 4) & 3
+        sp.append((x - 256 * (h & 1), y, 16 if h & 2 else 8))
+    sx, sy = (int.from_bytes(sc[a:a + 2], "little") for a in (0, 6))
+    bad, mine = [], set()
+    for kind, px, py in hurting:
+        for dx, dy in VENUS_PARTS[kind]:
+            X, Y = (px + dx - sx + 32768) % 65536 - 32768, (py + dy - sy - 1 + 32768) % 65536 - 32768
+            if not (-16 < X < 256 and -16 < Y < 224):
+                continue
+            n = next((i for i in range(127, -1, -1) if sp[i] == (X, Y % 256, 16)), None)
+            if n is None:
+                bad.append(f"{kind} at {px},{py}: no sprite")
+            else:
+                mine.add(n)
+    for ln in range(24, 224) if mine else ():
+        row = [i for i in range(128) if (ln - 1 - sp[i][1]) % 256 < sp[i][2] and -sp[i][2] < sp[i][0] < 256]
+        lost, n = set(row[32:]), 0
+        for i in reversed(row[:32]):
+            n += sum(-8 < sp[i][0] + 8 * c < 256 for c in range(sp[i][2] // 8))
+            if n > 34:
+                lost.add(i)
+        if lost & mine:
+            bad.append(f"line {ln}: a projectile dropped")
+    return bad
+
+
+def _venus_checks(res, l, nm, start=False):
+    v = {c: dict(l.values[c]) for c in ("cb", "oam", "sc", "bomb")}
+    field = l.value("map")
+    ks = sorted(v["cb"])
+    bad, count = [], {}
+    for k in ks:
+        h = venus_hurting(v["cb"][k])
+        for kind, _, _ in h:
+            count[kind] = count.get(kind, 0) + 1
+        if h:
+            p = venus_drawn(v["oam"][k], v["sc"][k], h)
+            if p and k + 1 in v["oam"]:
+                # Read in the middle of a slow pass (12 bombs: up to 3 frames): moved, its OAM not built yet. Every pass is judged
+                # once, by the OAM it ends with: its counter !vFRM stands until the next pass.
+                if v["cb"][k + 1][0x11C] == v["cb"][k][0x11C]:
+                    continue
+                p = venus_drawn(v["oam"][k + 1], v["sc"][k + 1], h) and p
+            bad += [f"{k} {t}" for t in p]
+    res.ok(f"3-8 {nm}: what hurts is drawn, whole, at Unity's size, on every frame", count and not bad, f"{count} {len(bad)} {bad[:3]}")
+    pos = [(k, v["cb"][k][0x0B], int.from_bytes(v["cb"][k][0x0D:0x0E], "little")) for k in ks if 1 <= v["cb"][k][0] <= 5]
+    jump = [(a, b) for a, b in zip(pos, pos[1:]) if b[0] - a[0] == 1 and
+            max(abs(a[1] - b[1]), abs((a[2] - b[2] + 128) % 256 - 128)) > 6]
+    res.ok(f"3-8 {nm}: she never jumps (6 px a frame at most)", len(pos) > 300 and not jump, str(jump[:3]))
+    if start:
+        down = [y - 256 if y >= 0xC8 else y for k, _, y in pos if v["cb"][k][0] == 1]
+        res.ok("3-8: she comes in from above the screen, only down", down and down[0] <= 0 and down == sorted(down), f"{down[:1]} .. {down[-1:]}")
+    wall, on_bomb = [], []
+    for k in ks:
+        w = v["cb"][k][0x100:]
+        if v["cb"][k][0] != 3 or w[0x44] not in (1, 2):
+            continue
+        if field[w[0x45]] & 0xA0 or (w[0x44] == 1 and field[w[0x4D]] & 0xA0):
+            wall.append((k, w[0x45]))
+        b = v["bomb"][k]
+        if w[0x44] == 1 and w[0x47] == 9 and any(b[i] and not b[0x50 + i] & 0xE8 and b[0x3C + i] == w[0x4D] for i in range(20)):
+            on_bomb.append((k, w[0x4D]))
+    res.ok(f"3-8 {nm}: the tornado never enters a wall, a pillar or a bomb", not wall and not on_bomb, f"{wall[:3]} {on_bomb[:3]}")
+    return v, ks
 
 
 def b38_eval():
     def ev(logs, boot, tag):
         from sb6.features import credits as CR
         res = Result()
+        if "b38casts" in logs:          # (the falling blocks' palette put back over hers: she came up red)
+            her = {v for k, v in logs["b38casts"].values["her"]}
+            res.ok("3-8: the Pretty Bomber keeps her own colors from the floor to the beam", len(her) == 1, str([(k, v[:6].hex()) for i, (k, v) in enumerate(logs["b38casts"].values["her"]) if not i or v != logs["b38casts"].values["her"][i - 1][1]]))
         if "b38hard" in logs:
-            cb = logs["b38hard"].values["cb"]
-            queen = [(k,x) for k,x in cb if x[0xE7] and x[0] == 3]
-            res.ok("3-8 Hard: 14 HP, Queen only below half life",
-                   max(x[8] for _,x in cb) == 14 and queen and max(x[8] for _,x in queen) < 7,
-                   f"{[(k,x[8]) for k,x in queen[:2]]}")
-            res.ok("3-8 Hard: Queen casts ice and throws her crown",
-                   any(any(x[0x80:0x86]) for _,x in queen) and any(x[0xC4] for _,x in queen), "")
+            l = logs["b38hard"]
+            v, ks = _venus_checks(res, l, "queen")
+            cb = [(k, v["cb"][k]) for k in ks]
+            queen = [(k, x) for k, x in cb if x[0xE7] and x[0] == 3]
+            res.ok("3-8 Hard: the queen only below half of 14 hits", queen and max(x[8] for _, x in queen) < 7, f"{[(k, x[8]) for k, x in queen[:1]]}")
+            res.ok("3-8 Hard: she changes for 2 s (phase 4) first", sum(x[0] == 4 for _, x in cb) >= 120, "")
+            shown = next((k for k, x in queen if x[0x100] == 7), None)
+            out = next((k for k, x in queen if x[0x15F]), None)
+            res.ok("3-8 Hard: the crown's path is shown 40 frames or more before it flies", shown and out and out - shown >= 40, f"{shown} {out}")
+            res.ok("3-8 Hard: a touch of the ice wave freezes, then lets go", any(any(x[0x1C0:0x1C4]) for _, x in queen)
+                   and any(not any(x[0x1C0:0x1C4]) for _, x in queen[200:]), "")
             return res
-        if "b38casts" in logs:
-            casts = logs["b38casts"].values["cb"]
-            tornado = next((k for k, x in casts if x[0] == 3 and x[0xC4] == 1), None)
-            ice = next((k for k, x in casts if x[0] == 3 and any(x[0x80:0x86])), None)
-            res.ok("3-8: uninterrupted attack cycle casts tornado then ice",
-                   tornado is not None and ice is not None and tornado < ice, f"tornado {tornado}, ice {ice}")
-            dolls = [(k,x) for k,x in casts if x[0xE4] and all(x[0x80:0x84])]
-            res.ok("3-8: after ice, four dolls in distinct lanes, then the charge",
-                   dolls and ice is not None and dolls[0][0] > ice and any(x[0xE5] >= 40 for _,x in dolls),
-                   f"{len(dolls)} samples")
+        for nm in ("b38casts", "b38one", "b38bombs"):
+            if nm not in logs:
+                continue
+            l = logs[nm]
+            v, ks = _venus_checks(res, l, nm[3:], nm == "b38casts")
+            if nm == "b38bombs":
+                low = [f for f in l.fps if f[0] > 1000 and f[1] < 45]
+                res.ok("3-8 bombs: 45 fps or more with 12 bombs, four Louies and her", not low, str(low))
+                return res
+            first = {}
+            for k in ks:
+                x = v["cb"][k]
+                if x[0] == 3:
+                    first.setdefault(("st", x[0x100]), k)
+                    for kind, _, _ in venus_hurting(x):
+                        first.setdefault(kind, k)
+            t, i, d = (first.get(c) for c in ("tornado", "ice", "doll"))
+            res.ok(f"3-8 {nm[3:]}: tornado, ice, invocations in turn", None not in (t, i, d) and t < i < d, f"{t} {i} {d}")
+            res.ok(f"3-8 {nm[3:]}: each cast shows before it hurts (Unity: 2.5 s, 1.1 s, 0.3 s)", None not in (t, i, d) and
+                   t - first[("st", 2)] >= 145 and i - first[("st", 4)] >= 62 and d - first[("st", 5)] >= 30, str(first))
             return res
         if "b38skip" in logs:
             skip = logs["b38skip"]
@@ -6394,26 +6968,23 @@ def b38_eval():
             modes = skip.values["md"]
             back = next((k for k, x in modes if x[0] == 2), None)
             res.ok("3-8: P4 can end the final message with A",
-                   modes[0][1][0] == CR.MODE and 30 <= wait < CR.HOLD - 150 and back is not None and 5650 <= back < 5770,
+                   modes[0][1][0] == CR.MODE and 30 <= wait < CR.HOLD - 150 and back is not None and VENUS_SKIP <= back < VENUS_SKIP + 120,
                    f"timer {wait}, title frame {back}")
             return res
         l = logs.get("b38")
         if not res.ok("3-8: scenario ran", l is not None, ""):
             return res
         cb = l.values["cb"]
-        res.ok("3-8: the Freezer Venus is the engine's kind 2", any(x[0x3E] == 2 for k, x in cb), "")
-        ph = [x[0] for k, x in cb]
-        res.ok("3-8: it comes down, then fights (phase 3)", 3 in ph, str(sorted(set(ph))))
-        fight = [(k, x) for k, x in cb if x[0] == 3]
-        res.ok("3-8: it flies (its center moves)", len({(x[0x0B], x[0x0D]) for k, x in fight}) >= 4,
-               str(sorted({(x[0x0B], x[0x0D]) for k, x in fight})[:8]))
         hits = [x[8] for k, x in cb if x[0] in (3, 4, 5)]
-        res.ok("3-8: flames hurt it, 10 hits", hits and max(hits) == 10 and min(hits) == 0, f"{hits[:1]} .. {hits[-1:]}")
+        res.ok("3-8: flames at her feet hurt her, 11 hits", hits and max(hits) == 11 and min(hits) == 0, f"{hits[:1]} .. {hits[-1:]}")
+        res.ok("3-8: her death lasts 6 s", 340 <= 5 * sum(x[0] == 5 for k, x in cb) <= 380, str(5 * sum(x[0] == 5 for k, x in cb)))
         md = l.values["md"]
         cred = next((k for k, x in md if x[0] == CR.MODE), None)
         res.ok("3-8: its end leads to the credits (mode 7)", cred is not None, f"frame {cred}")
         sig = [x for k, x in cb if k > (cred or VENUS_N)]
         rolled = [x[2] | x[3] << 8 for x in sig if (x[0] | x[1] << 8) == 0x5AA5]
+        pct, want = l.value("file")[0x10], {2: 103, 3: 105}.get(l.value("diff")[0], 100)
+        res.ok("3-8 cleared, the last of the 22 stages: the file says 100 % (HARD 103, HARDCORE 105)", pct == want, f"{pct}, not {want}")
         res.ok("3-8: the credits roll (BG3 scroll goes up)", len(rolled) > 2 and rolled[-1] != rolled[0],
                f"{rolled[:1]} .. {rolled[-1:]}")
         held = [(k, int.from_bytes(x[12:14], "little")) for k, x in cb
@@ -6477,7 +7048,7 @@ def rules_scenarios(level):
                             + [[610, "read", "mark", 0x1667, 1]], invincible=False))
     else:
         out.append(Scenario("all", 1100, steps=setup + _kill(200, (0, 1, 2, 3)) + look(1090, "end")
-                            + [[1090, "read", "load", 0x1662, 4], [1090, "read", "loadb", 0x4EBD, 4], [1090, "read", "loadf", 0x17CA, 4]],
+                            + [[1090, "read", "end_br", BRUSH, 1]],
                             invincible=False))
     return out
 
@@ -6513,13 +7084,11 @@ def rules_eval(level):
             mode, left = l.value("end_m")[0], l.value("end_l")[0]
             if level == "hardcore":
                 res.ok("hardcore: everybody dead: GAME OVER", mode == 8, f"mode {mode:02X}")
+            elif level == "rush":
+                res.ok("rush: everybody dead: its menu again (mode 3, BR 1)", mode == 3 and l.value("end_br")[0] == 1, f"mode {mode:02X}")
             else:
                 res.ok(f"{level}: everybody dead: the stage again, 4 players in it, lives {lives - (level == 'hard')}",
                        mode == 0x0D and alive(l, "end") == [True] * 4 and left == lives - (level == "hard"),
                        f"mode {mode:02X}, {alive(l, 'end')}, lives {left}")
-            if level == "rush":
-                res.ok("rush: ... with the loadout again (EASY: 5 hearts, 4 bombs, fire 4)", l.value("load") == b"\4" * 4
-                       and l.value("loadb") == b"\4" * 4 and l.value("loadf") == b"\4" * 4,
-                       f"{l.value('load').hex()} {l.value('loadb').hex()} {l.value('loadf').hex()}")
         return res
     return ev

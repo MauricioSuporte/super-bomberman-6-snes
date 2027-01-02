@@ -20,7 +20,7 @@ stage_unpack:
     phx
     phy
     sep #$20
-    ldx.w #$0006                ; (after the HUD's record)
+    ldx.w #$0000                ; (the HUD's records: no mode is $FF)
 stage_unpack_rec:
     lda.l rows,x
     beq stage_unpack_end
@@ -48,7 +48,14 @@ hud_unpack:
     phx
     phy
     ldx.w #$0000
+    sep #$20
+-   phx                         ; (one or more)
     jsr one
+    plx
+    inx #6
+    lda.l rows,x
+    cmp #$FF
+    beq -
     brl stage_unpack_end
 
 ; record X; X 16-bit, M 8-bit out
@@ -65,7 +72,7 @@ one:
     jsl unpack
     sep #$20
     rts
-rows:                           ; [stage ($FF: the HUD's, first), bank, source, destination] ... 0
+rows:                           ; [stage ($FF: the HUD's, the first ones), bank, source, destination] ... 0
     !ROWS
     db 0
 

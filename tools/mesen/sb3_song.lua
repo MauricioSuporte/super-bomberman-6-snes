@@ -1,6 +1,7 @@
 -- Super Bomberman 3 (J): plays music id SB3_ID by hand (its request routine $C0:07A1, A = id) and logs the S-DSP
 -- (tools/sb3_song.py runs it). Files: SB3_OUT.txt (START / W lines, for tools/spc_render.py), .aram, .dsp
 local OUT, ID = os.getenv("SB3_OUT"), tonumber(os.getenv("SB3_ID"))
+local REQ = tonumber(os.getenv("SB3_REQ") or "0xC007A1")
 local T0, N = 1100, tonumber(os.getenv("SB3_FRAMES") or "2400")
 local f, on, pend = 0, false, false
 local log = io.open(OUT .. ".txt", "w")
@@ -19,7 +20,7 @@ emu.addEventCallback(function()
   pend = false
   -- SEI, NMI off, A = id, JSL $C007A1, BRA itself
   local code = {0x78, 0xE2, 0x30, 0xA9, 0x00, 0x8F, 0x00, 0x42, 0x00, 0xA9, ID, 0xEB, 0xA9, 0x00, 0xEB,
-                0x22, 0xA1, 0x07, 0xC0, 0x80, 0xFE}
+                0x22, REQ & 255, REQ >> 8 & 255, REQ >> 16, 0x80, 0xFE}
   for i, b in ipairs(code) do emu.write(0x1FFB0 + i - 1, b, emu.memType.snesWorkRam) end
   local s = emu.getState()
   s["cpu.k"], s["cpu.pc"], s["cpu.d"], s["cpu.dbr"], s["cpu.ps"] = 0x7F, 0xFFB0, 0, 0x80, 0x34

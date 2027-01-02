@@ -2,7 +2,7 @@
 ; (the roll), through the achievements' op FF 1A FE n (asm/achievements.asm ach_op: n >= $30 comes here); cr_nmi (JSL from
 ; pick_nmi, asm/picker.asm) sends the row that comes in at the bottom.
 ;
-; cr_op  $30: BG3 only (chr $5000, map $4000 32 x 32, cleared), its font, colors (backdrop + BG3 palettes 0-2), the roll's start
+; cr_op  $30: the picture on BG1 (chr 0, map !BGMAP), BG3 (chr $5000, map $4000 32 x 32, cleared), its letters, colors, the roll's start
 ;        $31: the roll (task 8, sleeps a frame at a time): every !ROLL frames 1 px up; each row of 8 px written as it comes in;
 ;             at !STOP it holds !HOLD frames or until a press, then returns (the script fades out to the title)
 ;
@@ -21,6 +21,9 @@ hirom
 !dst  = !WRAM+$0A
 !held = !WRAM+$0C
 !last = !WRAM+$0E
+!nach = !WRAM+$10             ; achievements obtained x 2 (word)
+!diff = !WRAM+$12             ; difficulty x 2 (word)
+!tab  = !WRAM+$14             ; the language's rows in $7F (word)
 !buf  = !WRAM+$20
 !MAP  = $4000
 !CHR  = $5000
@@ -43,7 +46,7 @@ cr_setup:
     lda #$80
     sta.l $7E0300                   ; forced blank (the fade-in sets it)
     sta.l $002100
-    lda #$01                        ; mode 1
+    lda #$09                        ; mode 1, BG3 over everything
     sta.l $7E0302
     sta.l $002105
     ldx #$0C                        ; windows, TM / TS, color math off: $0306-$0312
@@ -51,7 +54,7 @@ cr_setup:
 -   sta.l $7E0306,x
     dex
     bpl -
-    lda #$04                        ; BG3 only
+    lda #$05                        ; BG1 the picture, BG3 the text
     sta.l $7E030F
     lda #$00
     sta.l $7E0313
@@ -59,6 +62,10 @@ cr_setup:
     sta.l $7E0315
     sta.l $7E0316
     sta.l $7E0317
+    sta.l $00210B                   ; BG1 chr 0
+    lda #(!BGMAP>>8)
+    sta.l $7E0368
+    sta.l $002107
     lda #(!MAP>>8)                  ; BG3 map $4000 32 x 32 (SB5's NMI writes $036A every frame), chr $5000
     sta.l $7E036A
     sta.l $002109
@@ -66,24 +73,37 @@ cr_setup:
     sta.l $00210C
     lda #$80
     sta.l $002115
+    phb
+    rep #$30                        ; its data into $7F:1000
+    lda.w #!CP0_BANK
+    ldx.w #!CP0_SRC
+    ldy.w #!CP0_DST
+    jsl !UNPACK
     rep #$30
-    lda.w #!CHR                     ; its font
-    sta.l $002116
-    lda.w #!TILES
-    sta.l $004362
-    lda.w #!NTILES
-    sta.l $004365
-    sep #$20
-    lda.b #!TILES>>16
-    sta.l $004364
-    lda #$01
-    sta.l $004360
-    lda #$18
-    sta.l $004361
-    lda #$40                        ; (channel 6: the NMI uses 0)
-    sta.l $00420B
-    rep #$20
-    lda.w #!MAP                     ; its map blank (a fixed zero word)
+    lda.w #!CP1_BANK
+    ldx.w #!CP1_SRC
+    ldy.w #!CP1_DST
+    jsl !UNPACK
+    rep #$30
+    lda.w #!CP2_BANK
+    ldx.w #!CP2_SRC
+    ldy.w #!CP2_DST
+    jsl !UNPACK
+    rep #$30
+    plb
+    lda.w #$0000                    ; the picture's tiles, its map, the letters
+    ldx.w #!PTILES&$FFFF
+    ldy.w #!NPTILES
+    jsr .dma
+    lda.w #!BGMAP
+    ldx.w #!PMAP&$FFFF
+    ldy.w #$0800
+    jsr .dma
+    lda.w #!CHR
+    ldx.w #!TILES&$FFFF
+    ldy.w #!NTILES
+    jsr .dma
+    lda.w #!MAP                     ; the text's map blank (a fixed zero word)
     sta.l $002116
     lda.w #zero
     sta.l $004362
@@ -96,22 +116,53 @@ cr_setup:
     sta.l $004360
     lda #$40                        ; (channel 6: the NMI uses 0)
     sta.l $00420B
-    rep #$30
-    ldx.w #22                       ; colors: the backdrop and BG3 palettes 0-2, into SB5's CGRAM copy and CGRAM
--   lda.l !PALS,x
-    sta.l $7E2910,x
-    dex
-    dex
-    bpl -
-    sep #$20
-    lda #$00
+    lda #$00                        ; colors: into SB5's CGRAM copy and CGRAM
     sta.l $002121
+    rep #$10
     ldx.w #$0000
 -   lda.l !PALS,x
+    sta.l $7E2910,x
     sta.l $002122
     inx
-    cpx.w #24
+    cpx.w #256
     bne -
+    rep #$20                        ; what its final message shows: how many achievements, in which language
+    lda.w #$0000
+    sta.l !nach
+    lda.l $7FFE68                   ; (the entries from 16 on: asm/achievements.asm !D2)
+    and.w #(1<<(!TOTAL-16))-1
+    jsr .bits
+    lda.l $7FFD82
+    jsr .bits
+    bra +++
+.bits:
+-   lsr a
+    bcc +
+    pha
+    lda.l !nach
+    inc a
+    inc a
+    sta.l !nach
+    pla
++   bne -
+    rts
++++
+    lda.l $7FFCA2
+    and.w #$0003
+    asl a
+    sta.l !diff
+    sep #$30
+    jsl !MD_LANG
+    asl a
+    tax
+    rep #$20
+    lda.l !LANGS,x
+    sta.l !tab
+    lda.w #$FFFF                    ; (screen line 1 = the picture's line 0)
+    sta.l $7E031F
+    lda.w #$0000
+    sta.l $7E0319
+    sep #$20
     lda #$01
     sta.l $7E0351
     rep #$20
@@ -132,6 +183,23 @@ cr_setup:
     sta.l !last
     plp
     rtl
+.dma:                               ; A = VRAM word address, X = $7F address, Y = bytes
+    sta.l $002116
+    txa
+    sta.l $004362
+    tya
+    sta.l $004365
+    sep #$20
+    lda #$7F
+    sta.l $004364
+    lda #$01
+    sta.l $004360
+    lda #$18
+    sta.l $004361
+    lda #$40
+    sta.l $00420B
+    rep #$20
+    rts
 zero:
     dw $0000
 
@@ -238,43 +306,39 @@ row:
     cmp.w #!NROWS
     bcs .put
     asl a
-    tax
-    lda.l !ROWS,x
-    beq .put
-    tax                             ; [length, column, attribute, tiles...]
-    sep #$20
-    lda.l !ROWS,x
-    sta.l !buf+$40                  ; (scratch past the row: count, byte offset, attribute)
-    lda.l !ROWS+1,x
     asl a
-    sta.l !buf+$41
-    lda.l !ROWS+2,x
-    sta.l !buf+$42
-    inx
-    inx
-    inx
-    rep #$20
-    lda.l !buf+$41
-    and.w #$00FF
-    tay
-    sep #$20
--   lda.l !buf+$42
-    xba
-    lda.l !ROWS,x
+    clc
+    adc.l !tab
+    tax
+    lda.l $7F0002,x
+    pha
+    lda.l $7F0000,x                 ; 0: its 64 bytes; 1, 2: a table of them by achievements / by difficulty
+    beq .plain
+    dec a
+    beq .ach
+    lda.l !diff
+    bra +
+.ach:
+    lda.l !nach
++   clc
+    adc $01,s
+    tax
+    lda.l $7F0000,x
+    sta $01,s
+.plain:
+    plx
+    ldy.w #$0000
+-   lda.l $7F0000,x
     phx
     tyx
-    rep #$20
     sta.l !buf,x
-    sep #$20
     plx
+    inx
     inx
     iny
     iny
-    lda.l !buf+$40
-    dec a
-    sta.l !buf+$40
+    cpy.w #64
     bne -
-    rep #$20
 .put:
     lda.l !nxt                      ; its map row: virtual row mod 32
     and.w #$001F

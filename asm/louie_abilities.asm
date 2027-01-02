@@ -1615,7 +1615,28 @@ la_roll:
     and #$07
     jsr spawn_block
 .native:
+    lda.l !CFG+!C_DOMINO        ; Battle's DOMINO (Unity's Bomb.TryDominoKick): a bomb at rest there rolls on the same way, this one stops
+    beq +
+    lda $1D1A                   ; (a battle)
+    lsr a
+    bcc +
+    lda $01,s
+    phy
+    tay
+    lda $1052,y
+    ply
+    and #$40
+    beq +
+    lda $8A
+    pha
+    lda $0E7C,x
+    sta $8A
+    lda $0E90,x
+    and #$07
+    jsl $C52293
     pla
+    sta $8A
++   pla
     sec
     rtl
 

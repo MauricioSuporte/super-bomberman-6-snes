@@ -751,12 +751,12 @@ arc_entry:
     sta $C6
     rtl
 .orig:
-    lda $0AE7                   ; set 8, World 3's first two local ids in a Battle arena: its tractors, its snow (asm/arena.asm ar_oam)
+    lda $0AE7                   ; set 8, World 3's first local ids in a Battle arena: its tractors, its snow (asm/arena.asm ar_oam)
     cmp #$08
     bne +
     cpy #$3F
     bcc +
-    cpy #$41
+    cpy #$42
     bcs +
     lda.l $7E1031
     cmp #$74
@@ -1119,6 +1119,8 @@ rival_sfx:
     cmp #$04
     bne .death
     lda.l $7E1031
+    cmp #!RIVAL5                ; 3-7's Pretty Bomber: none (she sinks into her magic, asm/w3fight.asm defeat)
+    beq .no
     cmp #!RIVAL1
     bne .death
     lda.l !DST
@@ -1126,6 +1128,7 @@ rival_sfx:
     beq .death
     lda #!CHEERCMD
     sta.l $00018C               ; game_sfx's !gs_pend
+.no:
     rtl
 .death:
     lda #$03
@@ -1488,15 +1491,25 @@ boss_stop:
 intro_pads:
     php
     sep #$30
+round_call:
+    jsl fight_none              ; a Battle round's countdown (asm/battle_round.asm br_pads, set by features/battle_round.py)
     jsl !W3HALLPADS             ; the World 3 Hall: P1 chooses, nobody moves but to its portal (asm/w3hall.asm)
     bcc +
     jsr hold_up                 ; (carry: held, the seats face up as Unity's Hall)
 +
+fight_call:
+    jsl fight_none              ; 3-7 / 3-8: the blocks fall, the players dance (asm/w3fight.asm fight_pads, set by
+    bcc ++                      ; features/w3fight.py); carry = on, A = 1: they face up
+    beq +
+    jsr hold_up
++   jmp .go
+++
     jsl !INTRO6                 ; 2-6's start: music, then everyone held 1 s (asm/world2.asm w26_intro); its end
     bcc +
     jsr hold_up                 ; (carry: held at its start, the seats face up as in 1-6, the boss on its idle)
     jsr boss_idle
 +   jsr start_up
+    jsl !VENPADS                ; 3-8: the seats the queen froze (asm/venus.asm)
     lda.l !CLOWNHOLD            ; 1-7's clown holds the players (its intro and death, asm/sb1_enemies.asm)
     cmp #$A5
     bne .rival
@@ -1507,7 +1520,7 @@ intro_pads:
     beq +
     cmp #!VEN_STAGE
     bne .rival
-    ; No campaign difficulty menu yet. P1 can request Hard during the descent.
+    ; L + R held by P1 during the entrance: the queen and HARD's hits on any difficulty (the secret).
     lda $2C
     and #$30
     cmp #$30
@@ -1555,6 +1568,10 @@ intro_pads:
 .go:
     plp
     jml $C04733
+
+fight_none:
+    clc
+    rtl
 
 ; the players face up, toward the stands' corridor the rival comes down (SB1);
 ; face_up_start (item_task, from the rival's arrival until each seat had it):
@@ -2005,6 +2022,14 @@ boss_end:
     lda.l $7E17FA+4             ; its object gone (death animation over)
     cmp #$FF
     bne .out
+    lda.l $7E1031
+    cmp #!RIVAL5                ; 3-7: SB5's boss victory runs already (asm/w3fight.asm defeat): the clear flag only
+    bne .clear
+    lda.l $7E1D1A
+    ora #$40
+    sta.l $7E1D1A
+    bra +
+.clear:
     lda.l $7E1D50
     beq +
     lda #$00                    ; the clear
@@ -2013,7 +2038,7 @@ boss_end:
     lda.l !CNT
     inc a
     sta.l !CNT
-    cmp.w #!BOSSEND
+    cmp.w #!BOSSEND+1           ; (the count starts on the clear's own pass)
     sep #$20
     bcc .out
     jsl !W3EXIT
@@ -2030,6 +2055,8 @@ boss_end:
 print "SYM w1_op ", hex(w1_op)
 print "SYM knight_hit ", hex(knight_hit)
 print "SYM rival_item ", hex(rival_item)
+print "SYM fight_call ", hex(fight_call)
+print "SYM round_call ", hex(round_call)
 print "SYM boss_stop ", hex(boss_stop)
 print "SYM boss_row ", hex(boss_row)
 print "SYM rival_sfx ", hex(rival_sfx)

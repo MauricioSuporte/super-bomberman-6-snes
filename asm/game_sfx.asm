@@ -60,7 +60,7 @@ macro c0call(addr)
 endmacro
 ; SB6 stage voices' WRAM (vs_* below; docs/FREE_SPACE.md)
 !vs_on   = $7FFBE8          ; $A5 = the stage loaded with its voices
-!vs_rec  = $7FFBE9          ; its record (offset in !VOICE_TAB / 4: up to 1020)
+!vs_rec  = $7FFBE9          ; its record (offset in !VOICE_TAB / 8)
 !vs_clip = $7FFBEA          ; clip in the ring (0 start, 1-3 good), $FF none
 !vs_sent = $7FFBEB          ; word: its blocks in the ring
 !vs_pos  = $7FFBED          ; word: ring block the next one goes to
@@ -205,11 +205,29 @@ gs_sound:
     bne .notgroup0
     xba
     cmp #$20                ; the World 3 Hall (features/world3.py HALL): no start jingle (Unity's has none)
-    bne .ask
+    bne .song
     lda.l $7E1031
+    cmp #$31                ; nor 3-7 / 3-8, fought there: their song starts at once (asm/w3fight.asm)
+    beq +
+    cmp #$6C
+    beq +
     cmp #!W3HALL
     bne .start
++
     plp                     ; (swallowed: gs_sound's .yes)
+    sec
+    rtl
+.song:
+    cmp #$06                ; (the stage's own request for the song asm/w3fight.asm has started: once)
+    bne .ask
+    lda.l $7FF028
+    cmp #$A5
+    beq +
+    lda #$06
+    bra .ask
++   lda #$00
+    sta.l $7FF028
+    plp
     sec
     rtl
 .start:
@@ -574,6 +592,8 @@ vs_ask:
     cmp #$A5
     bne .out
     lda.l $7E1031
+    cmp #$74                ; (a Battle's voices are asked for by asm/battle_round.asm)
+    beq .out
     cmp #$2D
     bcc +
     cmp #$31
@@ -630,6 +650,7 @@ vs_bout:
     phx
     lda.l !vs_rec
     and #$00FF
+    asl a
     asl a
     asl a
     tax
@@ -720,11 +741,12 @@ vs_pick:
 +   inc a
     rts
 
-; X (16-bit) = the record in use (vs_rec = its offset / 4). M 8-bit, X 8-bit in.
+; X (16-bit) = the record in use (vs_rec = its offset / 8). M 8-bit, X 8-bit in.
 vs_x:
     rep #$30
     lda.l !vs_rec
     and #$00FF
+    asl a
     asl a
     asl a
     tax
@@ -741,6 +763,23 @@ vs_reset:
     sta.l $7FFB05           ; (2-6's end, !ESC)
     lda.l !gs_song
     sta.l !vs_song
+    bra ++++
+-   rts
+++++
+    lda.l $7E1031           ; a Battle arena: the record of its song (asm/arena.asm !SONGK)
+    cmp #$74
+    bne +
+    lda.l $7FEF8F           ; (not with another song over it)
+    cmp #$D4
+    lda #!SB1M_SONG
+    bcc ++
+    lda.l $7FEF8F
+    sbc #$C1                ; $D4 / $D5 = SB5's songs $13 / $14
+++  cmp.l !vs_song
+    bne -
+    lda.l $7FEF8F
+    bra .key
++   lda.l !vs_song
     cmp #!SB1M_SONG
     bne +
     lda.l $7E1031
@@ -756,6 +795,8 @@ vs_reset:
     cmp #!VS_END_ST3
     beq +
     cmp #!VS_END_ST4
+    beq +
+    cmp #!VS_END_ST5
     bne -
 +   lda #!VS_END_KEY
 .key:
@@ -778,6 +819,7 @@ vs_reset:
     bra -
 +   rep #$20
     txa
+    lsr a
     lsr a
     lsr a
     sep #$20
@@ -924,6 +966,13 @@ vs_tick:
     beq +
     cmp.l $7E1031
     beq +
+    and #$F0                ; (a Battle's song)
+    cmp #$D0
+    bne .gone
+    lda.l $7E1031
+    cmp #$74
+    beq +
+.gone:
     rts
 +   phb
     phd
@@ -964,6 +1013,7 @@ vs_run:
     rep #$30
     lda.l !vs_rec
     and #$00FF
+    asl a
     asl a
     asl a
     tax                     ; X = the stage's record

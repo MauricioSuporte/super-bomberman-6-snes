@@ -24,6 +24,9 @@ el_show:
     bne .empty
     lda.l !ORD
     beq .empty
+    lda.l !OBT                  ; (the last ones still opaque: they go on)
+    cmp #45
+    bcs .empty
     txa
     and #$F0
     clc
@@ -37,7 +40,7 @@ el_show:
     clc
     adc #8
     sta.l !OBX
-    lda #40
+    lda #90                     ; 1.5 s (Unity: 1.4-1.7 s, fading from the half on: every other frame here)
     sta.l !OBT
 .empty:
     lda #$00
@@ -53,7 +56,38 @@ el_show:
     sta.l !ORD
 +   txa
     sta.l !ELW
-    lda $57
+    ldx $57                     ; SB5 leaves the free entries as they were: our last ones out of the screen
+    cpx #$08
+    bcc +
+    ldx #$08
++   txa
+    beq ++
+    asl a
+    asl a
+    sta.l !ELQ
+    lda #$00
+    sec
+    sbc.l !ELQ
+    tax                         ; (4 * (128 - that many), low byte)
+    lda #$E0
+-   sta.l $7E08C0+$100,x
+    inx
+    inx
+    inx
+    inx
+    bne -
+++  lda.l !OBT
+    beq +
+    dec a
+    sta.l !OBT
+    lda.l !OBY
+    dec a
+    sta.l !OBY
+    cmp #24                     ; (up to the HUD)
+    bcs +
+    lda #$00
+    sta.l !OBT
++   lda $57
     cmp #$08
     bcs +
     rts
@@ -62,13 +96,11 @@ el_show:
     sta.l $7E0ADE
     lda.l !OBT
     beq .school
-    dec a
-    sta.l !OBT
-    lda.l !OBY
-    cmp #44
-    bcc .school
-    dec a
-    sta.l !OBY
+    cmp #45
+    bcs +
+    lsr a
+    bcs .school
++   lda.l !OBY
     sta.l $7E08C0+4*126
     clc
     adc #7
@@ -86,16 +118,6 @@ el_show:
     sta.l $7E08C1+4*127
     sep #$20
 .school:
-    ; SB5 retains unused OAM entries. Hide the school even between passes.
-    ldx #20
-    lda #$E0
-.hide:
-    sta.l $7E08C0+4*120,x
-    dex
-    dex
-    dex
-    dex
-    bpl .hide
     lda.l !ELF+1
     and #$03
     bne .out

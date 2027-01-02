@@ -19,12 +19,13 @@ cells wide, SB5's 1 + an outer column 15). Palettes 4-6 take SB1's colors, palet
 from SB1's soft block), palette 2 stays SB5's (flames).
 """
 import os
+import random
 import struct
 
 import numpy as np
 from PIL import Image
 
-from .. import lz
+from .. import lz, palfit
 from ..rombuild import BuildError
 from ..romlib import off
 from ..snesgfx import encode_4bpp
@@ -40,8 +41,8 @@ ASSETS = os.path.join(ROOT, "assets", "stages")
 MAP3 = {0x2D: 0x28, 0x2E: 0x29, 0x2F: 0x2B, 0x30: 0x25}     # SB5's maps of 3-3 .. 3-6 (their type 02 scripts' 0A m t)
 # their animations before the cores' (the first one is sent from ROM by the NMI: world3.WATER, at least 4 frames a picture)
 ANIM3 = {"3-3": [([f"sb6_3-3_a1_{k}" for k in range(1, 5)], 4)],
-         "3-4": [([f"sb6_3-4_a1_{k}" for k in range(1, 6)], 6), ([f"sb6_3-4_a2_{k}" for k in range(1, 4)], 8)],
-         "3-5": [], "3-6": []}
+         "3-4": [([f"sb6_3-4_a1_{k}" for k in range(1, 6)], 6), ([f"sb6_3-4_a2_{k}" for k in range(1, 4)], 12)],
+         "3-5": [], "3-6": [([f"belt{k}" for k in (1, 2, 3)], 12)]}
 STAGES = {
     # soft_anim: the soft block's pictures (16 x 16 each, the first = _soft.png) shown anim_hold frames each,
     # in a loop (SB1 4-4's bumpers: 5 pictures, 3 frames; from SB1's VRAM, tiles 2/3/$12/$13)
@@ -121,13 +122,15 @@ STAGES = {
         coll=world3.coll_room3(st),
         anim_groups=ANIM3[r["name"]] + [([f"sb6_{r['name']}_c{k}" for k in range(1, 6)], 6), ([f"sb6_{r['name']}_open"], 0)],
         see_through=True, roof=f"sb6_{r['name']}_roof", roof_after=f"sb6_{r['name']}_roof_open", roof_bg1=True,
-        variants=[(f"sb6_{r['name']}_nocore", None)], roof_float=r["roof_float"], spread=r.get("spread", 31))
+        variants=[(f"sb6_{r['name']}_nocore", None)], roof_float=r["roof_float"], spread=r.get("spread", 31), fit=True,
+        **(dict(roof_base=f"sb6_{r['name']}_roof_base") if r.get("iglu") else {}))
        for st, r in world3.ROOM3.items()},
     # 3-7 (stage $31, SB5's 3-7: map $2D its own) = SB6 Unity's 3-7, the Hall with the hard blocks its sequence drops
     # (tools/unity_hall37.py): SB5's pillars on rows 3-11, rows 1-2 walls; theme $35, set 4 archive / palette $E4; flames on
     # BG1 (its type 03 FF 79 01: SB5's see-through set); world3.BOSS3
+    # (3-7 and 3-8 are fought in the Hall: its archive, metatiles and field colors, `family`; a held load keeps them: asm/w3fight.asm)
     **{f"sb6_{b['name']}": dict(stage=st, theme=b["theme"], map=b["map"], arc=b["arc"], pal=b["arc"], src_arc=2, src_pal=2,
-                                ext_late=True, wrap=True, rows=b["rows"],
+                                ext_late=True, family="sb6_hall3",
                                 script=(b["script"][0], b["script"][1], f"2A {b['arc']:02X} 27 {b['arc']:02X} 0A {b['map']:02X} {b['theme']:02X}"))
        for st, b in world3.BOSS3.items()},
     # 3-8 (stage $6C, SB5's zone 4 boss arena: its field on BG1 as 2-7's, map $93 its own) = SB6 Unity's 3-8, the Hall with its
@@ -135,7 +138,7 @@ STAGES = {
     # (w2_theme); BG palettes 3 and 6 are the Freezer Venus's (asm/sb1_enemies.asm, as 2-7's Sun Mask); world3.VENUS
     "sb6_3-8": dict(stage=world3.VENUS["stage"], theme=world3.VENUS["theme"], map=world3.VENUS["map"], arc=world3.VENUS["arc"],
                     pal=world3.VENUS["arc"], src_arc=0x1F, src_pal=0x1B, ext_late=True, pal_rows=6, flames_only=True,
-                    coll={c: 0x80 for c in world3.VENUS["pillars"]},
+                    family="sb6_hall3",
                     script=(world3.VENUS["script"][0], world3.VENUS["script"][1],
                             f"2A {world3.VENUS['arc']:02X} 27 {world3.VENUS['arc']:02X} 0B {world3.VENUS['theme']:02X} 0C {world3.VENUS['map']:02X}")),
     # the World 3 Hall (stage $33, SB5's 3-9: map $2F its own) = SB6 Unity's Stage_World3Hall (tools/unity_hall3.py): one open
@@ -143,6 +146,9 @@ STAGES = {
     # record is world3.hall_record's
     "sb6_hall3": dict(stage=world3.HALL, theme=world3.HALL_THEME, map=0x2F, arc=0xF8, pal=0xF8, src_arc=2, src_pal=2,
                       ext_late=True, wrap=True, open=True, flames_only=True, bg1=world3.hall_beams,
+                      # the hard blocks of 3-7 / 3-8 and 3-7's soft block are in its archive too (`family`), its field
+                      # and the blocks in two palettes (3-8 has only two: BG palette 6 is the Freezer Venus's)
+                      variants=[("sb6_3-7", 0x80), ("sb6_3-8", 0x80)], soft_of="sb6_3-7", two_pals=True,
                       # its chip's parts (world3.hall_chip): every part drawn, a one-shot animation nobody sends: the
                       # chip's tiles get a block of their own, its colors in the palettes
                       anim_unsent=True, anim_groups=[(["sb6_hall3_chip"], 0)], anim_unique=(0,)),     # (its halves mirror: parts differ)
@@ -267,8 +273,39 @@ def _palettes(tiles8, cap=15, most=3):
     return [sorted(p) for p in pals], where
 
 
-def _index(t, pal):
+def _two_palettes(tiles8, cap=15, tries=4000):
+    """Two palettes for every tile, the few colors that do not fit drawn with their nearest (the best of `tries` orders of the
+    tiles' color sets, always the same ones)."""
+    sets = [frozenset(t[t >= 0].tolist()) for t in tiles8]
+    uniq = sorted(set(sets), key=sorted)
+    largest = [s for s in uniq if not any(s < o for o in uniq)]
+    rng, best = random.Random(0), None
+    for _ in range(tries):
+        order = largest[:]
+        rng.shuffle(order)
+        pals, left, cost = [set(), set()], [], 0
+        for s in order:
+            fits = [(len(p | s) - len(p), i) for i, p in enumerate(pals) if len(p | s) <= cap]
+            if fits:
+                pals[min(fits)[1]] |= s
+            else:
+                left.append(s)
+        for s in left:
+            p = pals[min((0, 1), key=lambda k: len(s - pals[k]) - (cap - len(pals[k])))]
+            for c in sorted(s - p, key=lambda c: (-min(_dist(c, d) for d in p), c)):
+                if len(p) < cap:
+                    p.add(c)
+                else:
+                    cost += min(_dist(c, d) for d in p)
+        if best is None or cost < best[0]:
+            best = (cost, pals)
+    pals = [sorted(p) for p in best[1]]
+    return pals, [min((0, 1), key=lambda k: (sum(min(_dist(c, d) for d in pals[k]) for c in s), k)) for s in sets]
+
+
+def _index(t, pal, near=None):
     lut = {c: i + 1 for i, c in enumerate(pal)}
+    near = near or (lambda c: min(pal, key=lambda d: _dist(c, d)))
     out = np.zeros((8, 8), np.uint8)
     approx = 0
     for y in range(8):
@@ -278,7 +315,7 @@ def _index(t, pal):
                 continue
             if c not in lut:
                 approx += 1
-                c = min(pal, key=lambda d: _dist(c, d))
+                c = near(c)
             out[y, x] = lut[c]
     return out, approx
 
@@ -312,6 +349,9 @@ class _Tiles:
         return n, False, False
 
 
+BELT_OUT = [(7, 8), (7, 9), (7, 10), (7, 11)]     # 3-6: SB5's belt ending under the Bubble Chip's pedestal
+
+
 def factory(rb):
     """Decode SB5 ZONE 3-12 (map $33, theme $12, archive/palette $10)."""
     mp = _p24(rb, _p24(rb, 0xD0A000 + 3 * 0x32))
@@ -322,7 +362,12 @@ def factory(rb):
     gfx = lz.decompress(bytes(rb.d[src:src+0x4000]), _w(rb, entry + 2))[0]
     pal = 0x810000 + _w(rb, 0x810000 + _w(rb, 0xC00381) + 30)
     colors = np.array([_w(rb, pal + 4 + 2*i) for i in range(_w(rb, pal+2))])
-    def metatile(n, under=None):
+    def metatile(n, under=None, step=0):
+        """`step`: the belts' (their palette's entries 2-5 rotate, SB5's color cycle 9: a stripe a step)."""
+        cols = colors.copy()
+        b = 16*4 - _w(rb, pal)
+        for k in range(4):
+            cols[b+2+k] = colors[b+2+(k+step)%4]
         out = np.zeros((16,16), np.int32)
         for q in range(4):
             w = _w(rb, theme + 8*n + 2*q)
@@ -333,35 +378,79 @@ def factory(rb):
             if w & 0x8000:
                 pix = pix[::-1]
             y, x = 8*(q//2), 8*(q%2)
-            rgb = colors[pix + 16*((w >> 10) & 7) - _w(rb, pal)]
+            rgb = cols[pix + 16*((w >> 10) & 7) - _w(rb, pal)]
             # SB5 draws soft blocks over the factory floor. Our BG2 is opaque.
             if under is not None:
                 rgb = np.where(pix == 0, under[y:y+8,x:x+8], rgb)
             out[y:y+8,x:x+8] = rgb
         return out
-    base = np.zeros((208,272), np.int32)
-    for k, n in enumerate(grid):
-        y, x = 16*(k//16), 16*(k%16+1)
-        base[y:y+16,x:x+16] = metatile(n)
-    base[:,:16] = base[:,256:]
-    base[:8] = base[8:16]  # top half is behind the fixed HUD
-    def overlay(pic):
-        out = base.copy()
+    r3 = world3.ROOM3[0x30]
+    for c, r in BELT_OUT:                   # (the belt's end under the pedestal: floor)
+        grid = grid[:16*r+c] + bytes([3]) + grid[16*r+c+1:]
+    def base(step=0):
+        out = np.zeros((208,272), np.int32)
+        for k, n in enumerate(grid):
+            y, x = 16*(k//16), 16*(k%16+1)
+            out[y:y+16,x:x+16] = metatile(n, step=step)
+        out[:,:16] = out[:,256:]
+        out[:8] = out[8:16]  # top half is behind the fixed HUD
+        return out
+    still = base()
+    unity = ((13,8),(5,4))                  # its two cores in Unity's picture (SB5 cells)
+    gone = _field("sb6_3-6_nocore")
+    at = lambda c, r: np.s_[16*r-16:16*r+16, 16*c+16:16*c+32]
+    shape = [np.any([_field(nm)[at(*u)] != gone[at(*u)] for nm in ["sb6_3-6"] + [f"sb6_3-6_c{k}" for k in range(1, 6)]], axis=0)
+             for u in unity]
+    def overlay(key):
+        """Unity's picture `key`: its pedestal and its cores (their own pixels) on SB5's field; belt<k>: the belts' step k."""
+        if key.startswith("belt"):
+            out, pic = base(int(key[4:])), _field("sb6_3-6")
+        else:
+            out, pic = still.copy(), _field(key)
         out[128:176,112:160] = pic[128:176,112:160]
-        for (cx,cy),(sx,sy) in zip(world3.ROOM3[0x30]["cores"], ((13,8),(5,4))):
-            out[16*cy-16:16*cy+16,16*cx+16:16*cx+32] = pic[16*sy-16:16*sy+16,16*sx+16:16*sx+32]
+        if key != "sb6_3-6_nocore":
+            for c, u, m in zip(r3["cores"], unity, shape):
+                out[at(*c)][m] = pic[at(*u)][m]
         return out
     return overlay, metatile
 
 
+def _fit_stage(spec, cells, grid, tiles8, fbox):
+    """BG palettes 4-7 of a `fit` stage (palfit): a tile weighs its cells in the field, the middle's more than the scenery's round
+    it, the soft block and the cores (the cells of collision $30, the one above) most; the Bubble Chip's pixels are a unit too."""
+    count = {}
+    cores = {c for pair in world3.ROOM3[spec["stage"]]["core_cells"] for c in pair}
+    rows = world3.ROOM3[spec["stage"]]["grid"]
+    px, py = world3.ROOM3[spec["stage"]]["door"]
+    moving = world3.ROOM3[spec["stage"]].get("nosoft", ())      # (3-3's geysers and currents)
+    for r in range(13):
+        for c in range(16):
+            edge = all(rows[v][u] == "#" for u in range(max(0, c - 1), min(16, c + 2)) for v in range(max(0, r - 1), min(13, r + 2)))
+            w = 12 if (c, r) in cores else 6 if (c, r) in moving else 3 if abs(c - px) < 2 and abs(r - py) < 2 else 0.25 if edge else 1.5 if rows[r][c] == "#" else 1
+            count[int(grid[r, c])] = count.get(int(grid[r, c]), 0) + w
+    weights = [count.get(i, 20 if i == SOFT_ID else 1) for i, _, _ in cells for _ in range(4)]
+    units = list(tiles8)
+    if fbox:
+        for nm in (spec["roof"], spec["roof_after"]):
+            a = np.asarray(Image.open(os.path.join(ASSETS, nm + ".png")).convert("RGBA"))[..., 3]
+            px = np.where(a > 0, _rgb555(os.path.join(ASSETS, nm + ".png")), -1)
+            units.append(px[8 * fbox[1]:8 * (fbox[1] + fbox[3]), 8 * fbox[0]:8 * (fbox[0] + fbox[2])])
+            weights.append(120)
+    pals, where, err = palfit.fit(units, weights, 4)
+    print(f"stage ${spec['stage']:02X}: BG palettes 4-7 fitted, {[len(p) for p in pals]} colors, error {err:.2f}")
+    return pals, where
+
+
 def build(rb, name, spec):
     field, soft = _cells(name)
+    if "soft_of" in spec:
+        soft = _cells(spec["soft_of"])[1]
     native = spec["stage"] == 0x30
     picture = _field
     if native:
         overlay, factory_tile = factory(rb)
-        field, soft = overlay(field), factory_tile(2, factory_tile(3))
-        picture = lambda key: overlay(_field(key))
+        field, soft = overlay(name), factory_tile(2, factory_tile(3))
+        picture = overlay
     th, mp = spec["theme"], spec["map"]
     gfx = spec.get("arc", spec.get("gfx"))
     pal_id = spec.get("pal", gfx)
@@ -381,6 +470,9 @@ def build(rb, name, spec):
     top, bottom = spec.get("rows", (1, 11))
     alt = _field(spec["alt"]) if "alt" in spec else None
     wrap = spec.get("wrap", False)
+    fit = spec.get("fit")           # (3-3 on: their own colors fitted here, BG palette 7 too: tools/sb6/palfit.py)
+    PALS = (4, 5, 6, 7) if fit else globals()["PALS"]
+    ROOF_MAX = 0x150 if fit else globals()["ROOF_MAX"]      # (VRAM $2000-$2FFF: no stage's map names those tiles)
     blink = []                      # (column, row, metatile id, id in the alternate picture)
     gate = _field(spec["gate"]) if "gate" in spec else None
     gates = []                      # (column, row, metatile id, id in the gate's picture)
@@ -507,7 +599,7 @@ def build(rb, name, spec):
     # sprites. They are BG1 metatiles of their own (the cell's pixels under the roof, the rest see-through; BG priority:
     # over OBJ priority 2), drawn over the BG2 field by the stage's code (world3 stage_code: roof, after, dense); the
     # field's tiles keep no priority
-    roof_ids, roof_after, roof_quads, roof_quads2 = {}, {}, {}, {}
+    roof_ids, roof_after, roof_quads, roof_quads2, roof_base = {}, {}, {}, {}, {}
 
     # roof_float (3-1's Bubble Chip, Unity's BubbleChipFloatBobber): those 8 x 8 tiles of the picture (tx0, ty0, w, h) are
     # tiles of their own (free slots of the field's archive, column after column), rewritten by the stage's code as it bobs: their cells get
@@ -542,7 +634,7 @@ def build(rb, name, spec):
                 if (cell >= 0).any():
                     # Preserve even the narrow curved edges of a resting igloo. While it
                     # jumps, iglu_cell releases the entire cell for the flame.
-                    igloo = any(abs(16 * (c + 1) + 8 - cx) < 24 and abs(16 * r + 8 - cy) < 24
+                    igloo = any(abs(16 * (c + 1) + 8 - cx) < 24 and -24 < 16 * r + 8 - cy < 32
                                 for _, (cx, cy) in world3.ROOM3.get(spec["stage"], {}).get("iglu", ()))
                     threshold = 1 if igloo else ROOF_QUAD
                     qs = sum(1 << q for q, t in enumerate(_split(cell)) if (t >= 0).sum() >= threshold)
@@ -563,6 +655,10 @@ def build(rb, name, spec):
             roof_quads2 = {k: q for k, (_, q) in got2.items()}
             got2 = {k: i for k, (i, _) in got2.items()}
             roof_after = {k: got2.get(k, 0) for k in set(roof_ids) | set(got2) if got2.get(k, 0) != roof_ids.get(k, 0)}
+        if "roof_base" in spec:         # (3-5's igloos while their roof jumps: cell -> (id, quadrants), (0, 0) = nothing left)
+            a3 = np.asarray(Image.open(os.path.join(ASSETS, spec["roof_base"] + ".png")).convert("RGBA"))[..., 3]
+            got3 = roof_cells(a3, roof_rgb(spec["roof_base"]))
+            roof_base = {k: got3.get(k, (0, 0)) for k in roof_ids if got3.get(k, (0, 0))[0] != roof_ids[k]}
     if native:
         # FF F6 switches the adjacent conductors between these exact IDs.
         cells.extend((i, factory_tile(i), 0x80) for i in (0x2B, 0x3E))
@@ -591,9 +687,17 @@ def build(rb, name, spec):
         return list(oth) if g == "q" else [(g, [_split(c)[q] for c in oth]) for q in range(4)]
     tiles8 = [np.concatenate([t] + list(squad(i)[q][1])) if squad(i)[q] else t for i, cell, _ in cells
               for q, t in enumerate(_split(cell))]
-    pals, where = _palettes(tiles8)
+    if spec.get("two_pals"):        # (the last metatile = the soft block: the third palette)
+        pals, where = _two_palettes(tiles8[:-4])
+        pals.append(sorted(set(soft.reshape(-1).tolist())))
+        where += [2] * 4
+    elif fit:
+        pals, where = _fit_stage(spec, cells, grid, tiles8, fbox)
+    else:
+        pals, where = _palettes(tiles8)
     if len(pals) > len(PALS):
         raise BuildError(f"{name}: {len(pals)} palettes needed")
+    nears = [palfit.near(p) if fit else None for p in pals]
     entry = 0xE30000 + _w(rb, 0xC01C96 + 2 * 4) + 8 * (gfx - 1)
     sentry = 0xE30000 + _w(rb, 0xC01C96 + 2 * 4) + 8 * (src_arc - 1)
     src, size = _p24(rb, sentry + 4), _w(rb, sentry + 2)
@@ -628,7 +732,7 @@ def build(rb, name, spec):
 
     # roof_bg1: the roof metatiles' tiles in an archive of their own (ROOF_ARC, VRAM tiles ROOF_TILE+: no map of the
     # stage names them; the stage's archive stays its size, SB5's set 4 buffer)
-    roof_set = set(roof_ids.values()) | set(roof_after.values())
+    roof_set = set(roof_ids.values()) | set(roof_after.values()) | {i for i, _ in roof_base.values() if i}
     rtiles = _Tiles(bytearray(32 * ROOF_MAX), list(range(ROOF_MAX)))
     anim_slots = {}                 # animation -> [(metatile id, quadrant, slot, h flip, v flip, palette)] (world3.hall_chip)
     for animated in [None] + list(range(len(groups))):     # still tiles, then each animation's block
@@ -638,7 +742,7 @@ def build(rb, name, spec):
                 if (sq[q][0] if sq[q] else None) != animated:
                     continue
                 p = where[4 * k + q]
-                idx, a = _index(t, pals[p])
+                idx, a = _index(t, pals[p], nears[p])
                 approx += a
                 if i in roof_set:
                     n, hf, vf = rtiles.add(idx)
@@ -648,7 +752,7 @@ def build(rb, name, spec):
                 if animated is not None:
                     others = []
                     for c in sq[q][1]:
-                        x, a = _index(c, pals[p])
+                        x, a = _index(c, pals[p], nears[p])
                         approx += a
                         others.append(x)
                     n, hf, vf = add_pair(animated, idx, others)
@@ -677,7 +781,8 @@ def build(rb, name, spec):
             raise BuildError(f"{name}: no {nfloat} free tile slots in a row for roof_float")
         pool.free = [n for n in pool.free if not start <= n < start + nfloat]
         float_tile = at0 + start
-        pf = min(range(len(pals)), key=lambda k: sum(min(_dist(int(c), d) for d in pals[k]) for c in set(px.tolist())))
+        pf = min(range(len(pals)), key=lambda k: sum(min(_dist(int(c), d) for d in pals[k]) for c in set(px.tolist()))) if not fit \
+            else min(range(len(pals)), key=lambda k: palfit.dist(np.concatenate([px, pals[k]]))[:len(px), len(px):].min(1).sum())
         for (c, r), i in float_ids.items():
             for q in fquads(r, c):
                 tx, ty = 2 * (c + 1) + (q & 1) - fbox[0], 2 * r + (q >> 1) - fbox[1]
@@ -695,7 +800,7 @@ def build(rb, name, spec):
                         if a[Y, X] > 0:
                             cc = int(rgb[Y, X])
                             row[x] = 1 + (pals[pf].index(cc) if cc in pals[pf] else
-                                          pals[pf].index(min(pals[pf], key=lambda d: _dist(cc, d))))
+                                          pals[pf].index(palfit.near(pals[pf])(cc) if fit else min(pals[pf], key=lambda d: _dist(cc, d))))
                     pl = [sum(((v >> k) & 1) << (7 - x) for x, v in enumerate(row)) for k in range(4)]
                     p01 += bytes(pl[0:2])
                     p23 += bytes(pl[2:4])
@@ -730,7 +835,7 @@ def build(rb, name, spec):
                     after[(c, r)] = j
         roofpic = keep
     # burning frames (palette 3)
-    burn = os.path.join(ASSETS, name + "_burn.png")       # SB1's own pictures (5 of its 6, from its VRAM)
+    burn = os.path.join(ASSETS, spec.get("soft_of", name) + "_burn.png")       # SB1's own pictures (5 of its 6, from its VRAM)
     if os.path.exists(burn):
         strip = _rgb555(burn)
         if strip.shape != (16, 80):
@@ -742,12 +847,14 @@ def build(rb, name, spec):
     for fr in frames:
         bset |= set(fr[fr >= 0].tolist())
     bpal = sorted(bset)
+    if len(bpal) > 15 and fit:
+        bpal = palfit.fit([fr for fr in frames], [1] * len(frames), 1)[0][0]
     if len(bpal) > 15:
         bpal = _palettes([fr for fr in frames], cap=15, most=1)[0][0]
     for k, fr in enumerate(frames):
         first = BURN_FIRST - 4 * k
         for q, t in enumerate(_split(fr)):
-            idx, a = _index(t, bpal)
+            idx, a = _index(t, bpal, palfit.near(bpal) if fit else None)
             tiles.data[32 * (first + q):32 * (first + q) + 32] = encode_4bpp(idx)
     used = n_tiles - 1 - len(BURN_TILES) - len(tiles.free)
     shock = []                      # per animation: every frame of its block (VRAM: BG tiles $100+ at word $1000)
@@ -770,15 +877,16 @@ def build(rb, name, spec):
         shock.append(dict(vram=0x1000 + 16, frames=[bytes(tiles.data[32:64])], tiles=1, hold=255))   # (tile 1 as is)
     # ---- archive ----
     packed = lz.compress(bytes(tiles.data))
-    a = rb.alloc([r for r in ("free_cd_stage2", "free_cd_stage45", "free_c9_sheets", "free_c8_sheets", "obj_f9",
-                              "obj_f8", "bulk") if r in rb.regions], packed,
+    a = rb.alloc([r for r in (["free_cd_zone3"] if fit else []) + list(("free_cd_stage2", "free_cd_stage45", "free_c9_sheets", "free_c8_sheets", "obj_f9",
+                              "obj_f8", "bulk")) if r in rb.regions], packed,
                  f"{name}: BG tiles (set 4 archive {gfx:02X}, LZ)")
+    a_arc = a
     ent = bytes(rb.d[off(sentry):off(sentry) + 2]) + struct.pack("<H", len(tiles.data)) + a.to_bytes(3, "little") +         bytes([rb.d[off(sentry) + 7]])
     ext = {} if float_ext is None else {"float": float_ext}
     if roof_set:
         used_r = ROOF_MAX - len(rtiles.free)
-        ra = rb.alloc([r for r in ("free_cd_stage2", "free_cd_stage45", "free_c9_sheets", "free_c8_sheets", "obj_f9",
-                                   "obj_f8", "bulk") if r in rb.regions], lz.compress(bytes(rtiles.data[:32 * used_r])),
+        ra = rb.alloc([r for r in (["free_cd_zone3"] if fit else []) + list(("free_cd_stage2", "free_cd_stage45", "free_c9_sheets", "free_c8_sheets", "obj_f9",
+                                   "obj_f8", "bulk")) if r in rb.regions], lz.compress(bytes(rtiles.data[:32 * used_r])),
                       f"{name}: its roof's BG1 tiles (set 4 archive {ROOF_ARCS[name]:02X}, LZ)")
         ext["roof_entry"] = struct.pack("<HH", 16 * ROOF_TILE, 32 * used_r) + ra.to_bytes(3, "little") + \
             bytes([rb.d[off(sentry) + 7]])
@@ -797,6 +905,9 @@ def build(rb, name, spec):
     dest, cnt = _w(rb, old), _w(rb, old + 2)
     colors = [_w(rb, old + 4 + 2 * i) for i in range(cnt)]
     first_row = dest // 16
+    if fit:                         # (BG palette 7: SB5's stages stop at 6, its CGRAM was the last screen's)
+        cnt = 16 * (8 - first_row)
+        colors += [0] * (cnt - len(colors))
     def put(row, pal):
         o = (row - first_row) * 16
         colors[o:o + 16] = [colors[o]] + list(pal) + [0] * (15 - len(pal))
@@ -939,18 +1050,67 @@ def build(rb, name, spec):
                  f"{name}: theme {th} collisions")
     for at, old_s, new_s in spec.get("scripts", [spec["script"]] if "script" in spec else []):
         rb.patch(at, bytes.fromhex(old_s), bytes.fromhex(new_s), f"{name}: stage field ids ({at:06X})")
-    # ---- map ----
+    _put_map(rb, name, mp, grid)
+    words = {i: [struct.unpack("<H", table[8 * i + 2 * q:8 * i + 2 * q + 2])[0] for q in range(4)]
+             for i, _, _ in cells}
+    return dict(after=after, roof=roof_ids, roof_after=roof_after, roof_base=roof_base, roof_quads=roof_quads, roof_quads2=roof_quads2, metatiles=count, tiles=used, palettes=len(pals), approx=approx, bytes=len(packed), ext=ext, anim=shock, variants=variants,
+                grid=grid, anim_slots=anim_slots, pals=pals, pal_ids=list(PALS),
+                family=dict(at=a_arc, size=len(tiles.data), tile1=bytes(tiles.data[32:64]), bpal=bpal, fcell=fcell, fcols=fcols,
+                            floor=floor, words=words, soft=soft),
+                blink=[(c, r, words[a], words[b]) for c, r, a, b in blink],
+                gate=[(c, r, words[a], words[b]) for c, r, a, b in gates])
+
+
+def _put_map(rb, name, mp, grid):
     lst = _p24(rb, 0xD0A000 + 3 * (mp - 1))
     # The map loader follows a 24-bit pointer. Keep E4 available for co-op.
     map_region = ["c0_pad", "bulk"]
     m = rb.alloc(map_region, lz.compress(bytes(grid.flatten())), f"{name}: map {mp} (16 x 13 metatiles, LZ)")
     rb.patch(lst, bytes(rb.d[off(lst):off(lst) + 3]), m.to_bytes(3, "little"), f"{name}: map {mp} -> SB1 layout")
-    words = {i: [struct.unpack("<H", table[8 * i + 2 * q:8 * i + 2 * q + 2])[0] for q in range(4)]
-             for i, _, _ in cells}
-    return dict(after=after, roof=roof_ids, roof_after=roof_after, roof_quads=roof_quads, roof_quads2=roof_quads2, metatiles=count, tiles=used, palettes=len(pals), approx=approx, bytes=len(packed), ext=ext, anim=shock, variants=variants,
-                grid=grid, anim_slots=anim_slots, pals=pals, pal_ids=list(PALS),
-                blink=[(c, r, words[a], words[b]) for c, r, a, b in blink],
-                gate=[(c, r, words[a], words[b]) for c, r, a, b in gates])
+
+
+def build_member(rb, name, spec, base):
+    """A stage drawn with another stage's field (`family`: 3-7 and 3-8 in the Hall): its archive, metatiles, collisions and
+    field colors; its own are the map (`base`'s variant of this name), BG palettes 2 (the flames) and 3 (the burning block)
+    and the archive's VRAM place (its layer: src_arc's entry)."""
+    fam = base["family"]
+    grid = base["grid"].copy()
+    for (c, r), i in base["variants"][name].items():
+        grid[r, c] = i
+    sentry = 0xE30000 + _w(rb, 0xC01C96 + 2 * 4) + 8 * (spec["src_arc"] - 1)
+    ent = bytes(rb.d[off(sentry):off(sentry) + 2]) + struct.pack("<H", fam["size"]) + fam["at"].to_bytes(3, "little") + \
+        bytes([rb.d[off(sentry) + 7]])
+    old = 0x810000 + _w(rb, 0x810000 + _w(rb, 0xC00379 + 2 * 4) + 2 * (spec["src_pal"] - 1))
+    dest, cnt = _w(rb, old), _w(rb, old + 2)
+    if dest != 0x20:
+        raise BuildError(f"{name}: palette {spec['src_pal']:02X} is not BG palettes 2-6")
+    colors = [_w(rb, old + 4 + 2 * i) for i in range(cnt)]
+
+    def put(row, pal):
+        o = (row - 2) * 16
+        colors[o:o + 16] = [colors[o]] + list(pal) + [0] * (15 - len(pal))
+    put(BURN_PAL, fam["bpal"])
+    fcols, anim = fam["fcols"], []
+    if spec.get("flames_only") and 1 < len(fcols) <= len(FLAME_FLOOR):      # (3-8: its field is BG1, the flames on it too)
+        anim = [dict(vram=0x1000 + 16, frames=[fam["tile1"]], tiles=1, hold=255, flames=_flame_tiles(fam["fcell"], fcols))]
+        for k, i in enumerate(FLAME_FLOOR):
+            colors[i] = fcols[min(k, len(fcols) - 1)]
+    elif spec.get("flames_only"):
+        raise BuildError(f"{name}: its floor has {len(fcols)} colors")
+    else:
+        for i in FLAME_FLOOR:
+            colors[i] = fam["floor"]
+    for i, w in zip(explosions.FIRE, explosions.fire_words()):
+        colors[i] = w
+    for p, pal in zip(PALS, base["pals"]):
+        put(p, pal)
+    cnt = 16 * (spec.get("pal_rows", 7) - 2)
+    data = struct.pack("<HH", dest, cnt) + b"".join(struct.pack("<H", c) for c in colors[:cnt])
+    at, old_s, new_s = spec["script"]
+    rb.patch(at, bytes.fromhex(old_s), bytes.fromhex(new_s), f"{name}: stage field ids ({at:06X})")
+    _put_map(rb, name, spec["map"], grid)
+    return dict(base, grid=grid, variants={}, bytes=0, approx=0, anim=anim, blink=[], gate=[],
+                ext=dict(arc_entry=ent, pal_data=data, theme=base["ext"]["theme"]))
 
 
 # SB5's ZONE1 stage data nothing reads any more: set 4 archives 2 (themes 2: stages $0F/$10, rebuilt above), 4
@@ -1047,7 +1207,8 @@ def next_id(i):
 
 def apply(rb):
     # stages built from SB5's own archive / palette first (those are freed next), then the ones in new tables
-    out = {name: build(rb, name, spec) for name, spec in STAGES.items() if not spec.get("new_theme")}
+    out = {name: build(rb, name, spec) for name, spec in STAGES.items() if not (spec.get("new_theme") or spec.get("family"))}
+    out.update({name: build_member(rb, name, spec, out[spec["family"]]) for name, spec in STAGES.items() if spec.get("family")})
     for name, start, size, crc, purpose in OLD_DATA:
         rb.free_old(name, start, size, crc, purpose)
     out["kicks"] = kick_blocks(rb)

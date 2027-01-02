@@ -596,7 +596,22 @@ np_tick:
     ldy.w #!PKD_DST
     jsl !UNPACK
     sep #$30
-    plb
+    jsl !MD_LANG                    ; another language: its title and hints over the English ones
+    dec a
+    bmi ++
+    asl a
+    asl a
+    tax
+    rep #$30
+    lda.l pk_langs+2,x
+    pha
+    lda.l pk_langs,x
+    tax
+    pla
+    ldy.w #!PKD_DST
+    jsl !UNPACK
+    sep #$30
+++  plb
     jsr setup
     lda #$01
     sta !st
@@ -709,6 +724,8 @@ redirect:
     lda #$00
     sta.l $7E0B97+9
     rts
+
+pk_langs: dw !PKLS
 
 ; first state, the colors of the portraits at rest and of the cursors
 setup:
@@ -1929,6 +1946,8 @@ endif
     bcs .quit
     jsr nmi_hover                   ; C set: a swap was made (the VBlank is used up)
     bcs .quit
+    jsr nmi_hint                    ; C set: a locked character's hint was sent
+    bcs .quit
     jsr nmi_poses
 .quit:
     plp
@@ -1991,6 +2010,61 @@ nmi_hover:
     jsr cellswap
 +   lda #$00
     sta.l !SL+$06
+    sec
+    rts
+
+; the unlock hint of the locked character under the active cursor (none: a blank line)
+nmi_hint:
+    lda #!HINTN
+    pha
+    lda.l !SL+$03                   ; !act
+    cmp #$04
+    bcs +
+    tax
+    lda.l !SL+$14,x                 ; !pidx
+    cmp #!HINTN
+    bcs +
+    jsr islocked
+    bcc +
+    sta $01,s
++   pla
+    inc a                           ; (+$7B = the one on the screen + 1, 0 = none sent yet)
+    cmp.l !SL+$7B
+    bne +
+    clc
+    rts
++   sta.l !SL+$7B
+    dec a
+    rep #$30
+    and #$00FF
+    xba                             ; 896 bytes each
+    lsr a
+    sta.l !nt0                      ; (n * 128)
+    asl a
+    asl a
+    asl a
+    sec
+    sbc.l !nt0
+    clc
+    adc.w #!PK_HINTS
+    sta $4302
+    lda.w #!HINTV
+    sta $2116
+    lda.w #$0380
+    sta $4305
+    sep #$20
+    lda #$01
+    sta $420B
+    rep #$20
+    lda.w #!PK_HINTMAP
+    sta $4302
+    lda.w #!HINTM
+    sta $2116
+    lda.w #$0038
+    sta $4305
+    sep #$30
+    lda #$01
+    sta $420B
     sec
     rts
 
@@ -2063,7 +2137,8 @@ cellswap:
     txy
     asl a
     tax
-    lda.l !PK_LOCKP,x               ; the dimmed tiles
+    lda.l !PK_LOCKP,x               ; the darker tiles, in their palette
+    ldy #$0008
     bra .src
 .free:
     pla
@@ -2120,7 +2195,7 @@ cellswap:
     rts
 
 swaptab:
-    dw !PK_RTILES, !PK_HTILES, !PK_RMAP, !PK_HMAP
+    dw !PK_RTILES, !PK_HTILES, !PK_RMAP, !PK_HMAP, 0, 0, !PK_LMAP
 
 ; poses: into the hidden half of the seat's VRAM, one per NMI
 nmi_poses:

@@ -4,6 +4,7 @@ import os
 
 from .. import asar
 from ..rombuild import BuildError, off
+from . import sb1_enemies
 
 ASM = os.path.join(os.path.dirname(__file__), "..", "..", "..", "asm", "oam.asm")
 REGION = "sb1_f3"
@@ -11,7 +12,7 @@ REGION = "sb1_f3"
 
 def apply(rb):
     region = rb.regions[REGION]
-    runs, syms = asar.assemble_into(rb.d, ASM, {"ORG": f"${region.cursor:06X}"})
+    runs, syms = asar.assemble_into(rb.d, ASM, {"ORG": f"${region.cursor:06X}", "STFIX": f"${sb1_enemies.SYMS['st_fix']:06X}"})
     start, end = region.cursor, syms["end"]
     out = bytearray(rb.d)
     for o, d in runs:

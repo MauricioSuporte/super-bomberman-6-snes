@@ -255,8 +255,8 @@ lend_keep:
 +   lda #$00
     rts
 
-lend_w1:                            ; stages measured with the portal in the enemies' columns, boss stages; 2-3, World 3: no portal (a gate / pedestal on BG1)
-    db $11,$18,$10,$17,$67,$68,$24,$2B,$2C,$2D,$2E,$2F,$30
+lend_w1:                            ; stages measured with the portal in the enemies' columns, boss stages; 2-3, World 3: no portal (a gate / pedestal on BG1); 3-8 marks its own 3 (venus.asm v_wait)
+    db $11,$18,$10,$17,$67,$68,$24,$2B,$2C,$2D,$2E,$2F,$30,$6C
 lend_w1_end:
 
 ; Page X: its free columns in SB5's OBJ VRAM map become used. Keeps X.

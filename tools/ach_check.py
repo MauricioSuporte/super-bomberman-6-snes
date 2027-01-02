@@ -238,7 +238,7 @@ def main():
               u is not None and u[3] == "00" and not 0x7000 <= int(u[4], 16) < 0x8000 and voices >= 2 and uc is not None
               and uc[3] == "01", f"{u[3:] if u else '-'} / {uc[3:] if uc else '-'}")
         nm = menu_rec(name + "_closed")
-        check(f"{name} scene: B -> the title, cursor on ACHIEVEMENTS", nm is not None and nm[:2] == ["00", "01"], f"{nm}")
+        check(f"{name} scene: B -> the title, cursor on GAME MODES", nm is not None and nm[:2] == ["00", "00"], f"{nm}")
 
     # the picker: TinyBomber locked, then free
     def pk(name):
@@ -259,8 +259,12 @@ def main():
         check("picker: TinyBomber's portrait dimmed while locked", lum[0] < 0.75 * lum[1], f"{lum[0]:.0f} vs {lum[1]:.0f}")
 
     # OPTIONS: DISCORD, RESET SAVE
-    check("DISCORD shows its QR code and closes on it", "qr" in marks and menu_rec("qr_closed") == ["03", "00", "01"],
+    check("DISCORD shows its QR code and closes on it", "qr" in marks and menu_rec("qr_closed") == ["03", "00", "02"],
           f"{menu_rec('qr_closed')}")
+    for nme, v in (("pt", 1), ("en", 0)):
+        check(f"LANGUAGE keeps its choice ({nme})", rec("L", nme) == bytes((v, 255 - v)), (rec("L", nme) or b"").hex())
+    a, b = (np.asarray(Image.open(screenshot(n)).convert("L"), dtype=float) if os.path.exists(screenshot(n)) else None for n in ("options", "options_pt"))
+    check("LANGUAGE: OPTIONS redrawn in Portuguese", a is not None and b is not None and (abs(a - b) > 60).sum() > 200, "")
     for stt, nme in ((0, "reset0"), (1, "reset1"), (2, "reset2")):
         if not os.path.exists(screenshot(nme)):
             check(f"RESET SAVE box {nme}", False, "no screenshot")
@@ -276,10 +280,10 @@ def main():
     check("RESET SAVE: the title dimmed under the box", rec("R", "reset0") == bytes.fromhex("00E3000000"),
           (rec("R", "reset0") or b"").hex())
     check("RESET SAVE: CANCEL -> OPTIONS on RESET SAVE, color math back, nothing erased",
-          menu_rec("reset_cancel") == ["03", "01", "01"] and rec("R", "reset_cancel") == rec("R", "title"),
+          menu_rec("reset_cancel") == ["03", "02", "02"] and rec("R", "reset_cancel") == rec("R", "title"),
           f"{menu_rec('reset_cancel')} {(rec('R', 'reset_cancel') or b'').hex()}")
     check("RESET SAVE: erased -> OPTIONS on RESET SAVE, color math back",
-          menu_rec("reset_closed") == ["03", "01", "01"] and rec("R", "reset_closed") == rec("R", "title"),
+          menu_rec("reset_closed") == ["03", "02", "02"] and rec("R", "reset_closed") == rec("R", "title"),
           f"{menu_rec('reset_closed')} {(rec('R', 'reset_closed') or b'').hex()}")
     check("OPTIONS: B -> the title menu on OPTIONS", (menu_rec("options_closed") or [])[:2] == ["00", "02"],
           f"{menu_rec('options_closed')}")

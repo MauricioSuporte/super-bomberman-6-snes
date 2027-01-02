@@ -290,7 +290,7 @@ SHADOW_MAP = 39
 LOUIE_ANIM0 = 0x16                   # type 0 animations $16+ are the Red / Green Louies' (relative tiles: not ours)
 CONTROL_LOOP = 0xC5833D              # animation 2's 4th pair (mapping 15 = frame 2 mirrored)
 SEARCH_ANIM, SEARCH_MAPS, SEARCH_TIME = 5, (11, 12, 13, 14), 10
-SEARCH_TOP = (-13, -14, -15, -14)    # SB5's float: its mappings 11-14 drew the bomb 4-6 pixels above a normal one
+SEARCH_TOP = (-14, -15, -16, -15)    # Unity's hover: 6 +- 1 pixels above a normal one (its shadow: features/search_shadow.py)
 # the search bomb's frames: (8 x 8 tile, x, y in the 16 x 16 picture)
 SEARCH_FRAMES = [
     [(0x0EC, 0, 0), (0x0ED, 8, 0), (0x0FC, 0, 8), (0x0FD, 8, 8)],

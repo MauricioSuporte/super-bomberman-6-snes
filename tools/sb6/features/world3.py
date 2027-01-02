@@ -163,7 +163,7 @@ ROOM3 = {
 #..o.o###..o..##
 ################"""),
     0x2F: dict(name="3-5", door=(2, 3), cores=[(11, 9), (5, 11)], arc=0xE0, roof=0xE1, theme=0x33,
-               script=(0xC6368F, "2A 0D 27 0D 0A 2B 0E"), spawn=((1, 5), (13, 5)), spawn_at=0xC637AD, grid="""
+               script=(0xC6368F, "2A 0D 27 0D 0A 2B 0E"), spawn=((7, 1), (13, 3)), spawn_at=0xC637AD, grid="""
 ################
 #######..o######
 #######.#.######
@@ -178,7 +178,7 @@ ROOM3 = {
 #..o..o....o..##
 ################"""),
     # ZONE 3-12. The factory loader reads map $33 from the base cartridge.
-    0x30: dict(name="3-6", exit=(0x3F, 0x19), door=(7, 9), cores=[(5, 3), (9, 9)], arc=0xE2, roof=0xE3, theme=0x34,
+    0x30: dict(name="3-6", door=(7, 9), cores=[(5, 3), (9, 9)], arc=0xE2, roof=0xE3, theme=0x34,
                script=(0xC63820, "2A 0B 27 0B 0A 25 0C"), grid="""
 ################
 #.............##
@@ -214,14 +214,14 @@ DROP_OPS.update({st: _room3_drops(st) for st in ROOM3})
 BOSS3 = {0x31: dict(name="3-7", arc=0xE4, theme=0x35, map=0x2D, rows=(3, 11), at=(7, 5),
                     soft=[(2, 5), (2, 9), (3, 4), (3, 10), (5, 4), (5, 8), (5, 10), (9, 4), (9, 10), (11, 4), (11, 8), (11, 10),
                           (12, 5), (12, 9)],
-                    stats=(6, 5, 3, False, 1, 3),     # PrettyBomber.prefab: hits, fire, bombs, kick, AI level, speed
+                    stats=(3, 5, 5, False, 2, 5),     # PrettyBomber.prefab (its 6 hits -> 3: the owner): hits, fire, bombs, kick, AI level, speed
                     search=True,
-                    spawn=((5, 11), (9, 11)), list=1,        # (P3 / P4 two cells beside: coop_e4.asm anchors' boss spots)
+                    spawn=((5, 9), (9, 9)), list=1,        # (P3 / P4 two cells beside: coop_e4.asm anchors' boss spots)
                     script=(0xC63971, "2A 0E 27 0E 0A 2D 0F"))}
 BOSS3_TABLES = {st: [] for st in BOSS3}  # their theme tables (w2_theme), set by build.py
 # a rival's start runs the record's type 08 script (world2.STAGE_ROOTS: a missing one ran $00:0000)
 STAGE_ROOTS = {st: [(0x08, b"\x00")] for st in BOSS3}
-BOSS_END = 300                      # frames from its death (the clear) to the Hall: Unity's hurt, death, magic, 1 s, its fade
+BOSS_END = 440                      # frames from her object's end (the boss victory music starts) to the Hall: the whole of it (433)
 BOSS_RIVAL = 5
 SOFT_LISTS = 0xC239D6               # FF F1's list pointers (3 bytes each)
 CHAIN.append((0x31, 7, 3))
@@ -230,7 +230,7 @@ STAGE_OPS[0x31] = []
 DROP_OPS[0x31] = {0x01: [bytes.fromhex("09"), bytes.fromhex("0D")],
                   0x03: [bytes.fromhex("2C"), bytes.fromhex("FF 80")],
                   0x04: [bytes.fromhex("FF 85"), bytes.fromhex("FF D6"),
-                         (bytes.fromhex("21 01 01 0D 01"), bytes([0x21, 5, 11, 9, 11]))],
+                         (bytes.fromhex("21 01 01 0D 01"), bytes([0x21, 5, 9, 9, 9]))],
                   0x02: [bytes.fromhex("0C 2D")]}
 
 
@@ -269,6 +269,10 @@ ROOM3_TABLES = {st: [] for st in ROOM3}   # their theme tables (w2_theme), set b
 SAND34 = {**{(3, r): 2 for r in range(3, 9)}, **{(5, r): 2 for r in range(3, 9)}, **{(c, 3): 3 for c in (4, 6, 7, 8, 9, 10, 11)},
           **{(9, r): 4 for r in range(4, 10)}, **{(11, r): 4 for r in range(4, 10)}, **{(c, 9): 1 for c in (3, 4, 5, 6, 7, 8, 10)}}
 ROOM3[0x2E]["conv"] = SAND34
+# 3-6's belts = SB5's own of ZONE 3-12 (its FF 80 03, lists $80:ABFC / $80:AC19), but the one under the Bubble Chip's pedestal
+ROOM3[0x30]["conv"] = {**{(3, r): 2 for r in range(1, 5)}, **{(c, 3): 1 for c in range(7, 11)}, **{(c, 5): 1 for c in (1, 2)},
+                       **{(c, 5): 3 for c in range(4, 8)}, **{(11, r): 4 for r in (4, 5)}, **{(c, 7): 1 for c in range(3, 7)},
+                       **{(c, 7): 3 for c in range(8, 12)}}
 # 3-3's geysers (Unity's Gayser1 / Gayser2: SpringLauncher, 4 tiles) = SB5's springs; its water pushers (WatterCicleRigth /
 # WatterCicleUp: only the gap between the solid rotors starts a current)
 ROOM3[0x2D]["geysers"] = [(1, 5), (1, 8)]
@@ -296,11 +300,12 @@ def iglu_defs(rb, stage, info):
     """asm/w3gim.asm's !IG* defines: per igloo its trigger cell, [cell, roof metatile] list, OAM x / y; the 16 OBJ tiles of each."""
     import numpy as np
     from PIL import Image
+    from . import portal_sfx
     from .. import snesgfx
     ig = ROOM3[stage].get("iglu")
     if not ig:
         return {"IGLU": "0"}
-    a = np.asarray(Image.open(os.path.join(ROOT, "assets", "stages", f"sb6_{ROOM3[stage]['name']}_roof.png")).convert("RGBA"))
+    a = np.asarray(Image.open(os.path.join(ROOT, "assets", "stages", f"sb6_{ROOM3[stage]['name']}_roof_iglu.png")).convert("RGBA"))
     cool = [4, 9, 14, 15, 2, 3]                         # (the roof's whites and grays: the palette's cool entries only)
     pal = np.array([IGLU_OBJ_PAL[k] for k in cool])
     tiles, lists, pos = bytearray(), [], []
@@ -321,19 +326,46 @@ def iglu_defs(rb, stage, info):
                 for t in (0, 1):            # (sprite k = 16 x 16 at (16 (k & 1), 16 (k >> 1)): its tiles 2k, 2k + 1 / 16 + 2k, 17 + 2k)
                     sx, sy = 16 * (k & 1) + 8 * t, 16 * (k >> 1) + 8 * half
                     tiles += snesgfx.encode_4bpp(idx[sy:sy + 8, sx:sx + 8])
-        cells = sorted(c for c in info["roof"] if not (16 * (c[0] + 1) + 16 <= bx or 16 * (c[0] + 1) >= bx + 32
+        cells = sorted(c for c in info["roof_base"] if not (16 * (c[0] + 1) + 16 <= bx or 16 * (c[0] + 1) >= bx + 32
                                                          or 16 * c[1] + 16 <= by or 16 * c[1] >= by + 32))
         lists.append(cells)
         pos.append((bx - 8, by + IGLU_DY))
+    # the snowball at rest (Unity's SnowBall.prefab at (63, 3.5)): the other cells of the roof; its left half, 2 pictures (16 tiles)
+    ball = np.asarray(Image.open(os.path.join(ROOT, "assets", "battle", "snowball.png")).convert("RGBA"))
+    # in the IceTower's and the Pengo's colors (its grays), then in palette 0's for when they are gone
+    from . import sb1_enemies
+    theirs = sb1_enemies._group_colors("w35a")[0]
+    rgb5 = lambda v: [(v >> s & 31) * 255 // 31 for s in (0, 5, 10)]
+    grays = [i + 1 for i, v in enumerate(theirs) if max(rgb5(v)) - min(rgb5(v)) < 20 and min(rgb5(v)) > 80]
+    for ids, cols in ((grays, np.array([rgb5(theirs[i - 1]) for i in grays])), (cool, pal)):
+        half = np.zeros((32, 32), np.int32)
+        for f in (0, 1):
+            for y in range(32):
+                for x in range(16):
+                    if ball[y, 32 * f + x, 3] > 127:
+                        half[y, 16 * f + x] = ids[int(((cols - ball[y, 32 * f + x, :3].astype(int)) ** 2).sum(1).argmin())]
+        for row in (0, 1):                          # (sprite k: picture k >> 1, its top / bottom 16 x 16)
+            for k in range(4):
+                for t in (0, 1):
+                    sx, sy = 16 * (k >> 1) + 8 * t, 16 * (k & 1) + 8 * row
+                    tiles += snesgfx.encode_4bpp(half[sy:sy + 8, sx:sx + 8])
+    lists.append(sorted(c for c in info["roof_base"] if not any(c in ls for ls in lists)))
     heights = [round(4 * h * (f / n) * (1 - f / n)) for h, n in (IGLU_JUMP, IGLU_BOUNCE) for f in range(n)]
     at = rb.alloc(["stream_ee", "title_fc", "sb1_f4", "wmap_f5"], bytes(tiles) + bytes(heights),
                   "World 3: 3-5's igloo roofs as OBJ (their jump, asm/w3gim.asm)")
-    out = {"IGLU": "1", "IGBANK": f"${at >> 16:02X}", "IGTILES": f"${at & 0xFFFF:04X}",
+    out = {"SBC1": f"${theirs[0] if theirs[0] else theirs[1]:04X}", "SBN1": str(1 if theirs[0] else 2), "SBC2": f"${theirs[12]:04X}", "SBN2": "13",
+           "SBX": str(16 * 11 - 8), "SBXM": str(16 * 10 + 8), "SBDY": str(24 + IGLU_DY - 32),
+           "SBCORE": f"${16 * ROOM3[stage]['cores'][0][1] + ROOM3[stage]['cores'][0][0]:02X}", "SBROLL": str(portal_sfx.ROLL_FRAMES),
+           "IGLU": "1", "IGBANK": f"${at >> 16:02X}", "IGTILES": f"${at & 0xFFFF:04X}",
            "IGHGT": f"${(at + len(tiles)) & 0xFFFF:04X}", "IGN": str(len(heights)),
            "IGT": ",".join(f"${16 * t[1] + t[0]:02X}" for t, _ in ig),
            "IGX": ",".join(str(x) for x, _ in pos), "IGY": ",".join(str(y) for _, y in pos)}
     for k, cells in enumerate(lists):
-        out[f"IGC{k}"] = ",".join(f"${16 * c[1] + c[0]:02X},${info['roof'][c]:02X}" for c in cells) + ",$FF"
+        out[f"IGC{k}"] = ",".join(f"${16 * c[1] + c[0]:02X},${info['roof'][c]:02X},${info['roof_base'][c][0]:02X},"
+                                  f"${info['roof_base'][c][1]:02X}" for c in cells) + ",$FF"
+    if sum(4 * len(c) + 1 for c in lists) > 0xFF or sum(map(len, lists)) != len(info["roof_base"]):
+        raise BuildError(f"world3: the igloos' cells {lists} ({sorted(info['roof_base'])})")
+    out["IGLAND"] = str(IGLU_JUMP[1])
     print(f"world3: {ROOM3[stage]['name']}'s igloo roofs at {[(int(x), int(y)) for x, y in pos]}, cells {lists}")
     return out
 
@@ -446,7 +478,9 @@ ENEMIES = {0x2B: [(7, 7, "fly"), (9, 7, "toad"), (5, 7, "flower"), (7, 9, "slime
            0x2E: [(7, 9, "sandi"), (7, 3, "faroh"), (3, 7, "crawler"), (8, 5, "despider")],
            # 3-5: Unity's room 3 (IceTower (57.5, -1.5), Pengo (53.5, 0.5), Korobokkuru (59.5, -3.5), Pygmin (55.5, -0.5)), round the
            # middle
-           0x2F: [(8, 7, "icetower"), (8, 9, "pengo"), (7, 11, "korobok"), (5, 7, "pygmin")]}
+           0x2F: [(8, 7, "icetower"), (8, 9, "pengo"), (7, 11, "korobok"), (5, 7, "pygmin")],
+           # 3-6: Unity's room 3 (Gurun, MechaBombSB3, Machinda, Dash; its Roboido and Bon left out: 5 kinds at most)
+           0x30: [(5, 6, "gurun"), (9, 4, "mechab"), (5, 9, "machinda"), (11, 7, "dash")]}
 # 3-2's starts = Unity's PlayersSpawner overrides (x -5 / -1, y 0 / -4): the corners of the square inside the rails; P3 / P4 in
 # asm/coop_e4.asm anchors
 SPAWN32, SPAWN32_AT = ((3, 5), (7, 5), (3, 9), (7, 9)), 0xC63462
@@ -888,7 +922,7 @@ SPECS = {0x2B: dict(name="3-1", region=CODE_REGION, ladder=LADDER, cores=CORES, 
          **{st: dict(name=r["name"], region=reg, ladder=r["ladder"], cores=r["core_cells"], nocore=f"sb6_{r['name']}_nocore",
                      open=op, shift=(16 * (r["door"][0] - DOOR[0]), 16 * (r["door"][1] - DOOR[1])), kind=2, door=r["door"],
                      heat=r.get("heat", False))
-            for (st, r), reg, op in zip(ROOM3.items(), ("sb1_f4", "title_fc", "wmap_f5", "music_fd"), (2, 3, 1, 1))}}
+            for (st, r), reg, op in zip(ROOM3.items(), ("sb1_f4", "title_fc", "wmap_f5", "music_fd"), (2, 3, 1, 2))}}
 PAD_HOOK = 0xC00B54                # JSL after the pad reader (poyo, Louies, achievements chain there too)
 PADS = {}                          # its old target; the last copy's gim_pads (asm/w3gim.asm, chained)
 FIRST_SYMS = {}                    # 3-1's copy of the code
@@ -1233,6 +1267,8 @@ def stage_code(rb, info, stage=None):
         SYMS["puff"] = rb.alloc(region_name, puff, "World 3: the cores' death = SB5's enemy death puff, its frames "
                                                    "(world3.puff_data)")
     pa = SYMS["puff"]
+    from . import sb1_enemies as E
+    defs.update(W3FX=f"${E.SYMS['w3_fx']:06X}")
     defs.update(PUFF=f"${pa:06X}", PUFFN=str(pn), CMDENEMY=f"${game_sfx.CMD_ENEMY:02X}")
     from . import w3rain
     nmi = bytes(rb.d[off(RAIN_HOOK):off(RAIN_HOOK) + 4])          # (chained: whatever the NMI calls there now)
@@ -1358,13 +1394,14 @@ def pad_hook(rb):
 def markers():
     """ZONE3's marker entries [(x, y, stage, label n)]: SB5 draws the flag at (x, y - 9) and its cursor box is
     [x - 8, x + 12) x [y - 8, y + 12): on each planet of SB6 Unity's World 3 map (tools/unity_w3map.py; 3-7 / 3-8 on
-    3-6's ship, as Unity's map has no planet of theirs)."""
+    the left / right end of 3-6's ship, as Unity's map has no planet of theirs)."""
     import json
     info = json.load(open(os.path.join(ASSETS, "zone3_map.json")))
     at = {p["stage"]: p["center"] for p in info["planets"]}
     out = []
     for n, st in enumerate(STAGES, 1):
         cx, cy = at[min(n, 6)]
+        cx += {7: -22, 8: 22}.get(n, 0)     # (its two ends: on one point their flags and labels were under 3-6's)
         out.append((cx - 2, cy - 2, st, n))
     return out
 
@@ -1372,10 +1409,6 @@ def markers():
 def stage_enemies(stage):
     """Type 04 scripts placing the stage's enemies (A2 x y type), or None to keep SB5's (3-7 / 3-8: the rival, FF 7B 1 first as
     2-6's, and the fixed soft blocks)."""
-    if stage == 0x30:
-        # SB5 ZONE 3-12's $19 and $1A, away from the four corner pockets.
-        return [bytes((0xA2, x, y, kind, 0)) for x, y, kind in
-                ((5, 6, 0x19), (9, 4, 0x19), (5, 9, 0x1A), (11, 7, 0x1A))]
     if stage in BOSS3:
         b = BOSS3[stage]
         return [bytes([0xFF, 0x7B, 0x01, 0xFF, 0x7C, 0x03, *b["at"], BOSS_RIVAL, 0x00]),

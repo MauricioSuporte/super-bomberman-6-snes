@@ -292,12 +292,17 @@ def _list(blocks, tail=b""):
     return b"".join(struct.pack("<HH", len(d), a) + d for a, d in blocks) + b"\x00\x00" + tail
 
 
+_SAFE = []
+
+
 def song_table(rom):
     """One byte per song: 1 = the SB6 menu SFX samples survive while it plays
     (its samples end below SFX_BASE and its header sets an echo delay <= 4,
     so the echo buffer starts at $DD00 or above); 2 = its own samples cover
     the SFX tables ($4400-$46FF: the boot jingle, loaded before any set), so
-    SB5's definitions must not be written back over them."""
+    SB5's definitions must not be written back over them. Read once, from SB5's own data (GONE_SONGS go later)."""
+    if _SAFE:
+        return _SAFE[0]
     safe = bytearray(N_SONGS + 1)
     for song in range(N_SONGS):
         rec = 0xDA0000 | struct.unpack_from("<H", rom, off(SONG_TABLE + 2 * song))[0]
@@ -340,7 +345,8 @@ def song_table(rom):
             continue
         if edl is not None and edl <= 4 and end <= SFX_BASE:
             safe[song] = 1
-    return bytes(safe)
+    _SAFE.append(bytes(safe))
+    return _SAFE[0]
 
 
 def menu_sfx_lists(rom, samples):
@@ -586,7 +592,7 @@ def apply(rb, wav, sound_dir, cache_dir, game_sfx, first_bank=0xE5, drop_frames=
                     PAL_CMD=_h(PALETTE_CMD, 2),
                     BATTLE_MODE=_h(BATTLE_MODE, 2), BATTLE_MUSIC=_h(BATTLE_MUSIC, 2),
                     BATTLE_START=_h(BATTLE_START, 2),
-                    SAVE_SET=_h(SAVE_SET, 2), SAVE_MODE=_h(SAVE_MODE, 2),
+                    SAVE_SET=_h(SAVE_SET, 2), BRUSH="$7FFCA3", SAVE_MODE=_h(SAVE_MODE, 2),
                     SFX_SLOTS=sfx_slots.replace("\\", "/"),
                     LIFEUP_DATA=_h(lifeup_addr, 6), LIFEUP_CHUNKS=lifeup_chunks, LIFEUP_SLOT=lifeup_slot,
                     AUXW=_h(AUX_WRAM, 6),
@@ -650,6 +656,22 @@ OLD_DATA = [
     ("free_de_battle1", 0xDE5DE0, 5256, 0x7C96AD71, "freed SB5 Battle menu song sample 100"),
     ("free_de_battle2", 0xDE7EBF, 2979, 0x98728F73, "freed SB5 Battle menu song sample 102"),
 ]
+# SB5's songs 8-$D, $F, $10 (music ids 9-$E, $10, $11): only the load scripts of stages $39-$66 and $6D-$70 ask for them (`FF A0 id`,
+# the only way a song is uploaded), none of them in SB6; the attract demo played $3A / $4C: features/demo.py has its own. Samples no other song lists.
+GONE_SONGS = [
+    ("free_song_d9", 0xD93A58, 15341, 0x5EA922E5, "freed SB5 songs 8-$D: sequences"),
+    ("free_song_d9b", 0xD98012, 4104, 0xF67B4206, "freed SB5 songs $F, $10: sequences"),
+    ("free_song_dc", 0xDCE281, 4032, 0xE185FC7B, "freed SB5 song sample $3C"),
+    ("free_song_dd", 0xDD03B1, 4590, 0xA837D712, "freed SB5 song samples $3F-$41"),
+    ("free_song_dd1", 0xDD1C44, 594, 0x4F61E426, "freed SB5 song sample $43"),
+    ("free_song_dd2", 0xDD2889, 2484, 0x9DA6BF68, "freed SB5 song sample $45"),
+    ("free_song_dd3", 0xDD37A7, 2538, 0x9A32DAB5, "freed SB5 song samples $47, $48"),
+    ("free_song_dd4", 0xDD716A, 3042, 0x30E9C3C1, "freed SB5 song samples $4D-$4F"),
+    ("free_song_dd5", 0xDD8D54, 5139, 0x89D5E12D, "freed SB5 song samples $51, $52"),
+    ("free_song_dd6", 0xDDB304, 13176, 0xAC033ED7, "freed SB5 song samples $54-$59"),
+    ("free_song_de", 0xDE313A, 3528, 0x089518B2, "freed SB5 song sample $5F"),
+]
+SONG_ROOM = [n for n, *_ in GONE_SONGS]
 
 
 def free_old(rb):
@@ -660,4 +682,10 @@ def free_old(rb):
     for a in BATTLE_SONG_LOADS:
         rb.patch(a, bytes.fromhex("FF A0 13"), bytes.fromhex("45 01"), "Battle menus: no SB5 song upload (stream)")
     for name, start, size, crc, purpose in OLD_DATA:
+        rb.free_old(name, start, size, crc, purpose)
+
+
+def free_songs(rb):
+    """After game_sfx (its tables read every song): SB5's songs of stages that are not in SB6."""
+    for name, start, size, crc, purpose in GONE_SONGS:
         rb.free_old(name, start, size, crc, purpose)

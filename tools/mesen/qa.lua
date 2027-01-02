@@ -36,8 +36,8 @@ do
         if n <= 20 then
           local s = emu.getState()
           local h = io.open(os.getenv("LOADS_OUT") or "build/qa/loads.txt", "a")
-          h:write(string.format("READ %06X pc=%02X%04X mode=%02X", addr, s["cpu.k"], s["cpu.pc"],
-            emu.read(0x1031, emu.memType.snesWorkRam)), string.char(10)) h:close()
+          h:write(string.format("READ %06X pc=%02X%04X mode=%02X x=%04X y=%04X", addr, s["cpu.k"], s["cpu.pc"],
+            emu.read(0x1031, emu.memType.snesWorkRam), s["cpu.x"], s["cpu.y"]), string.char(10)) h:close()
         end
       end, emu.callbackType.read, b << 16 | a0, b << 16 | a1)
     end
@@ -336,6 +336,7 @@ function OPS.wcmp(st)         -- wcmp name: V line, the 256-byte pages of it wri
   end
   W(string.format("V %d %s %02X%s", k, st[3], #t, table.concat(t)))
 end
+function OPS.language(st) wm(0x307F60, st[3]) wm(0x307F61, 255 - st[3]) end      -- language n: the texts in it (0 EN, 1 PT, 2 ES)
 function OPS.pokew(st) wr(st[3], st[4]) wr(st[3] + 1, st[4] >> 8) end
 function OPS.cell(st) wr(0x1052 + st[3], st[4]) end
 function OPS.actor_free(st)   -- actor_free actor: its cell and the soft blocks next to it gone (2-4: a hidden one out, room to walk)
@@ -350,6 +351,25 @@ function OPS.item(st)
   wr(0x145A + c, st[4]) wr(0x1152 + c, r(0x1152 + c) | 0x80)
 end
 function OPS.place(st) place(st[3], st[4], st[5]) end
+-- onfoe seat type dx dy: the seat is moved onto the first live enemy of that type (pixels beside it)
+function OPS.onfoe(st)
+  for a = 5, 23 do
+    if r(0x16C2 + a) == st[4] and r(0x17FA + a) ~= 0xFF and r(0x15A2 + a) & 0x80 == 0 then
+      local s, o = st[3], r(0x17FA + st[3])
+      for _, v in ipairs({{0x182A, 0x1842, 0x055F, st[5] or 0}, {0x1872, 0x188A, 0x05BF, st[6] or 0}}) do
+        local to = r(v[1] + a) + v[4]
+        local d = to - r(v[1] + s)
+        wr(v[1] + s, to)
+        if o ~= 0xFF then
+          local p = (r(v[3] + o) | (r(v[3] + 1 + o) << 8)) + d
+          wr(v[3] + o, p) wr(v[3] + 1 + o, p >> 8)
+        end
+      end
+      wr(0x16AA + s, ((r(0x1872 + s) + 8) & 0xF0) | ((r(0x182A + s) + 8) >> 4))
+      return
+    end
+  end
+end
 -- evict row: every enemy actor (5 to $198C, not a mount) on map rows <= row moves to the bottom row (row 11), same
 -- column (actor x/y, cell $16AA, its object; frozen by the clock first: the HUD tests' riders next to one lose
 -- their Louie)
@@ -585,6 +605,50 @@ do
     end
     emu.addMemoryCallback(cb, emu.callbackType.write, 0x420B, 0x420B)
     emu.addMemoryCallback(cb, emu.callbackType.write, 0x80420B, 0x80420B)
+  end
+end
+-- vwlog a b: in the frames a-b, every VRAM access run in a row by one PC: "VW k line pc word count blank how" (how: cpu, dma)
+local vwlog, vw = nil, nil
+local function vw_flush() if vw then W(string.format("VW %d %d %06X %04X %d %d %s", vw[1], vw[2], vw[3], vw[4], vw[5], vw[6], vw[7])) vw = nil end end
+function OPS.vwlog(st) vwlog = {st[3], st[4]} end
+do
+  local want = false
+  for _, s in ipairs(PLAN.scenarios) do for _, st in ipairs(s.steps or {}) do if st[2] == "vwlog" then want = true end end end
+  if want then
+    local function w(a, v)
+      if not (sc and vwlog and k >= vwlog[1] and k <= vwlog[2]) then vw_flush() return end
+      local s = emu.getState()
+      local pc, va = s["cpu.k"] << 16 | s["cpu.pc"], s["ppu.vramAddress"]
+      if vw and vw[3] == pc and vw[1] == k and (va == vw[8] + 1 or va == vw[8]) then vw[5] = vw[5] + 1 vw[8] = va return end
+      vw_flush()
+      vw = {k, s["ppu.scanline"], pc, va, 1, s["ppu.forcedBlank"] and 1 or 0, "w", va}
+    end
+    for _, b in ipairs({0, 0x80}) do
+      emu.addMemoryCallback(w, emu.callbackType.write, b << 16 | 0x2119, b << 16 | 0x2119)
+    end
+  end
+end
+-- ppulog a b: in the frames a-b, every PPU register ($2100-$2133 but the data ports) whose written value changed: "PL k line pc reg value"
+local ppulog, ppuv = nil, {}
+function OPS.ppulog(st) ppulog = {st[3], st[4]} end
+do
+  local want = false
+  for _, s in ipairs(PLAN.scenarios) do for _, st in ipairs(s.steps or {}) do if st[2] == "ppulog" then want = true end end end
+  if want then
+    local function w(a, v)
+      local g = a & 0xFF
+      if g == 0x04 or g == 0x22 or g == 0x18 or g == 0x19 or g == 0x16 or g == 0x17 or g == 0x15 or g == 0x21 or g == 0x02 or g == 0x03 then return end
+      if g >= 0x0D and g <= 0x14 then return end
+      if ppuv[g] == v then return end
+      ppuv[g] = v
+      if not (sc and ppulog and k >= ppulog[1] and k <= ppulog[2]) then return end
+      local s = emu.getState()
+      W(string.format("PL %d %d %06X %02X %02X", k, s["ppu.scanline"], s["cpu.k"] << 16 | s["cpu.pc"], g, v))
+    end
+    for _, b in ipairs({0, 0x80}) do
+      emu.addMemoryCallback(w, emu.callbackType.write, b << 16 | 0x2100, b << 16 | 0x2133)
+      emu.addMemoryCallback(w, emu.callbackType.write, b << 16 | 0x420C, b << 16 | 0x420C)
+    end
   end
 end
 function OPS.readcg(st) W(string.format("V %d %s %s", k, st[3], hexs(st[4] * 2, st[5] * 2, emu.memType.snesCgRam))) end
@@ -1052,6 +1116,8 @@ emu.addEventCallback(function()
       bootv[#bootv + 1] = string.format("V 0 menu_music %02X", r(0x010A))
     end
     if not stage0 and mode >= 0x0D and mode < 0x74 and (not FX.stage or mode == FX.stage) then stage0 = frame end
+    -- 3-7 / 3-8: their start (asm/w3fight.asm !FP) does not count past stage frame 190
+    if stage0 and (mode == 0x31 or mode == 0x6C) and rm(0x7FF020) ~= 0 and frame - stage0 > 190 then stage0 = frame - 190 end
     if stage0 and frame - stage0 == (FX.ready or 300) then want = "save" phase = "run" end
     if frame > 16000 then
       W("X " .. frame .. " boot timeout mode " .. string.format("%02X", mode) .. " $1028-$104F " .. hexs(0x1028, 0x28) .. " FDB0 " .. string.format("%02X %02X", rm(0x7FFDB0), rm(0x7FFDE8)))

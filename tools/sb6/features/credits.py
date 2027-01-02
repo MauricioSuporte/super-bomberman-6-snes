@@ -1,15 +1,13 @@
 """The credits after 3-8: SB6 Unity's EndingScreenController (its credits roll, then its final message), mode 7 (SB5's
 Password screen, freed: features/options.py).
 
-The Freezer Venus's end (asm/sb1_enemies.asm, !VNEXT = 7) leads here. The screen: BG3 only (2bpp, chr `$5000`, map `$4000`
-32 x 32, the title's places), Unity's credit lines in its PressStart2P font, centred, in its three colors (green titles, yellow
-headings, light gray names; a dark shadow under each glyph), over a dark blue backdrop, rolling up from below the screen at
-ROLL px a frame (a row of 8 px written by the NMI as it comes in: asm/credits.asm); Unity's final message rolls up behind
-them and stops in the middle (STOP), held HOLD frames or until A / B / Start, then the fade-out and the title. Music: an own
-Hudson song (tools/compose_credits.py -> midi_song.py "credm", loaded as a stage's: features/sb1_music.py STAGES mode 7).
-
-Data (one bank): font tiles (2bpp), then the rows: a word per virtual row of 8 px (0 = blank, else the offset of
-[length, first column, palette bits, tile numbers...]).
+The Freezer Venus's end (asm/sb1_enemies.asm, !VNEXT = 7) leads here. The screen: Unity's picture (EndCredits3Edited.png) on
+BG1, and over it on BG3 (2bpp, chr `$5000`, map `$4000` 32 x 32, the title's places) Unity's credit lines in its PressStart2P
+font, centred, in its three colors with its black outline, in the language chosen, rolling up from below the screen at ROLL frames
+a px (a row of 8 px written by the NMI as it comes in: asm/credits.asm); Unity's final message (stage completion by difficulty,
+achievements obtained and their %) rolls up behind them and stops in the middle (STOP), held HOLD frames or until A / B /
+Start, then the fade-out and the title. Music: an own Hudson song (tools/compose_credits.py -> midi_song.py "credm", loaded as
+a stage's: features/sb1_music.py STAGES mode 7). The data (tiles, map, every row's 64 bytes) is packed, opened in $7F:1000.
 """
 import os
 import struct
@@ -17,60 +15,74 @@ import struct
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from .. import asar
+from .. import asar, menubg, texts
 from ..rombuild import BuildError
 from ..romlib import off
+from ..snesgfx import encode_4bpp
+from . import unpack
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 ASM = os.path.join(ROOT, "asm", "credits.asm")
 FONT = os.path.join(ROOT, "assets", "achievements", "PressStart2P-Regular.ttf")
 MODE = 0x07                       # SB5's Password mode, freed (its record: the title's until now)
 WRAM = 0x7FE000                   # (the clown's block: no stage runs in mode 7; docs/FREE_SPACE.md)
-REGIONS = ["c4", "c0", "bulk"]
 CODE_REGIONS = ["c4", "c0", "bulk"]
-G, Y, W = 0, 1, 2                 # BG3 palettes: Unity's green titles, yellow headings, names
+PICTURE = os.path.join(ROOT, "assets", "credits", "EndCredits3Edited.png")     # Unity's (Images/), 1152 x 1008
+BG1_MAP = 0x3800                  # (VRAM words; its tiles from 0, the text's map at $4000 and tiles at $5000)
+BG1_PALS = range(1, 8)            # (palette 0's colors are BG3's)
+G, Y, W = 0, 1, 2     # BG3 palettes: Unity's green titles, yellow headings, names
 COLORS = {G: (0x8C, 0xFF, 0x8C), Y: (0xFF, 0xF6, 0x8A), W: (0xE8, 0xE8, 0xE8)}
-SHADOW = (0x10, 0x10, 0x30)
-BACKDROP = (0x08, 0x08, 0x28)
 ROLL = 2                          # frames a pixel (Unity: 80 px / s at its 1080 lines ~ 0.37 of the screen a second)
 HOLD = 600                        # frames its final message stays (10 s) unless a button is pressed
-# Unity's BuildCreditsMessage (English texts of GameTextDatabase), then BuildEndingMessage's last words; "" = a blank line
-LINES = [
-    (G, "SUPER BOMBERMAN 6"), (W, "TRIBUTE TO BOMBERMAN"), "",
-    (G, "BOMBERMAN"), (W, "COPYRIGHT 1983"), (W, "HUDSON SOFT/KONAMI"), "",
-    (G, "SUPER BOMBERMAN 6"), "",
-    (Y, "CODING"), (W, "MauricioSuporte"), "",
-    (Y, "SPRITE CONTRIBUTION"), (W, "Srplay"), (W, "Joao1417"), (W, "WeirdFoxDreams"), (W, "Juliocesargamesbr"),
-    (W, "Kurobon94"), (W, "LeroyUrocyon"), "",
-    (Y, "PLAYTESTING/FEEDBACK"), (W, "Kaaos Gameplays"), (W, "Joaololpvp"), (W, "Blackingstar"), (W, "Julio Cesar"),
-    (W, "Nico Netsumu"), (W, "Jei"), (W, "Kurobon94"), (W, "Tiago Deficigamer"), (W, "Ruivo"), (W, "Lopez238"),
-    (W, "Yamishitsuji"), (W, "Luciandro Gamer"), (W, "Mackson"), (W, "perfig187"), (W, "adrianokof games"),
-    (W, "Everton Def"), (W, "Gleydson Retrogen"), (W, "FLPStrike"), (W, "Love Vixen"), (W, "Juliocesargamesbr"),
-    (W, "Rangelukaz"), (W, "JonasS JK Ninja"), (W, "Mauh Gamer"), "",
-    (Y, "SOUNDS/MUSICS"), (W, "wolfguarder"), "",
-    (Y, "BASE OF THE GAME"), (W, "Zigurous"), "",
-    (Y, "SNES VERSION"), (W, "A ROM HACK OF"), (W, "SUPER BOMBERMAN 5"), (W, "HUDSON SOFT 1997"),
-    "", "", "", "", "", "", "",
-    (G, "THANK YOU FOR PLAYING!"),
-]
-FINAL = len(LINES) - 1            # its last line stops in the middle of the screen
+PERCENT = (100, 100, 103, 105)    # Unity's ComputeCompletionPercent with every stage cleared, by difficulty
+SNES = {"SNES": ("SNES VERSION", "VERSÃO DE SNES", "VERSIÓN DE SNES"), "HACK": ("A ROM HACK OF", "ROM HACK DE", "ROM HACK DE"),
+        "THANKS": ("THANK YOU FOR PLAYING!", "OBRIGADO POR JOGAR!", "¡GRACIAS POR JUGAR!")}
 
 
-def _glyphs(text_lines):
+def lines(lang, ach, diff, total):
+    """Unity's BuildCreditsMessage, then BuildEndingMessage's (GameTextDatabase's texts); "" = a blank line."""
+    c = lambda k: texts.t("Credits", k, lang)
+    own = lambda k: SNES[k][texts.LANGS.index(lang)]
+    names = lambda *a: [(W, n) for n in a]
+    out = [(G, "SUPER BOMBERMAN 6"), (W, c("Tribute")), "",
+           (G, "BOMBERMAN"), *names("COPYRIGHT 1983", "HUDSON SOFT/KONAMI"), "",
+           (G, "SUPER BOMBERMAN 6"), "",
+           (Y, c("Coding")), *names("MauricioSuporte"), "",
+           (Y, c("SpriteContribution")), *names("Srplay", "Joao1417", "WeirdFoxDreams", "Juliocesargamesbr", "Kurobon94", "LeroyUrocyon"), "",
+           (Y, c("PlaytestingFeedback")),
+           *names("Kaaos Gameplays", "Joaololpvp", "Blackingstar", "Julio Cesar", "Nico Netsumu", "Jei", "Kurobon94", "Tiago Deficigamer",
+                  "Ruivo", "Lopez238", "Yamishitsuji", "Luciandro Gamer", "Mackson", "perfig187", "adrianokof games", "Everton Def",
+                  "Gleydson Retrogen", "FLPStrike", "Love Vixen", "Juliocesargamesbr", "Rangelukaz", "JonasS JK Ninja", "Mauh Gamer"), "",
+           (Y, c("SoundsMusics")), *names("wolfguarder"), "",
+           (Y, c("BaseOfTheGame")), *names("Zigurous"), "",
+           (Y, own("SNES")), *names(own("HACK"), "SUPER BOMBERMAN 5", "HUDSON SOFT 1997")]
+    out += [""] * 12
+    mid = len(out) + 3
+    out += [(G, own("THANKS")), "", (Y, f"{c('StageCompletion')}: {PERCENT[diff]}%"), (Y, c("AchievementsUnlocked")),
+            (Y, f"{ach} {c('Of')} {total}   {round(100 * ach / total)}%"), "", (G, c("PressStart")), (W, c("ReturnToTitle"))]
+    return out, mid
+
+
+def _canvas(ls):
+    """The lines as rows of 32 cells of 8 x 8 (0 see-through, 1 the letter, 2 Unity's black outline), and each row's palette."""
     font = ImageFont.truetype(FONT, 8)
-    chars = sorted({c for ln in text_lines if ln for c in ln[1] if c != " "})
-    tiles = {}
-    for c in chars:
-        im = Image.new("L", (8, 8), 0)
-        ImageDraw.Draw(im).text((0, 0), c, font=font, fill=255)
-        a = np.asarray(im) >= 128
-        idx = np.zeros((8, 8), np.uint8)
-        sh = np.zeros((8, 8), bool)
-        sh[1:, 1:] = a[:-1, :-1]
-        idx[sh & ~a] = 2
-        idx[a] = 1
-        tiles[c] = idx
-    return tiles
+    h = 16 * len(ls) + 16
+    im = Image.new("L", (256, h), 0)
+    dr = ImageDraw.Draw(im)
+    pals = [W] * (h // 8)
+    for k, ln in enumerate(ls):
+        if ln:
+            if len(ln[1]) > 32:
+                raise BuildError(f"credits: {ln[1]!r} is wider than the screen")
+            dr.text((8 * ((32 - len(ln[1])) // 2), 16 * k + 8), ln[1], font=font, fill=255)
+            pals[2 * k + 1] = ln[0]
+    a = np.asarray(im) >= 128
+    o = np.zeros_like(a)
+    p = np.pad(a, 1)
+    for dy in range(3):
+        for dx in range(3):
+            o |= p[dy:dy + h, dx:dx + 256]
+    return np.where(a, 1, np.where(o, 2, 0)).astype(np.uint8).reshape(h // 8, 8, 32, 8).transpose(0, 2, 1, 3), pals
 
 
 def _2bpp(idx):
@@ -90,38 +102,103 @@ def _bgr(c):
     return r | g << 5 | b << 10
 
 
-def data():
-    glyphs = _glyphs(LINES)
-    order = sorted(glyphs)
-    num = {c: i + 1 for i, c in enumerate(order)}           # (tile 0: blank)
-    if len(order) + 1 > 256:
-        raise BuildError("credits: too many glyphs")
-    tiles = bytes(16) + b"".join(_2bpp(glyphs[c]) for c in order)
-    rows = []                                               # virtual rows of 8 px: a line, then a blank row
-    for ln in LINES:
-        if not ln:
-            rows += [None, None]
-            continue
-        pal, text = ln
-        if len(text) > 32:
-            raise BuildError(f"credits: {text!r} is wider than the screen")
-        col = (32 - len(text)) // 2
-        rows += [(pal, col, [num.get(c, 0) for c in text]), None]
-    head = 2 * len(rows)
-    body, ptrs = bytearray(), []
-    for r in rows:
-        if r is None:
-            ptrs.append(0)
-            continue
-        pal, col, t = r
-        ptrs.append(head + len(body))
-        body += bytes([len(t), col, 0x20 | pal << 2]) + bytes(t)     # (priority 1)
-    pals = []
+def picture():
+    """Unity's picture on BG1: (tiles, 1024 map words, 128 CGRAM words)."""
+    src = Image.open(PICTURE).convert("RGB")
+    flat = src.resize((256, 224), Image.NEAREST).quantize(40, method=Image.MEDIANCUT, dither=0)     # (its own colors)
+    small = np.asarray(src.resize((256, 224), Image.BOX).quantize(palette=flat, dither=0).convert("RGB")).astype(int) >> 3
+    keys, at = np.unique(small[..., 0] | small[..., 1] << 5 | small[..., 2] << 10, return_inverse=True)
+    cells = at.reshape(28, 8, 32, 8).transpose(0, 2, 1, 3).reshape(-1, 64)
+    uniq, which = np.unique(cells, axis=0, return_inverse=True)
+    hist = np.zeros((len(uniq), len(keys)))
+    for i, u in enumerate(uniq):
+        np.add.at(hist[i], u, 1)
+    pal, pick, dist = menubg._fit(hist, np.stack([keys & 31, keys >> 5 & 31, keys >> 10 & 31], -1), len(BG1_PALS))
+    tiles, known, words = bytearray(), {}, []
+    for i in which.reshape(-1):
+        k = pick[i]
+        b = encode_4bpp((np.argmin(dist[:, pal[k]], 1) + 1)[uniq[i]].reshape(8, 8).astype(np.uint8))
+        if b not in known:
+            known[b] = len(tiles) // 32
+            tiles += b
+        words.append(known[b] | BG1_PALS[k] << 10)
+    words += [words[-32 + i % 32] for i in range(128)]
+    cg = [0] * 128
+    for k, p in zip(BG1_PALS, pal):
+        cg[16 * k + 1:16 * k + 1 + len(p)] = [int(keys[i]) for i in p]
+    if len(tiles) // 2 > BG1_MAP:
+        raise BuildError(f"credits: {len(tiles) // 32} picture tiles")
+    return bytes(tiles), words, cg
+
+
+def data(total):
+    """Everything as it goes to VRAM, in $7F: T_LANG: a word per language: its row table (a word per row: the address of its 64
+    bytes; 1 / 2 = the row depends on the achievements obtained / on the difficulty: the next word = the table of its addresses)."""
+    tiles, known = bytearray(16), {bytes(16): 0}
+    store, at, langs, nrows, stop = bytearray(), {}, [], 0, 0
+
+    def row(cells, pal):
+        words = []
+        for c in cells:
+            b = _2bpp(c)
+            if b not in known:
+                known[b] = len(tiles) // 16
+                tiles.extend(b)
+            words.append(known[b] | pal << 10 | 0x2000)
+        b = struct.pack("<32H", *words)
+        if b not in at:
+            at[b] = len(store)
+            store.extend(b)
+        return at[b]
+    for lang in texts.LANGS:
+        base, mid = lines(lang, 0, 0, total)
+        cells, pals = _canvas(base)
+        var = {1: [_canvas(lines(lang, a, 0, total)[0])[0] for a in range(total + 1)], 2: [_canvas(lines(lang, 0, d, total)[0])[0] for d in range(4)]}
+        out = []
+        for r in range(len(cells)):
+            kind = [k for k in var if any((v[r] != cells[r]).any() for v in var[k])]
+            if len(kind) > 1:
+                raise BuildError("credits: a row depends on two things")
+            out.append((kind[0], [row(v[r], pals[r]) for v in var[kind[0]]]) if kind else row(cells[r], pals[r]))
+        if nrows not in (0, len(out)):
+            raise BuildError("credits: the languages' lengths differ")
+        nrows, stop = len(out), 16 * mid + 12 - 112
+        langs.append(out)
+    if len(tiles) > 0x2000:
+        raise BuildError(f"credits: {len(tiles) // 16} letter tiles")
+    pals = [0] * 128
     for p in (G, Y, W):
-        pals += [_bgr(BACKDROP) if p == G else 0, _bgr(COLORS[p]), _bgr(SHADOW), 0]
-    stop = 16 * FINAL + 4 - 112                              # the scroll that puts its last line in the middle (row 2 FINAL)
-    return dict(tiles=tiles, rows=struct.pack(f"<{len(rows)}H", *ptrs) + bytes(body), nrows=len(rows),
-                pals=struct.pack("<12H", *pals), stop=stop, glyphs=len(order))
+        pals[4 * p + 1:4 * p + 3] = [_bgr(COLORS[p]), 0]
+    return dict(tiles=bytes(tiles), store=bytes(store), langs=langs, nrows=nrows, stop=stop, pals=pals)
+
+
+def layout(d, pic, base):
+    """(blob for $7F:base, its parts' addresses)."""
+    parts, blob = {}, bytearray()
+
+    def put(name, b):
+        parts[name] = base + len(blob)
+        blob.extend(b)
+    ptiles, pmap, pcol = pic
+    put("PTILES", ptiles)
+    put("PMAP", struct.pack("<1024H", *pmap))
+    put("PALS", struct.pack("<128H", *[a or b for a, b in zip(d["pals"], pcol)]))
+    put("TILES", d["tiles"])
+    put("STORE", d["store"])
+    tabs = []
+    for out in d["langs"]:
+        extra, words = bytearray(), []
+        at = base + len(blob)
+        for r in out:
+            if isinstance(r, tuple):
+                words += [r[0], at + 4 * len(out) + len(extra)]
+                extra += struct.pack(f"<{len(r[1])}H", *(parts["STORE"] + x for x in r[1]))
+            else:
+                words += [0, parts["STORE"] + r]
+        tabs.append(at)
+        blob.extend(struct.pack(f"<{len(words)}H", *words) + extra)
+    put("LANGS", struct.pack(f"<{len(tabs)}H", *tabs))
+    return bytes(blob), parts
 
 
 SYMS = {}
@@ -129,17 +206,21 @@ SYMS = {}
 
 def apply(rb):
     """The credits' data and code (asm/credits.asm); its record is scene_record()'s (options.py points mode 7 at it)."""
-    d = data()
-    blob = d["pals"] + d["tiles"] + d["rows"]
-    at = rb.alloc(REGIONS, blob, f"credits: BG3 colors, font ({d['glyphs']} glyphs), {d['nrows']} rows")
-    if (at & 0xFFFF) + len(blob) > 0x10000:
-        raise BuildError("credits: its data crosses a bank")
+    from .achievements import CATALOG
+    total = len(CATALOG)
+    d, pic = data(total), picture()
+    blob, parts = layout(d, pic, unpack.UNPACK_BASE)
+    unpack.wram(len(blob))
+    cut = len(pic[0]) // 2 & ~31                              # (three packed pieces: the free places are small)
+    cuts = [0, cut, 2 * cut, len(blob)]
     region = next(rb.regions[n] for n in CODE_REGIONS if rb.regions[n].end - rb.regions[n].cursor > 0x400)
     code = region.cursor
-    defs = dict(CODE=f"${code:06X}", WRAM=f"${WRAM:06X}", MODE=f"${MODE:02X}", PALS=f"${at:06X}",
-                TILES=f"${at + len(d['pals']):06X}", NTILES=str(len(d["tiles"])),
-                ROWS=f"${at + len(d['pals']) + len(d['tiles']):06X}", NROWS=str(d["nrows"]),
-                STOP=str(d["stop"]), ROLL=str(ROLL), HOLD=str(HOLD))
+    defs = {k: f"$7F{v:04X}" for k, v in parts.items()}
+    for i in range(3):
+        defs.update(unpack.defs(f"CP{i}", unpack.store(rb, unpack._regions(rb), blob[cuts[i]:cuts[i + 1]], unpack.UNPACK_BASE + cuts[i],
+                                                       f"credits: picture and text {i + 1}/3")))
+    defs.update(CODE=f"${code:06X}", WRAM=f"${WRAM:06X}", MODE=f"${MODE:02X}", NPTILES=str(len(pic[0])), NTILES=str(len(d["tiles"])),
+                BGMAP=f"${BG1_MAP:04X}", NROWS=str(d["nrows"]), TOTAL=str(total), STOP=str(d["stop"]), ROLL=str(ROLL), HOLD=str(HOLD))
     runs, syms = asar.assemble_into(rb.d, ASM, defs)
     lo, hi = off(code), off(syms["end"])
     out = bytearray(rb.d[lo:hi])
@@ -151,8 +232,8 @@ def apply(rb):
         raise BuildError("credits: code allocation moved")
     SYMS.update(syms)
     SYMS["record"] = scene_record(rb)
-    print(f"credits: {len(LINES)} lines, {d['glyphs']} glyphs, {d['nrows']} rows, stop at scroll {d['stop']}, "
-          f"data ${at:06X} ({len(blob)} bytes), code ${code:06X}-${syms['end']:06X}")
+    print(f"credits: {len(d['tiles']) // 16} letter tiles, {len(pic[0]) // 32} picture tiles, {d['nrows']} rows, stop at scroll {d['stop']}, "
+          f"data {len(blob)} bytes in $7F, code ${code:06X}-${syms['end']:06X}")
     return SYMS
 
 
@@ -188,26 +269,3 @@ def scene_record(rb):
     if rb.alloc(reg, bytes(blob), "credits: mode 7 record, handlers, task") != base:
         raise BuildError("credits: the record moved")
     return base + rec
-
-
-def preview(path):
-    """The whole roll as a picture (build/credits_preview.png)."""
-    d = data()
-    glyphs = _glyphs(LINES)
-    h = 8 * d["nrows"]
-    img = Image.new("RGB", (256, h), BACKDROP)
-    px = img.load()
-    for k, ln in enumerate(LINES):
-        if not ln:
-            continue
-        pal, text = ln
-        col = (32 - len(text)) // 2
-        for i, c in enumerate(text):
-            if c == " ":
-                continue
-            g = glyphs[c]
-            for y in range(8):
-                for x in range(8):
-                    if g[y, x]:
-                        px[8 * (col + i) + x, 16 * k + y] = COLORS[pal] if g[y, x] == 1 else SHADOW
-    img.save(path)

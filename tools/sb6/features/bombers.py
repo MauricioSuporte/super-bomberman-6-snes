@@ -621,7 +621,7 @@ def apply(rb, base_rom, sheets, sheet_path, palette_path=None, scripts_path=None
                  "bomber: palette ids $80+ of set 0, replaced ids")
     boss = [ch for ch in chars if ch["char"] in BOSS_CHARS]
     for ch in boss:
-        BOSS_INFO[ch["char"]] = dict(table=BOSS_TABLES[ch["char"]], pal_id=OWN_ID + ch["pal0"])
+        BOSS_INFO[ch["char"]] = dict(table=BOSS_TABLES[ch["char"]], pal_id=OWN_ID + ch["pal0"], colors=all_pals[ch["pal0"]])
     chars = [ch for ch in chars if ch["char"] not in BOSS_CHARS]
     result = dict(chars=chars, boss={ch["char"]: dict(ch, table=BOSS_TABLES[ch["char"]], pal_id=OWN_ID + ch["pal0"]) for ch in boss}, strips=0, poses=0, max_pieces=0, inexact=inexact, notes=notes, scripts=0,
                   paltab=paltab if palettes else 0, palcount=len(palettes), stand=None, sheet=bool(info0),
